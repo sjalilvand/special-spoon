@@ -28,6 +28,7 @@ export interface AcademyEpisode {
   release_after_days: number;
   has_video: boolean;
   has_materials: boolean;
+  is_required: boolean;
   session_date: string | null;
 }
 
@@ -289,11 +290,13 @@ export async function markWatched(sessionId: string, watched = true): Promise<vo
 export type AcademyMaterial = {
   id: string; filename: string; media_type: string; can_download: boolean;
 };
-export type AcademyExam = { id: string; title: string; duration_minutes: number };
+export type AcademyExam = { id: string; title: string; duration_minutes: number | null };
 export type AcademyAttempt = {
   attempt: { id: string; started_at: string };
   exam: AcademyExam;
   questions: { id: string; prompt: string; options: string[] }[];
+  answers: (number | null)[];
+  practice: { id: string; prompt: string }[];
 };
 export type AcademyCertificate = {
   id: string; title: string; certificate_number: string; revoked: boolean;
@@ -319,11 +322,11 @@ export async function fetchCourseExams(courseId: string): Promise<{ items: Acade
   return (await academyRequest(`/courses/${courseId}/exams`)).json();
 }
 
-export async function startCourseExam(examId: string): Promise<AcademyAttempt> {
+export async function startCourseExam(examId: string): Promise<AcademyAttempt | { result: Awaited<ReturnType<typeof submitCourseExam>> }> {
   return (await academyRequest(`/exams/${examId}/attempts`, { method: "POST" })).json();
 }
 
-export async function submitCourseExam(attemptId: string, answers: number[]): Promise<{
+export async function submitCourseExam(attemptId: string, answers: (number | null)[]): Promise<{
   passed: boolean; score_percent: number; certificate?: AcademyCertificate;
 }> {
   return (await academyRequest(`/exams/attempts/${attemptId}/submit`, {
@@ -353,4 +356,11 @@ export async function fetchAcademyArticles(): Promise<{ items: AcademyArticle[] 
 
 export async function fetchAcademyArticle(slug: string): Promise<AcademyArticle & { body: string }> {
   return (await academyRequest(`/articles/${encodeURIComponent(slug)}`)).json();
+}
+
+
+export async function saveCourseExamAnswers(attemptId: string, answers: (number | null)[]): Promise<void> {
+  await academyRequest(`/exams/attempts/${attemptId}/answers`, {
+    method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers }),
+  });
 }

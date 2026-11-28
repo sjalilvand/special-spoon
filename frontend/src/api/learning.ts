@@ -38,6 +38,7 @@ export async function deleteContent(id: string): Promise<void> {
 
 // ---------------------------------------------------------------- B34 دوره
 export interface CourseSession {
+  is_required?: boolean;
   id: string;
   title: string;
   session_date: string;
@@ -197,17 +198,21 @@ export interface Exam {
   course_id: string | null;
   course_title: string | null;
   status: "draft" | "published";
-  duration_minutes: number;
+  duration_minutes: number | null;
+  questions_per_attempt: number | null;
+  cooldown_minutes: number;
   pass_percent: number;
   price_amount: number;
   currency: string;
   is_free: boolean;
-  max_attempts: number;
+  max_attempts: number | null;
   question_count?: number;
   created_at: string | null;
 }
 
 export interface ExamQuestion {
+  kind: "mcq" | "essay";
+  explanation?: string | null;
   id: string;
   exam_id: string;
   prompt: string;
@@ -310,4 +315,9 @@ export async function verifyCertificate(
 ): Promise<{ valid: boolean; certificate_number: string; title: string; holder_name: string | null; revoked: boolean }> {
   const r = await apiClient.get("/public/certificates/verify", { params: { number } });
   return r.data;
+}
+
+
+export async function updateExamQuestion(examId: string, questionId: string, payload: Record<string, unknown>): Promise<ExamQuestion> {
+  return (await apiClient.patch<ExamQuestion>(`/exams/${examId}/questions/${questionId}`, payload)).data;
 }

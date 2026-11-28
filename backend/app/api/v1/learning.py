@@ -13,10 +13,15 @@
   اقدام مدیر؛ شماره یکتای جلالی؛ verify عمومی؛ ابطال با پرچم.
 """
 import re
+import secrets
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
+from io import BytesIO
+from zoneinfo import ZoneInfo
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from openpyxl import Workbook
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -24,6 +29,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db, require_roles
 from app.models.learning import (
     AcademyOrderItem,
+    AcademyWatchProgress,
     AttemptStatus,
     Certificate,
     Content,
@@ -131,6 +137,7 @@ def _course_out(db: Session, c: Course, *, with_stats: bool = True, public: bool
                 # فاز ۸۶ - ویدیو/رایگان/انتشار پلکانی (خروجی پنل؛ عمومی نیست)
                 **({} if public else {"video_url": s.video_url}),
                 "is_free": bool(s.is_free),
+                "is_required": s.is_required,
                 "release_after_days": int(s.release_after_days or 0),
                 "description": s.description,
             }
@@ -158,6 +165,8 @@ def _exam_out(db: Session, e: Exam, *, with_question_count: bool = True) -> dict
         "currency": e.currency,
         "is_free": int(e.price_amount) == 0,
         "max_attempts": e.max_attempts,
+        "questions_per_attempt": e.questions_per_attempt,
+        "cooldown_minutes": e.cooldown_minutes,
         "created_at": e.created_at.isoformat() if e.created_at else None,
     }
     if with_question_count:
@@ -173,12 +182,15 @@ def _question_out(q: ExamQuestion, *, include_answer: bool) -> dict:
         "id": str(q.id),
         "exam_id": str(q.exam_id),
         "prompt": q.prompt,
+        "kind": q.kind,
         "options": q.options or [],
         "points": q.points,
         "sort_order": q.sort_order,
     }
     if include_answer:
         out["correct_index"] = q.correct_index
+        out["explanation"] = q.explanation
+        out["category"] = q.category
     return out
 
 
@@ -379,6 +391,7 @@ class CourseUpdate(BaseModel):
 
 
 class SessionCreate(BaseModel):
+    is_required: bool = False
     title: str = Field(min_length=2, max_length=300)
     session_date: datetime | None = None  # فاز ۸۶: خالی = الان (دورهٔ ویدیویی)
     duration_minutes: int = Field(default=90, gt=0)
@@ -390,6 +403,7 @@ class SessionCreate(BaseModel):
 
 
 class SessionUpdate(BaseModel):
+    is_required: bool | None = None
     """فاز ۸۶ - ویرایش جلسه (ویدیو/رایگان/انتشار پلکانی/عنوان/...)."""
 
     title: str | None = Field(default=None, min_length=2, max_length=300)
@@ -558,6 +572,7 @@ def create_session(
         sort_order=payload.sort_order,
         video_url=(payload.video_url.strip() or None) if payload.video_url else None,
         is_free=payload.is_free,
+        is_required=payload.is_required,
         release_after_days=payload.release_after_days,
         description=payload.description,
     )
@@ -573,6 +588,7 @@ def create_session(
         "sort_order": s.sort_order,
         "video_url": s.video_url,
         "is_free": bool(s.is_free),
+        "is_required": s.is_required,
         "release_after_days": int(s.release_after_days or 0),
         "description": s.description,
     }
@@ -595,7 +611,7 @@ def update_session(
         s.title = data["title"].strip()
     if "session_date" in data and data["session_date"] is not None:
         s.session_date = data["session_date"]
-    for field in ("duration_minutes", "sort_order", "release_after_days", "is_free"):
+    for field in ("duration_minutes", "sort_order", "release_after_days", "is_free", "is_required"):
         if data.get(field) is not None:
             setattr(s, field, data[field])
     if "video_url" in data:
@@ -613,6 +629,7 @@ def update_session(
         "sort_order": s.sort_order,
         "video_url": s.video_url,
         "is_free": bool(s.is_free),
+        "is_required": s.is_required,
         "release_after_days": int(s.release_after_days or 0),
         "description": s.description,
     }
@@ -879,10 +896,12 @@ class ExamCreate(BaseModel):
     description: str | None = Field(default=None, max_length=20_000)
     topic_id: uuid.UUID | None = None
     course_id: uuid.UUID | None = None
-    duration_minutes: int = Field(default=30, gt=0)
+    duration_minutes: int | None = Field(default=30, gt=0, le=10080)
     pass_percent: int = Field(default=60, ge=0, le=100)
     price_amount: int = Field(default=0, ge=0)
-    max_attempts: int = Field(default=1, ge=1)
+    max_attempts: int | None = Field(default=1, ge=1)
+    questions_per_attempt: int | None = Field(default=None, ge=1, le=200)
+    cooldown_minutes: int = Field(default=0, ge=0, le=525600)
 
 
 class ExamUpdate(BaseModel):
@@ -893,9 +912,13 @@ class ExamUpdate(BaseModel):
     duration_minutes: int | None = Field(default=None, gt=0)
     pass_percent: int | None = Field(default=None, ge=0, le=100)
     max_attempts: int | None = Field(default=None, ge=1)
+    questions_per_attempt: int | None = Field(default=None, ge=1, le=200)
+    cooldown_minutes: int | None = Field(default=None, ge=0, le=525600)
+    course_id: uuid.UUID | None = None
 
 
 class QuestionCreate(BaseModel):
+    explanation: str | None = Field(default=None, max_length=4000)
     prompt: str = Field(min_length=3, max_length=1000)
     options: list[str] = Field(min_length=2, max_length=6)
     correct_index: int = Field(ge=0)
@@ -904,6 +927,7 @@ class QuestionCreate(BaseModel):
 
 
 class QuestionUpdate(BaseModel):
+    explanation: str | None = Field(default=None, max_length=4000)
     prompt: str | None = Field(default=None, min_length=3, max_length=1000)
     options: list[str] | None = Field(default=None, min_length=2, max_length=6)
     correct_index: int | None = Field(default=None, ge=0)
@@ -912,7 +936,7 @@ class QuestionUpdate(BaseModel):
 
 
 class AttemptSubmit(BaseModel):
-    answers: list[int] = Field(default_factory=list)
+    answers: list[int | None] = Field(default_factory=list, max_length=200)
 
 
 @router.get("/exams")
@@ -950,6 +974,8 @@ def create_exam(
         topic_id=payload.topic_id,
         course_id=payload.course_id,
         duration_minutes=payload.duration_minutes,
+        questions_per_attempt=payload.questions_per_attempt,
+        cooldown_minutes=payload.cooldown_minutes,
         pass_percent=payload.pass_percent,
         price_amount=payload.price_amount,
         max_attempts=payload.max_attempts,
@@ -968,7 +994,7 @@ def update_exam(
     db: Session = Depends(get_db),
     _actor: User = Depends(require_roles(*MANAGE_ROLES)),
 ) -> dict:
-    e = db.get(Exam, exam_id)
+    e = db.get(Exam, exam_id, with_for_update=True)
     if e is None:
         raise HTTPException(status_code=404, detail="آزمون یافت نشد")
     if payload.status is not None:
@@ -983,12 +1009,23 @@ def update_exam(
         if db.get(Topic, payload.topic_id) is None:
             raise HTTPException(status_code=404, detail="دسته موضوعی یافت نشد")
         e.topic_id = payload.topic_id
-    if payload.duration_minutes is not None:
-        e.duration_minutes = payload.duration_minutes
+    for field in ("duration_minutes", "max_attempts", "questions_per_attempt"):
+        if field in payload.model_fields_set:
+            setattr(e, field, getattr(payload, field))
+    if payload.cooldown_minutes is not None:
+        e.cooldown_minutes = payload.cooldown_minutes
     if payload.pass_percent is not None:
         e.pass_percent = payload.pass_percent
-    if payload.max_attempts is not None:
-        e.max_attempts = payload.max_attempts
+    if "course_id" in payload.model_fields_set and payload.course_id != e.course_id:
+        if db.scalar(select(ExamAttempt.id).where(ExamAttempt.exam_id == e.id).limit(1)):
+            raise HTTPException(409, detail="دوره آزمون دارای تلاش قابل تغییر نیست")
+        if payload.course_id is not None and db.get(Course, payload.course_id) is None:
+            raise HTTPException(404, detail="دوره یافت نشد")
+        e.course_id = payload.course_id
+    if e.status == PublishStatus.PUBLISHED and e.questions_per_attempt is not None:
+        count = db.scalar(select(func.count()).select_from(ExamQuestion).where(ExamQuestion.exam_id == e.id, ExamQuestion.kind == "mcq"))
+        if count < e.questions_per_attempt:
+            raise HTTPException(422, detail="تعداد سؤال‌های بانک از تعداد تعیین‌شده کمتر است")
     db.commit()
     db.refresh(e)
     return _exam_out(db, e)
@@ -1016,11 +1053,11 @@ def lock_exam_questions(db: Session, exam_id: uuid.UUID) -> Exam:
     exam = db.get(Exam, exam_id, with_for_update=True)
     if exam is None:
         raise HTTPException(status_code=404, detail="آزمون یافت نشد")
-    active_since = datetime.now(timezone.utc) - timedelta(minutes=exam.duration_minutes)
+    active_since = datetime.now(timezone.utc) - timedelta(minutes=exam.duration_minutes or 0)
     if db.scalar(select(ExamAttempt.id).where(
         ExamAttempt.exam_id == exam.id,
         ExamAttempt.status == AttemptStatus.IN_PROGRESS,
-        ExamAttempt.started_at > active_since,
+        (ExamAttempt.started_at > active_since) if exam.duration_minutes else True,
     ).limit(1)):
         raise HTTPException(status_code=409, detail="آزمون در حال برگزاری است")
     return exam
@@ -1040,6 +1077,7 @@ def create_question(
         raise HTTPException(status_code=422, detail="اندیس پاسخ صحیح خارج از محدوده گزینه‌هاست")
     q = ExamQuestion(
         exam_id=exam_id,
+        explanation=payload.explanation,
         prompt=payload.prompt.strip(),
         options=payload.options,
         correct_index=payload.correct_index,
@@ -1064,9 +1102,13 @@ def update_question(
     q = db.get(ExamQuestion, question_id)
     if q is None or q.exam_id != exam_id:
         raise HTTPException(status_code=404, detail="سؤال یافت نشد")
+    if q.kind == "essay" and (payload.options is not None or payload.correct_index is not None):
+        raise HTTPException(422, detail="سؤال تمرینی گزینه ندارد")
     if payload.options is not None:
         if len(payload.options) < 2 or len(payload.options) > 6:
             raise HTTPException(status_code=422, detail="تعداد گزینه‌ها باید ۲ تا ۶ باشد")
+        if payload.correct_index is None and q.correct_index >= len(payload.options):
+            raise HTTPException(422, detail="برای گزینه‌های جدید پاسخ صحیح را تعیین کنید")
         q.options = payload.options
     if payload.correct_index is not None:
         opts = q.options or []
@@ -1079,6 +1121,8 @@ def update_question(
         q.points = payload.points
     if payload.sort_order is not None:
         q.sort_order = payload.sort_order
+    if "explanation" in payload.model_fields_set:
+        q.explanation = payload.explanation
     db.commit()
     db.refresh(q)
     return _question_out(q, include_answer=True)
@@ -1130,6 +1174,52 @@ def list_attempts(
     return {"items": [_attempt_out(a) for a in rows]}
 
 
+@router.get("/exams/{exam_id}/report.xlsx")
+def exam_report(
+    exam_id: uuid.UUID, db: Session = Depends(get_db), actor: User = Depends(get_current_user),
+) -> Response:
+    if not any(role.code in MANAGE_ROLES for role in actor.roles):
+        raise HTTPException(403, detail="دسترسی به گزارش آزمون مجاز نیست")
+    if db.get(Exam, exam_id) is None:
+        raise HTTPException(404, detail="آزمون یافت نشد")
+    query = select(ExamAttempt).where(
+        ExamAttempt.exam_id == exam_id, ExamAttempt.status.in_((AttemptStatus.PASSED, AttemptStatus.FAILED)),
+    ).order_by(ExamAttempt.started_at)
+    workbook = Workbook(write_only=True)
+    summary = workbook.create_sheet("خلاصه")
+    results = workbook.create_sheet("نتایج")
+    results.append(["شناسه تلاش", "شناسه هنرجو", "وضعیت", "نمره درصد", "زمان ثبت به وقت تهران"])
+    wrong: Counter[str] = Counter()
+    labels: dict[str, str] = {}
+    count = passed = scored = 0
+    total = 0.0
+    for attempt in db.scalars(query.execution_options(yield_per=200)):
+        count += 1
+        passed += int(attempt.status == AttemptStatus.PASSED)
+        score = float(attempt.score_percent) if attempt.score_percent is not None else None
+        if score is not None:
+            total += score
+            scored += 1
+        submitted = attempt.submitted_at.astimezone(ZoneInfo("Asia/Tehran")).isoformat() if attempt.submitted_at else ""
+        results.append([str(attempt.id), str(attempt.user_id), attempt.status, score, submitted])
+        if attempt.delivery:
+            for item, answer in zip(attempt.delivery["questions"], attempt.answers or []):
+                if answer is not None and answer != item["correct_index"]:
+                    wrong[item["id"]] += 1
+                    labels[item["id"]] = item["prompt"]
+    summary.append(["تلاش نهایی‌شده", "قبول", "نرخ قبولی درصد", "میانگین نمره درصد"])
+    summary.append([count, passed, round(passed * 100 / count, 2) if count else None, round(total / scored, 2) if scored else None])
+    mistakes = workbook.create_sheet("پاسخ‌های غلط")
+    mistakes.append(["شناسه سؤال", "متن سؤال", "تعداد پاسخ غلط"])
+    for key, frequency in wrong.most_common():
+        prompt = labels[key]
+        mistakes.append([key, "'" + prompt if prompt.startswith(("=", "+", "-", "@")) else prompt, frequency])
+    output = BytesIO()
+    workbook.save(output)
+    return Response(output.getvalue(), media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="exam-{exam_id}.xlsx"', "Cache-Control": "no-store"})
+
+
 def _ensure_exam_access(db: Session, exam: Exam, user: User) -> None:
     """دسترسی برگزاری: آزمون دوره‌ای ← ثبت‌نام فعال؛ آزمون پولی ← سفارش
     پرداخت‌شده kind='exam'؛ آزمون رایگان مستقل ← همه."""
@@ -1165,7 +1255,26 @@ def _ensure_exam_access(db: Session, exam: Exam, user: User) -> None:
 
 
 def _attempt_expired(attempt: ExamAttempt, exam: Exam) -> bool:
-    return datetime.now(timezone.utc) >= attempt.started_at + timedelta(minutes=exam.duration_minutes)
+    minutes = attempt.delivery["duration_minutes"] if attempt.delivery else exam.duration_minutes
+    return minutes is not None and datetime.now(timezone.utc) >= attempt.started_at + timedelta(minutes=minutes)
+
+
+def _exam_delivery(exam: Exam, questions: list[ExamQuestion], *, legacy: bool = False) -> dict:
+    rng = secrets.SystemRandom()
+    if exam.questions_per_attempt is not None and not legacy:
+        if len(questions) < exam.questions_per_attempt:
+            raise HTTPException(422, detail="تعداد سؤال‌های بانک کافی نیست")
+        questions = rng.sample(questions, exam.questions_per_attempt)
+    snapshots = []
+    for question in questions:
+        item = _question_out(question, include_answer=True)
+        if exam.questions_per_attempt is not None and not legacy:
+            positions = rng.sample(range(len(question.options)), len(question.options))
+            item["options"] = [question.options[index] for index in positions]
+            item["correct_index"] = positions.index(question.correct_index)
+        snapshots.append(item)
+    return {"questions": snapshots, "duration_minutes": exam.duration_minutes, "pass_percent": exam.pass_percent}
+
 
 
 @router.post("/exams/{exam_id}/attempts", status_code=201)
@@ -1180,11 +1289,16 @@ def start_attempt(
     if exam is None:
         raise HTTPException(status_code=404, detail="آزمون یافت نشد")
     _ensure_exam_access(db, exam, actor)
-    questions = db.scalars(
-        select(ExamQuestion).where(ExamQuestion.exam_id == exam_id).order_by(ExamQuestion.sort_order, ExamQuestion.created_at, ExamQuestion.id)
-    ).all()
-    if not questions:
-        raise HTTPException(status_code=422, detail="آزمون بدون سؤال قابل برگزاری نیست")
+    if exam.course_id is not None:
+        completed = select(AcademyWatchProgress.session_id).where(
+            AcademyWatchProgress.user_id == actor.id, AcademyWatchProgress.watched.is_(True),
+        )
+        missing = db.scalar(select(CourseSession.id).where(
+            CourseSession.course_id == exam.course_id, CourseSession.is_required.is_(True),
+            CourseSession.id.not_in(completed),
+        ).limit(1))
+        if missing is not None:
+            raise HTTPException(403, detail="پیش از آزمون جلسه‌های اجباری دوره را تکمیل کنید")
     passed = db.scalars(
         select(ExamAttempt).where(
             ExamAttempt.exam_id == exam_id,
@@ -1205,29 +1319,43 @@ def start_attempt(
             ExamAttempt.exam_id == exam_id,
             ExamAttempt.user_id == actor.id,
             ExamAttempt.status == AttemptStatus.IN_PROGRESS,
-        )
+        ).with_for_update()
     ).first()
     if attempt is not None and _attempt_expired(attempt, exam):
-        attempt.status = AttemptStatus.FAILED
-        attempt.submitted_at = datetime.now(timezone.utc)
-        db.commit()
-        raise HTTPException(status_code=409, detail="زمان تلاش قبلی پایان یافته است")
+        return {"result": _finish_attempt(db, attempt, exam, attempt.answers or [], actor)}
     if attempt is not None:
         resumed = True
     else:
-        if int(used) >= exam.max_attempts:
+        last_submission = db.scalar(select(func.max(ExamAttempt.submitted_at)).where(
+            ExamAttempt.exam_id == exam.id, ExamAttempt.user_id == actor.id,
+        ))
+        if last_submission and exam.cooldown_minutes:
+            next_start = last_submission + timedelta(minutes=exam.cooldown_minutes)
+            if next_start > datetime.now(timezone.utc):
+                raise HTTPException(409, detail=f"تلاش بعدی از {next_start.astimezone(ZoneInfo('Asia/Tehran')):%Y-%m-%d %H:%M} امکان‌پذیر است")
+        if exam.max_attempts is not None and int(used) >= exam.max_attempts:
             raise HTTPException(
                 status_code=409, detail=f"سقف تلاش‌های مجاز ({exam.max_attempts}) تکمیل شده است"
             )
-        attempt = ExamAttempt(exam_id=exam_id, user_id=actor.id)
+        questions = db.scalars(select(ExamQuestion).where(ExamQuestion.exam_id == exam_id, ExamQuestion.kind == "mcq")
+                               .order_by(ExamQuestion.sort_order, ExamQuestion.created_at, ExamQuestion.id)).all()
+        if not questions:
+            raise HTTPException(422, detail="آزمون بدون سؤال قابل برگزاری نیست")
+        attempt = ExamAttempt(exam_id=exam_id, user_id=actor.id, delivery=_exam_delivery(exam, questions))
         db.add(attempt)
         db.commit()
         db.refresh(attempt)
+    delivery = _delivery_for_attempt(db, attempt, exam)
     return {
         "attempt": _attempt_out(attempt),
         "resumed": resumed,
-        "exam": {"id": str(exam.id), "title": exam.title, "duration_minutes": exam.duration_minutes},
-        "questions": [_question_out(q, include_answer=False) for q in questions],
+        "answers": attempt.answers or [],
+        "practice": [{"id": str(item.id), "prompt": item.prompt} for item in db.scalars(
+            select(ExamQuestion).where(ExamQuestion.exam_id == exam.id, ExamQuestion.kind == "essay")
+            .order_by(ExamQuestion.sort_order, ExamQuestion.id).limit(50)
+        )],
+        "exam": {"id": str(exam.id), "title": exam.title, "duration_minutes": delivery["duration_minutes"]},
+        "questions": [{key: value for key, value in item.items() if key not in ("correct_index", "explanation", "category")} for item in delivery["questions"]],
     }
 
 
@@ -1248,29 +1376,56 @@ def submit_attempt(
     if exam is None:
         raise HTTPException(status_code=404, detail="آزمون یافت نشد")
     _ensure_exam_access(db, exam, actor)
-    if _attempt_expired(attempt, exam):
-        attempt.status = AttemptStatus.FAILED
-        attempt.submitted_at = datetime.now(timezone.utc)
-        db.commit()
-        raise HTTPException(status_code=409, detail="زمان آزمون پایان یافته است")
+    answers = (attempt.answers or []) if _attempt_expired(attempt, exam) else payload.answers
+    return _finish_attempt(db, attempt, exam, answers, actor)
+
+
+def _delivery_for_attempt(db: Session, attempt: ExamAttempt, exam: Exam) -> dict:
+    if attempt.delivery:
+        return attempt.delivery
     questions = db.scalars(
-        select(ExamQuestion)
-        .where(ExamQuestion.exam_id == attempt.exam_id)
+        select(ExamQuestion).where(ExamQuestion.exam_id == attempt.exam_id, ExamQuestion.kind == "mcq")
         .order_by(ExamQuestion.sort_order, ExamQuestion.created_at, ExamQuestion.id)
     ).all()
-    answers = payload.answers
+    return _exam_delivery(exam, questions, legacy=True)
+
+
+def _validate_answers(questions: list[dict], answers: list[int | None]) -> None:
     if len(answers) > len(questions):
-        raise HTTPException(status_code=422, detail="تعداد پاسخ‌ها بیش از تعداد سؤال‌هاست")
-    for a in answers:
-        if not isinstance(a, int) or a < 0:
-            raise HTTPException(status_code=422, detail="پاسخ‌ها باید اندیس گزینه باشند")
-    for idx, q in enumerate(questions):
-        if idx < len(answers) and answers[idx] >= len(q.options or []):
-            raise HTTPException(status_code=422, detail="اندیس پاسخ خارج از محدوده گزینه‌هاست")
-    try:
-        score, passed = learn.grade_attempt(db, attempt, answers)
-    except learn.LearningError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(422, detail="تعداد پاسخ‌ها بیش از تعداد سؤال‌هاست")
+    if any(answer is not None and not 0 <= answer < len(question["options"])
+           for question, answer in zip(questions, answers)):
+        raise HTTPException(422, detail="اندیس پاسخ خارج از محدوده گزینه‌هاست")
+
+
+@router.patch("/exams/attempts/{attempt_id}/answers")
+def save_attempt_answers(
+    attempt_id: uuid.UUID, payload: AttemptSubmit, db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    attempt = db.get(ExamAttempt, attempt_id, with_for_update=True)
+    if attempt is None or attempt.user_id != actor.id:
+        raise HTTPException(404, detail="تلاش یافت نشد")
+    exam = db.get(Exam, attempt.exam_id)
+    _ensure_exam_access(db, exam, actor)
+    if attempt.status != AttemptStatus.IN_PROGRESS or _attempt_expired(attempt, exam):
+        raise HTTPException(409, detail="فرصت ثبت پاسخ پایان یافته است")
+    _validate_answers(_delivery_for_attempt(db, attempt, exam)["questions"], payload.answers)
+    attempt.answers = payload.answers
+    db.commit()
+    return {"saved": True}
+
+
+def _finish_attempt(db: Session, attempt: ExamAttempt, exam: Exam, answers: list[int | None], actor: User) -> dict:
+    delivery = _delivery_for_attempt(db, attempt, exam)
+    questions = delivery["questions"]
+    _validate_answers(questions, answers)
+    if not questions:
+        raise HTTPException(422, detail="آزمون بدون سؤال قابل برگزاری نیست")
+    total = sum(question["points"] for question in questions)
+    earned = sum(question["points"] for question, answer in zip(questions, answers) if answer == question["correct_index"])
+    score = round(100 * earned / total, 2)
+    passed = score >= delivery["pass_percent"]
     attempt.answers = answers
     attempt.score_percent = score
     attempt.submitted_at = datetime.now(timezone.utc)

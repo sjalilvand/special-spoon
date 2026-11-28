@@ -166,6 +166,7 @@ class CourseSession(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     # فاز ۸۶ - ویدیو و کنترل آزادسازی
     video_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    is_required: Mapped[bool] = mapped_column(Boolean, default=False)
     is_free: Mapped[bool] = mapped_column(Boolean, default=False)
     release_after_days: Mapped[int] = mapped_column(Integer, default=0)
     description: Mapped[str | None] = mapped_column(String(1000), nullable=True)
@@ -238,11 +239,13 @@ class Exam(Base):
         UUID(as_uuid=True), ForeignKey("courses.id", ondelete="SET NULL"), nullable=True
     )
     status: Mapped[str] = mapped_column(String(20), default=PublishStatus.DRAFT)
-    duration_minutes: Mapped[int] = mapped_column(Integer, default=30)
+    duration_minutes: Mapped[int | None] = mapped_column(Integer().evaluates_none(), default=30)
     pass_percent: Mapped[int] = mapped_column(Integer, default=60)
     price_amount: Mapped[int] = mapped_column(Numeric(16, 2), default=0)  # 0 = رایگان
     currency: Mapped[str] = mapped_column(String(3), default="IRR")
-    max_attempts: Mapped[int] = mapped_column(Integer, default=1)
+    questions_per_attempt: Mapped[int | None] = mapped_column(Integer)
+    cooldown_minutes: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int | None] = mapped_column(Integer().evaluates_none(), default=1)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -267,6 +270,9 @@ class ExamQuestion(Base):
         UUID(as_uuid=True), ForeignKey("exams.id", ondelete="RESTRICT"), nullable=False
     )
     prompt: Mapped[str] = mapped_column(String(1000))
+    kind: Mapped[str] = mapped_column(String(8), default="mcq")
+    explanation: Mapped[str | None] = mapped_column(Text)
+    category: Mapped[str | None] = mapped_column(String(120))
     options: Mapped[list] = mapped_column(JSONB, default=list)  # ۲ تا ۶ گزینه
     correct_index: Mapped[int] = mapped_column(Integer)         # 0..len(options)-1
     points: Mapped[int] = mapped_column(Integer, default=1)
@@ -296,6 +302,7 @@ class ExamAttempt(Base):
     )
     status: Mapped[str] = mapped_column(String(20), default=AttemptStatus.IN_PROGRESS)
     score_percent: Mapped[float | None] = mapped_column(Numeric(5, 2), nullable=True)
+    delivery: Mapped[dict | None] = mapped_column(JSONB)
     answers: Mapped[list | None] = mapped_column(JSONB, nullable=True)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

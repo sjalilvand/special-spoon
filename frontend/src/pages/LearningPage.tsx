@@ -1,3 +1,4 @@
+import ExamWorkbookImport from "../components/ExamWorkbookImport";
 // فاز ۳۴ - B33/B34/B35/B36 سند جامع: محتوا، دوره، آزمون و گواهی — روی دسته‌بندی B32
 import {
   Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper,
@@ -6,7 +7,7 @@ import {
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
-import { errDetail } from "../api/client";
+import { apiClient, errDetail } from "../api/client";
 import { fetchTopics, Topic } from "../api/topics";
 import {
   AcademySaleOrder, Certificate, ContentItem, Course, CourseSession, Exam,
@@ -14,7 +15,7 @@ import {
   createExamQuestion, deleteContent, deleteCourse, deleteCourseSession, deleteExam,
   deleteExamQuestion, fetchCertificates, fetchContents, fetchCourses, fetchEnrollments,
   fetchExamQuestions, fetchExams, fetchSales, issueCertificate, revokeCertificate, updateContent,
-  updateCourse, updateCourseSession, updateEnrollment, updateExam, verifyCertificate,
+  updateCourse, updateCourseSession, updateEnrollment, updateExam, updateExamQuestion, verifyCertificate,
 } from "../api/learning";
 
 type MutVars = { kind: string; id?: string; payload?: Record<string, unknown> };
@@ -49,6 +50,7 @@ export default function LearningPage() {
   const [enrollCourse, setEnrollCourse] = useState<Course | null>(null);
   const [sessionCourse, setSessionCourse] = useState<Course | null>(null);
   const [editCourse, setEditCourse] = useState<Course | null>(null);
+  const [editExam, setEditExam] = useState<Exam | null>(null);
   const [questionExam, setQuestionExam] = useState<Exam | null>(null);
   const [issueOpen, setIssueOpen] = useState(false);
   const [verifyNumber, setVerifyNumber] = useState("");
@@ -56,7 +58,7 @@ export default function LearningPage() {
 
   const topics = useQuery({ queryKey: ["topics"], queryFn: () => fetchTopics(true) });
   const contents = useQuery({ queryKey: ["contents"], queryFn: () => fetchContents(true), enabled: tab === 0 });
-  const courses = useQuery({ queryKey: ["courses"], queryFn: () => fetchCourses(true), enabled: tab === 1 });
+  const courses = useQuery({ queryKey: ["courses"], queryFn: () => fetchCourses(true), enabled: tab === 1 || tab === 2 || tab === 3 });
   const exams = useQuery({ queryKey: ["exams"], queryFn: () => fetchExams(true), enabled: tab === 2 });
   const certificates = useQuery({ queryKey: ["certificates"], queryFn: () => fetchCertificates(), enabled: tab === 3 });
   const sales = useQuery({ queryKey: ["sales"], queryFn: () => fetchSales(), enabled: tab === 4 });
@@ -105,6 +107,17 @@ export default function LearningPage() {
   });
 
   // آزمون
+  async function downloadExamReport(id: string) {
+    try {
+      const result = await apiClient.get<Blob>(`/exams/${id}/report.xlsx`, { responseType: "blob" });
+      const url = URL.createObjectURL(result.data);
+      const link = document.createElement("a");
+      link.href = url; link.download = `exam-${id}.xlsx`; link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (err) {
+      setError(errDetail(err));
+    }
+  }
   const examMut = useMutation<unknown, Error, MutVars>({
     mutationFn: ({ kind, id, payload }) => {
       if (kind === "create") return createExam(payload!);
@@ -277,7 +290,7 @@ export default function LearningPage() {
                   <TableCell>{e.course_title ?? "مستقل"}</TableCell>
                   <TableCell>{fa(e.question_count ?? 0)}</TableCell>
                   <TableCell>{fa(e.pass_percent)}٪</TableCell>
-                  <TableCell>{fa(e.max_attempts)}</TableCell>
+                  <TableCell>{e.max_attempts === null ? "نامحدود" : fa(e.max_attempts)}</TableCell>
                   <TableCell>{statusChip(e.status)}</TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={0.5}>
@@ -286,7 +299,9 @@ export default function LearningPage() {
                         onClick={() => examMut.mutate({ kind: "update", id: e.id, payload: { status: "published" } })}>
                         انتشار
                       </Button>
+                      <Button size="small" onClick={() => setEditExam(e)}>ویرایش</Button>
                       <Button size="small" onClick={() => setQuestionExam(e)}>سؤال‌ها</Button>
+                      <Button size="small" onClick={() => void downloadExamReport(e.id)}>گزارش اکسل</Button>
                       <Button size="small" color="error"
                         onClick={() => examMut.mutate({ kind: "delete", id: e.id })}>حذف</Button>
                     </Stack>
@@ -436,6 +451,10 @@ export default function LearningPage() {
         />
       )}
 
+      {editExam && <ExamSettingsDialog exam={editExam} courses={courses.data ?? []}
+        onClose={() => setEditExam(null)}
+        onSave={(payload) => examMut.mutate({ kind: "update", id: editExam.id, payload }, { onSuccess: () => setEditExam(null) })} />}
+
       {/* سؤال‌های آزمون */}
       {questionExam && (
         <QuestionsDialog exam={questionExam} onClose={() => setQuestionExam(null)}
@@ -478,7 +497,7 @@ function CreateDialog({ open, tab, topics, onClose, onSubmit }: {
   const [cover, setCover] = useState("");
   const [trailer, setTrailer] = useState("");
   const [passPercent, setPassPercent] = useState("60");
-  const [maxAttempts, setMaxAttempts] = useState("1");
+  const [maxAttempts, setMaxAttempts] = useState("3");
   const [duration, setDuration] = useState("30");
   const label = tab === 0 ? "محتوای جدید" : tab === 1 ? "دوره جدید (آکادمی رز)" : "آزمون جدید";
 
@@ -495,9 +514,11 @@ function CreateDialog({ open, tab, topics, onClose, onSubmit }: {
       if (trailer.trim()) base.trailer_url = trailer.trim();
     }
     if (tab === 2) {
-      base.pass_percent = Number(passPercent) || 60;
-      base.max_attempts = Number(maxAttempts) || 1;
-      base.duration_minutes = Number(duration) || 30;
+      base.pass_percent = Number(passPercent);
+      base.max_attempts = maxAttempts === "" ? null : Number(maxAttempts);
+      base.duration_minutes = duration === "" ? null : Number(duration);
+      base.questions_per_attempt = 20;
+      base.cooldown_minutes = 1440;
     }
     onSubmit(base);
     setSlug(""); setTitle(""); setTopicId(""); setBody(""); setPrice("0"); setCapacity("");
@@ -561,6 +582,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
   const [title, setTitle] = useState("");
   const [when, setWhen] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
+  const [required, setRequired] = useState(false);
   const [isFree, setIsFree] = useState(false);
   const [releaseDays, setReleaseDays] = useState("0");
   const [desc, setDesc] = useState("");
@@ -577,13 +599,14 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
       title: title.trim(),
       duration_minutes: 90,
       is_free: isFree,
+      is_required: required,
       release_after_days: Number(releaseDays) || 0,
     };
     if (when) payload.session_date = new Date(when).toISOString();
     if (videoUrl.trim()) payload.video_url = videoUrl.trim();
     if (desc.trim()) payload.description = desc.trim();
     onAdd(payload);
-    setTitle(""); setWhen(""); setVideoUrl(""); setIsFree(false); setReleaseDays("0"); setDesc("");
+    setTitle(""); setWhen(""); setVideoUrl(""); setIsFree(false); setRequired(false); setReleaseDays("0"); setDesc("");
     void qc;
   };
   const submitEdit = (e: FormEvent) => {
@@ -594,6 +617,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
       duration_minutes: editing.duration_minutes,
       video_url: editing.video_url ?? "",
       is_free: !!editing.is_free,
+      is_required: !!editing.is_required,
       release_after_days: editing.release_after_days ?? 0,
       description: editing.description ?? "",
     });
@@ -646,6 +670,9 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
               <TextField label="انتشار پلکانی (روز پس از خرید — ۰ = بلافاصله)" type="number"
                 value={releaseDays} onChange={(e) => setReleaseDays(e.target.value)} size="small" sx={{ width: 320 }} />
             </Stack>
+            <Button variant={required ? "contained" : "outlined"} onClick={() => setRequired(!required)}>
+              {required ? "جلسه اجباری برای آزمون" : "جلسه اختیاری"}
+            </Button>
             <TextField label="توضیح جلسه (اختیاری)" value={desc} onChange={(e) => setDesc(e.target.value)} multiline minRows={2} />
           </Stack>
         </DialogContent>
@@ -662,6 +689,10 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
             <DialogTitle>ویرایش جلسه «{editing.title}»</DialogTitle>
             <DialogContent>
               <Stack spacing={2} mt={1}>
+                <Button variant={editing.is_required ? "contained" : "outlined"}
+                  onClick={() => setEditing({ ...editing, is_required: !editing.is_required })}>
+                  {editing.is_required ? "جلسه اجباری برای آزمون" : "جلسه اختیاری"}
+                </Button>
                 <TextField label="عنوان" value={editing.title}
                   onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
                 <TextField label="آدرس ویدیو (mp4 یا embed)" value={editing.video_url ?? ""} dir="ltr"
@@ -807,21 +838,79 @@ function EnrollmentsDialog({ course, onClose, onSetStatus }: {
 }
 
 // ---------------------------------------------------------------- سؤال‌های آزمون
+function ExamSettingsDialog({ exam, courses, onClose, onSave }: {
+  exam: Exam; courses: Course[]; onClose: () => void; onSave: (payload: Record<string, unknown>) => void;
+}) {
+  const [title, setTitle] = useState(exam.title);
+  const [courseId, setCourseId] = useState(exam.course_id ?? "");
+  const [count, setCount] = useState(String(exam.questions_per_attempt ?? ""));
+  const [minutes, setMinutes] = useState(String(exam.duration_minutes ?? ""));
+  const [limit, setLimit] = useState(String(exam.max_attempts ?? ""));
+  const [cooldown, setCooldown] = useState(String(exam.cooldown_minutes));
+  const [passing, setPassing] = useState(String(exam.pass_percent));
+  const [status, setStatus] = useState(exam.status);
+  const optionalNumber = (value: string) => value === "" ? null : Number(value);
+  return (
+    <Dialog open onClose={onClose} fullWidth maxWidth="sm">
+      <form onSubmit={(event) => {
+        event.preventDefault();
+        onSave({ title, course_id: courseId || null, questions_per_attempt: optionalNumber(count),
+          duration_minutes: optionalNumber(minutes), max_attempts: optionalNumber(limit),
+          cooldown_minutes: Number(cooldown), pass_percent: Number(passing), status });
+      }}>
+        <DialogTitle>تنظیمات آزمون</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} mt={1}>
+            <TextField required label="عنوان" value={title} onChange={(event) => setTitle(event.target.value)} />
+            <TextField select label="دوره مرتبط" value={courseId} onChange={(event) => setCourseId(event.target.value)}>
+              <MenuItem value="">آزمون مستقل</MenuItem>
+              {courses.map((course) => <MenuItem key={course.id} value={course.id}>{course.title}</MenuItem>)}
+            </TextField>
+            <TextField required select label="وضعیت" value={status} onChange={(event) => setStatus(event.target.value as Exam["status"])}>
+              <MenuItem value="draft">پیش‌نویس</MenuItem><MenuItem value="published">منتشرشده</MenuItem>
+            </TextField>
+            <TextField label="تعداد سؤال تصادفی (خالی = همه سؤال‌ها)" type="number" value={count} onChange={(event) => setCount(event.target.value)} />
+            <TextField label="مدت آزمون، دقیقه (خالی = بدون محدودیت)" type="number" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+            <TextField label="سقف تلاش (خالی = نامحدود)" type="number" value={limit} onChange={(event) => setLimit(event.target.value)} />
+            <TextField label="فاصله انتظار، دقیقه" type="number" value={cooldown} onChange={(event) => setCooldown(event.target.value)} />
+            <TextField label="حد قبولی، درصد" type="number" value={passing} onChange={(event) => setPassing(event.target.value)} />
+          </Stack>
+        </DialogContent>
+        <DialogActions><Button onClick={onClose}>انصراف</Button><Button type="submit" variant="contained">ذخیره</Button></DialogActions>
+      </form>
+    </Dialog>
+  );
+}
+
 function QuestionsDialog({ exam, onClose, onAdd, onDelete }: {
   exam: Exam;
   onClose: () => void;
   onAdd: (payload: Record<string, unknown>) => void;
   onDelete: (qid: string) => void;
 }) {
+  const [editing, setEditing] = useState<ExamQuestion | null>(null);
+  const [points, setPoints] = useState("1");
+  const [explanation, setExplanation] = useState("");
   const [prompt, setPrompt] = useState("");
   const [opts, setOpts] = useState("گزینه ۱\nگزینه ۲");
   const [correct, setCorrect] = useState("0");
   const q = useQuery({ queryKey: ["exam-questions", exam.id], queryFn: () => fetchExamQuestions(exam.id) });
+  const query = useQueryClient();
+  const update = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) => updateExamQuestion(exam.id, id, payload),
+    onSuccess: () => { reset(); void query.invalidateQueries({ queryKey: ["exam-questions", exam.id] }); },
+  });
+  function reset() {
+    setEditing(null); setPrompt(""); setOpts("گزینه ۱\nگزینه ۲"); setCorrect("0");
+    setPoints("1"); setExplanation("");
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const options = opts.split("\n").map((s) => s.trim()).filter(Boolean);
-    onAdd({ prompt: prompt.trim(), options, correct_index: Number(correct) || 0 });
-    setPrompt("");
+    const payload = { prompt: prompt.trim(), points: Number(points), explanation: explanation.trim() || null };
+    const fields = editing?.kind === "essay" ? payload : { ...payload, options, correct_index: Number(correct) };
+    if (editing) update.mutate({ id: editing.id, payload: fields });
+    else onAdd(fields);
   };
   return (
     <Dialog open onClose={onClose} maxWidth="md" fullWidth>
@@ -829,6 +918,7 @@ function QuestionsDialog({ exam, onClose, onAdd, onDelete }: {
         <DialogTitle>سؤال‌های آزمون «{exam.title}» — پاسخ صحیح فقط سمت سرور</DialogTitle>
         <DialogContent>
           <Stack spacing={2} mt={1}>
+            <ExamWorkbookImport examId={exam.id} />
             <Table size="small">
               <TableHead>
                 <TableRow>
@@ -838,23 +928,35 @@ function QuestionsDialog({ exam, onClose, onAdd, onDelete }: {
               <TableBody>
                 {(q.data ?? []).map((item: ExamQuestion) => (
                   <TableRow key={item.id}>
-                    <TableCell>{item.prompt}</TableCell>
+                    <TableCell>{item.prompt}{item.kind === "essay" ? " (تمرینی)" : ""}</TableCell>
                     <TableCell>{item.options.join(" / ")}</TableCell>
                     <TableCell>{item.correct_index !== undefined ? item.options[item.correct_index] : "—"}</TableCell>
-                    <TableCell><Button size="small" color="error" onClick={() => onDelete(item.id)}>حذف</Button></TableCell>
+                    <TableCell><Stack direction="row">
+                      <Button size="small" onClick={() => {
+                        setEditing(item); setPrompt(item.prompt); setOpts(item.options.join("\n"));
+                        setCorrect(String(item.correct_index ?? 0)); setPoints(String(item.points)); setExplanation(item.explanation ?? "");
+                      }}>ویرایش</Button>
+                      <Button size="small" color="error" onClick={() => onDelete(item.id)}>حذف</Button>
+                    </Stack></TableCell>
                   </TableRow>
                 ))}
                 {!q.data?.length && <TableRow><TableCell colSpan={4}>سؤالی نیست</TableCell></TableRow>}
               </TableBody>
             </Table>
+            {update.error && <Alert severity="error">{errDetail(update.error)}</Alert>}
+            {editing && <Button onClick={reset}>انصراف از ویرایش سؤال</Button>}
             <TextField required label="متن سؤال" value={prompt} onChange={(e) => setPrompt(e.target.value)} multiline minRows={2} />
+            {editing?.kind !== "essay" && <>
             <TextField label="گزینه‌ها (هر خط یک گزینه، ۲ تا ۶)" value={opts} onChange={(e) => setOpts(e.target.value)} multiline minRows={3} />
             <TextField label="اندیس پاسخ صحیح (از صفر)" type="number" value={correct} onChange={(e) => setCorrect(e.target.value)} />
+            </>}
+            <TextField required label="امتیاز" type="number" value={points} onChange={(e) => setPoints(e.target.value)} />
+            <TextField label="توضیح پاسخ" value={explanation} onChange={(e) => setExplanation(e.target.value)} multiline minRows={2} />
           </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>بستن</Button>
-          <Button type="submit" variant="contained">افزودن سؤال</Button>
+          <Button disabled={update.isPending} type="submit" variant="contained">{editing ? "ذخیره سؤال" : "افزودن سؤال"}</Button>
         </DialogActions>
       </form>
     </Dialog>

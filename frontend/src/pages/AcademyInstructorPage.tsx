@@ -1,3 +1,4 @@
+import ExamWorkbookImport from "../components/ExamWorkbookImport";
 import { useState } from "react";
 import { Alert, Box, Button, Divider, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -141,7 +142,7 @@ export default function AcademyInstructorPage() {
                 {course.exams.map((item) => <MenuItem key={item.id} value={item.id}>{item.title}</MenuItem>)}
               </TextField>
             ) : <Typography>آزمونی برای این دوره ثبت نشده است.</Typography>}
-            {examId && <QuestionImport key={examId} examId={examId} />}
+            {examId && <Stack spacing={3} key={examId}><ExamWorkbookImport examId={examId} /><QuestionImport examId={examId} /></Stack>}
           </>
         )}
       </Stack>

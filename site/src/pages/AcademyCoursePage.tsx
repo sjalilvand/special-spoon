@@ -95,6 +95,7 @@ function EpisodeRow({ ep, onPlay, onMaterials }: {
         <Typography variant="caption" color="text.secondary">
           {fa(ep.duration_minutes)} دقیقه
           {ep.is_free ? " • پیش‌نمایش رایگان" : ""}
+          {ep.is_required ? " • اجباری برای آزمون" : ""}
           {lockedByDrip ? ` • در دسترس از ${fa(ep.release_after_days)} روز پس از خرید` : ""}
         </Typography>
         {ep.description && (

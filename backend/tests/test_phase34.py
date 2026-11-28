@@ -512,3 +512,65 @@ def test_b34_reconciliation_includes_course_and_exam(client, env, manager_header
     r = client.get("/api/v1/reports/financial-reconciliation", headers=manager_headers)
     assert r.status_code == 200, r.text
     assert r.json()["sales_reconciliation"]["reconciled"] is True, r.json()["sales_reconciliation"]
+
+
+def test_exam_snapshot_autosave_and_expiry(client, env):
+    from app.models.learning import ExamAttempt
+    from app.db.session import SessionLocal
+
+    manager = bearer(login(client, "t_manager"))
+    student = bearer(login(client, "t_appa"))
+    base = "/api/v1"
+    exam = _mk_exam(client, manager)
+    exam_id = exam["id"]
+    for _ in range(3):
+        _add_question(client, manager, exam_id, correct=0)
+    response = client.patch(f"{base}/exams/{exam_id}", headers=manager, json={
+        "questions_per_attempt": 2, "status": "published", "duration_minutes": 30,
+    })
+    assert response.status_code == 200, response.text
+    start = f"{base}/academy/exams/{exam_id}/attempts"
+    result = client.post(start, headers=student)
+    assert result.status_code == 201, result.text
+    payload = result.json()
+    questions = payload["questions"]
+    assert len({question["id"] for question in questions}) == 2
+    assert all("correct_index" not in question for question in questions)
+    attempt_id = payload["attempt"]["id"]
+    answers = [question["options"].index("اصفهان") for question in questions]
+    endpoint = f"{base}/academy/exams/attempts/{attempt_id}"
+    assert client.patch(f"{endpoint}/answers", json={"answers": answers}, headers=student).status_code == 200
+    resumed = client.post(start, headers=student).json()
+    assert resumed["questions"] == questions
+    assert resumed["answers"] == answers
+    with SessionLocal() as db:
+        attempt = db.get(ExamAttempt, uuid.UUID(attempt_id))
+        attempt.started_at = datetime.now(timezone.utc) - timedelta(hours=1)
+        db.commit()
+    response = client.post(f"{endpoint}/submit", json={"answers": []}, headers=student)
+    assert response.status_code == 200, response.text
+    assert response.json()["score_percent"] == 100
+
+
+def test_exam_workbook_preview_and_confirm(client, env):
+    from io import BytesIO
+    from openpyxl import Workbook
+    from app.services.exam_workbook import HEADERS
+
+    manager = bearer(login(client, "t_manager"))
+    exam = _mk_exam(client, manager)
+    url = f"/api/v1/academy/instructor/exams/{exam['id']}/questions/workbook"
+    workbook = Workbook()
+    workbook.active.title = "Questions"
+    workbook.active.append(HEADERS)
+    workbook.active.append(["mcq", "نمونه سؤال اکسل", "الف", "ب", "ج", "د", 1, 2, "شرح", "آموزش"])
+    stream = BytesIO()
+    workbook.save(stream)
+    files = {"file": ("questions.xlsx", stream.getvalue())}
+    preview = client.post(url, headers=manager, files=files)
+    assert preview.status_code == 200, preview.text
+    assert preview.json()["imported"] == 0
+    assert preview.json()["items"][0]["correct_index"] == 0
+    saved = client.post(url, headers=manager, files=files, data={"confirm": "true"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["imported"] == 1

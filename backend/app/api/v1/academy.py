@@ -23,6 +23,10 @@ from html import escape
 
 from typing import Literal
 from zoneinfo import ZoneInfo
+from zipfile import BadZipFile
+from xml.etree.ElementTree import ParseError
+
+from openpyxl.utils.exceptions import InvalidFileException
 
 import jwt
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
@@ -56,6 +60,7 @@ from app.models.topics import Topic
 from app.models.user import User, UserStatus
 from app.services import academy_materials as media
 from app.services import learning as learn
+from app.services.exam_workbook import read_questions
 from app.services import otp as otp_service
 from app.services import payments as pay
 
@@ -102,6 +107,7 @@ def _episode_meta(s: CourseSession, *, has_materials: bool) -> dict:
         "duration_minutes": s.duration_minutes,
         "sort_order": s.sort_order,
         "is_free": bool(s.is_free),
+        "is_required": s.is_required,
         "release_after_days": int(s.release_after_days or 0),
         "has_video": bool(s.video_url),
         "has_materials": has_materials,
@@ -907,6 +913,42 @@ def import_exam_questions(
     return {"imported": len(questions)}
 
 
+@router.post("/instructor/exams/{exam_id}/questions/workbook")
+def exam_workbook(
+    exam_id: uuid.UUID, file: UploadFile = File(...), confirm: bool = Form(False),
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    exam = db.get(Exam, exam_id)
+    course = db.get(Course, exam.course_id) if exam and exam.course_id else None
+    manager = any(role.code in learning_api.MANAGE_ROLES for role in user.roles)
+    if exam is None or (not manager and (course is None or not _course_staff(course, user))):
+        raise HTTPException(404, detail="آزمون یافت نشد")
+    if not file.size or file.size > QUESTION_UPLOAD_LIMIT:
+        raise HTTPException(413, detail="حداکثر حجم فایل یک مگابایت است")
+    if not (file.filename or "").lower().endswith(".xlsx"):
+        raise HTTPException(415, detail="پسوند فایل باید xlsx باشد")
+    if confirm:
+        learning_api.lock_exam_questions(db, exam_id)
+    existing = {" ".join(prompt.casefold().split()) for prompt in db.scalars(
+        select(ExamQuestion.prompt).where(ExamQuestion.exam_id == exam_id)
+    )}
+    try:
+        result = read_questions(file.file, existing)
+    except ValueError as exc:
+        raise HTTPException(422, detail=str(exc)) from exc
+    except (BadZipFile, InvalidFileException, ParseError, KeyError, OSError) as exc:
+        raise HTTPException(422, detail="فایل اکسل یا شیت Questions معتبر نیست") from exc
+    if not confirm or result["errors"]:
+        return {**result, "imported": 0}
+    last = db.scalar(select(func.max(ExamQuestion.sort_order)).where(ExamQuestion.exam_id == exam_id))
+    first = 0 if last is None else last + 1
+    for index, item in enumerate(result["items"]):
+        fields = {key: value for key, value in item.items() if key != "row"}
+        db.add(ExamQuestion(exam_id=exam_id, sort_order=first + index, **fields))
+    db.commit()
+    return {**result, "imported": len(result["items"])}
+
+
 @router.get("/courses/{course_id}/exams")
 def course_exams(
     course_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user),
@@ -975,3 +1017,5 @@ def academy_articles(db: Session = Depends(get_db)) -> dict:
 
 
 router.add_api_route("/articles/{slug}", learning_api.public_content_detail, methods=["GET"])
+
+router.add_api_route("/exams/attempts/{attempt_id}/answers", learning_api.save_attempt_answers, methods=["PATCH"])
