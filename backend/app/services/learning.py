@@ -17,6 +17,7 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.models.learning import (
+    AcademyCertificateTemplate,
     AttemptStatus,
     Certificate,
     Course,
@@ -103,7 +104,11 @@ def issue_certificate(
     if existing is not None:
         return existing
     course = db.get(Course, course_id) if course_id is not None else None
+    template_id = db.scalar(select(AcademyCertificateTemplate.id).where(
+        AcademyCertificateTemplate.course_id == course_id
+    ).order_by(AcademyCertificateTemplate.created_at.desc(), AcademyCertificateTemplate.id.desc()).limit(1)) if course else None
     cert = Certificate(
+        pdf_template_id=template_id,
         template_body=course.certificate_template if course else None,
         certificate_number=next_certificate_number(db),
         user_id=user_id,

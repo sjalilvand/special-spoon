@@ -1,3 +1,5 @@
+import LessonEditor from "../components/LessonEditor";
+import CourseCertificateTemplate from "../components/CourseCertificateTemplate";
 import ExamWorkbookImport from "../components/ExamWorkbookImport";
 // فاز ۳۴ - B33/B34/B35/B36 سند جامع: محتوا، دوره، آزمون و گواهی — روی دسته‌بندی B32
 import {
@@ -579,6 +581,9 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
   onEdit: (sessionId: string, fields: Record<string, unknown>) => void;
   onDelete: (sessionId: string) => void;
 }) {
+  const [body, setBody] = useState("");
+  const [sequential, setSequential] = useState(false);
+  const [dragging, setDragging] = useState<string | null>(null);
   const [title, setTitle] = useState("");
   const [when, setWhen] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
@@ -593,6 +598,20 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
     queryFn: () => fetchCourses(true),
     select: (data: Course[]) => data.find((c) => c.id === course.id)?.sessions ?? [],
   });
+  const reorder = useMutation({
+    mutationFn: (ids: string[]) => apiClient.put(`/courses/${course.id}/session-order`, { session_ids: ids }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["courses"] }),
+  });
+  function moveSession(from: string, to: string) {
+    if (from === to || reorder.isPending) return;
+    const ids = (sessionsQuery.data ?? []).map((session) => session.id);
+    const source = ids.indexOf(from);
+    const target = ids.indexOf(to);
+    if (source < 0 || target < 0) return;
+    ids.splice(source, 1);
+    ids.splice(target, 0, from);
+    reorder.mutate(ids);
+  }
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const payload: Record<string, unknown> = {
@@ -600,12 +619,15 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
       duration_minutes: 90,
       is_free: isFree,
       is_required: required,
+      body_html: body,
+      sequential,
       release_after_days: Number(releaseDays) || 0,
     };
     if (when) payload.session_date = new Date(when).toISOString();
     if (videoUrl.trim()) payload.video_url = videoUrl.trim();
     if (desc.trim()) payload.description = desc.trim();
     onAdd(payload);
+    setBody(""); setSequential(false);
     setTitle(""); setWhen(""); setVideoUrl(""); setIsFree(false); setRequired(false); setReleaseDays("0"); setDesc("");
     void qc;
   };
@@ -618,6 +640,8 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
       video_url: editing.video_url ?? "",
       is_free: !!editing.is_free,
       is_required: !!editing.is_required,
+      body_html: editing.body_html ?? "",
+      sequential: !!editing.sequential,
       release_after_days: editing.release_after_days ?? 0,
       description: editing.description ?? "",
     });
@@ -632,6 +656,8 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2} mt={1}>
+            {reorder.error && <Alert severity="error">{errDetail(reorder.error)}</Alert>}
+            <Typography variant="body2">ردیف‌ها را بکشید یا با دکمه‌های بالا و پایین جابه‌جا کنید.</Typography>
             <Table size="small">
               <TableHead>
                 <TableRow>
@@ -640,9 +666,23 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {(sessionsQuery.data ?? []).map((s: CourseSession) => (
-                  <TableRow key={s.id}>
-                    <TableCell>{s.title}</TableCell>
+                {(sessionsQuery.data ?? []).map((s: CourseSession, index, all) => (
+                  <TableRow key={s.id} onDragOver={(event) => event.preventDefault()} onDrop={(event) => {
+                    event.preventDefault();
+                    if (dragging) moveSession(dragging, s.id);
+                    setDragging(null);
+                  }}>
+                    <TableCell>
+                      <Stack direction="row" alignItems="center" spacing={1}>
+                        <Box draggable={!reorder.isPending} onDragStart={(event) => {
+                          event.dataTransfer.setData("text/plain", s.id);
+                          setDragging(s.id);
+                        }} onDragEnd={() => setDragging(null)} sx={{ cursor: "grab" }}>⠿</Box>
+                        {s.title}
+                        <Button size="small" disabled={!index || reorder.isPending} aria-label="انتقال به بالا" onClick={() => moveSession(s.id, all[index - 1].id)}>↑</Button>
+                        <Button size="small" disabled={index === all.length - 1 || reorder.isPending} aria-label="انتقال به پایین" onClick={() => moveSession(s.id, all[index + 1].id)}>↓</Button>
+                      </Stack>
+                    </TableCell>
                     <TableCell>{s.video_url ? <Chip size="small" color="success" label="دارد" variant="outlined" /> : <Chip size="small" label="—" variant="outlined" />}</TableCell>
                     <TableCell>{s.is_free ? <Chip size="small" color="warning" label="پیش‌نمایش" /> : "—"}</TableCell>
                     <TableCell>{(s.release_after_days ?? 0) > 0 ? `${fa(s.release_after_days)} روز` : "بلافاصله"}</TableCell>
@@ -670,6 +710,10 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
               <TextField label="انتشار پلکانی (روز پس از خرید — ۰ = بلافاصله)" type="number"
                 value={releaseDays} onChange={(e) => setReleaseDays(e.target.value)} size="small" sx={{ width: 320 }} />
             </Stack>
+            <LessonEditor value={body} onChange={setBody} />
+            <Button variant={sequential ? "contained" : "outlined"} onClick={() => setSequential(!sequential)}>
+              {sequential ? "قفل مرحله‌ای فعال است" : "فعال‌کردن قفل مرحله‌ای"}
+            </Button>
             <Button variant={required ? "contained" : "outlined"} onClick={() => setRequired(!required)}>
               {required ? "جلسه اجباری برای آزمون" : "جلسه اختیاری"}
             </Button>
@@ -689,6 +733,11 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
             <DialogTitle>ویرایش جلسه «{editing.title}»</DialogTitle>
             <DialogContent>
               <Stack spacing={2} mt={1}>
+                <LessonEditor value={editing.body_html ?? ""} onChange={(value) => setEditing({ ...editing, body_html: value })} />
+                <Button variant={editing.sequential ? "contained" : "outlined"}
+                  onClick={() => setEditing({ ...editing, sequential: !editing.sequential })}>
+                  {editing.sequential ? "قفل مرحله‌ای فعال است" : "فعال‌کردن قفل مرحله‌ای"}
+                </Button>
                 <Button variant={editing.is_required ? "contained" : "outlined"}
                   onClick={() => setEditing({ ...editing, is_required: !editing.is_required })}>
                   {editing.is_required ? "جلسه اجباری برای آزمون" : "جلسه اختیاری"}
@@ -767,6 +816,7 @@ function EditCourseDialog({ course, topics, onClose, onSubmit }: {
             <TextField label="آدرس ویدیوی معرفی/تریلر" value={trailer} onChange={(e) => setTrailer(e.target.value)} dir="ltr" />
             <TextField label="نام کاربری مدرس" value={instructor}
               onChange={(e) => setInstructor(e.target.value)} dir="ltr" />
+            <CourseCertificateTemplate courseId={course.id} />
             <TextField label="متن قالب گواهی دوره" value={certificateTemplate}
               onChange={(e) => setCertificateTemplate(e.target.value)} multiline minRows={3}
               helperText={'متغیرها: ${holder}، ${title}، ${number}، ${date} | خالی = قالب پیش‌فرض'} />

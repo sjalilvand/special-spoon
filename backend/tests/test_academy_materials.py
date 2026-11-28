@@ -126,3 +126,79 @@ def test_academy_zarinpal_uses_rials_and_official_callback_parameters(client, en
     assert calls[1][1]["amount"] == 125001
     result = client.get(f"/api/v1/academy/me/courses/{course['id']}", headers=student)
     assert result.json()["enrollment_status"] == "active"
+
+
+def test_rich_lessons_sequence_progress_and_pdf(client, env, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from io import BytesIO
+
+    from PIL import Image
+    from pypdf import PdfReader
+
+    import app.api.v1.academy as academy
+    from app.services.certificate_pdf import DEFAULT_POSITIONS
+
+    manager = bearer(login(client, "t_manager"))
+    student = bearer(login(client, "t_appa"))
+    api = "/api/v1"
+    now = datetime.now(timezone.utc)
+    monkeypatch.setattr(academy, "_now", lambda: now)
+    slug = f"lesson-{uuid.uuid4().hex}"
+    result = client.post(f"{api}/courses", headers=manager, json={"title": "آموزش فارسی", "slug": slug})
+    assert result.status_code == 201, result.text
+    course_id = result.json()["id"]
+    assert client.patch(f"{api}/courses/{course_id}", headers=manager, json={"status": "published"}).status_code == 200
+    sessions = f"{api}/courses/{course_id}/sessions"
+    first = client.post(sessions, headers=manager, json={"title": "درس نخست", "is_required": True}).json()["id"]
+    second = client.post(sessions, headers=manager, json={
+        "title": "درس دوم", "sequential": True,
+        "body_html": '<h2>متن آموزشی</h2><img src="https://example.org/p.jpg" onerror="alert(1)"><a href="javascript:alert(1)">پیوند</a>',
+    }).json()["id"]
+    card = client.get(f"{api}/academy/courses/{slug}").json()["episodes"][1]
+    assert card["has_page"] is True and "body_html" not in card
+    assert client.post(f"{api}/academy/checkout", headers=student, json={"course_ids": [course_id]}).status_code == 200
+    page = f"{api}/academy/sessions/{second}/page"
+    assert client.get(page, headers=student).status_code == 403
+    order = f"{api}/courses/{course_id}/session-order"
+    assert client.put(order, headers=student, json={"session_ids": [second, first]}).status_code == 403
+    assert client.put(order, headers=manager, json={"session_ids": [second, second]}).status_code == 409
+    assert client.put(order, headers=manager, json={"session_ids": [second, first]}).status_code == 200
+    result = client.get(page, headers=student)
+    assert result.status_code == 200, result.text
+    assert "<h2>متن آموزشی</h2>" in result.json()["body_html"]
+    assert "onerror" not in result.json()["body_html"] and "javascript:" not in result.json()["body_html"]
+    assert client.put(order, headers=manager, json={"session_ids": [first, second]}).status_code == 200
+    progress = f"{api}/academy/videos/{first}/watched"
+    assert client.post(progress, headers=student, json={"percent": 10, "seconds": 20}).json()["seconds"] == 0
+    now += timedelta(seconds=6)
+    update = client.post(progress, headers=student, json={"percent": 60, "seconds": 30}).json()
+    assert update["seconds"] == 6 and update["percent"] == 60 and not update["watched"]
+    assert client.get(page, headers=student).status_code == 403
+    assert client.post(progress, headers=student, json={"percent": 100}).json()["watched"]
+    assert client.get(page, headers=student).status_code == 200
+
+    stream = BytesIO()
+    Image.new("RGB", (720, 500), "#fff9ee").save(stream, format="PNG")
+    path = f"{api}/academy/instructor/courses/{course_id}/certificate-template"
+    files = {"file": ("template.png", stream.getvalue(), "image/png")}
+    positions = {"positions": json.dumps(DEFAULT_POSITIONS)}
+    assert client.post(path, headers=student, files=files, data=positions).status_code == 403
+    uploaded = client.post(path, headers=manager, files=files, data=positions)
+    assert uploaded.status_code == 201, uploaded.text
+
+    enrollments = client.get(f"{api}/courses/{course_id}/enrollments", headers=manager).json()["items"]
+    enrollment_id = enrollments[0]["id"]
+    finished = client.patch(f"{api}/enrollments/{enrollment_id}", headers=manager, json={"status": "completed"})
+    assert finished.status_code == 200, finished.text
+    certificate = finished.json()["certificates"][0]
+    url = f"{api}/academy/certificates/{certificate['id']}/pdf"
+    assert client.get(url, headers=manager).status_code == 404
+    result = client.get(url, headers=student)
+    assert result.status_code == 200, result.text[:150]
+    assert result.headers["content-type"] == "application/pdf"
+    assert certificate["certificate_number"] in result.headers["content-disposition"]
+    document = PdfReader(BytesIO(result.content))
+    resources = document.pages[0]["/Resources"]
+    fonts = [font.get_object() for font in resources["/Font"].values()]
+    assert any("/FontFile2" in font["/FontDescriptor"] for font in fonts if "/FontDescriptor" in font)
+    assert resources["/XObject"]

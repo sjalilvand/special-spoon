@@ -38,6 +38,8 @@ export async function deleteContent(id: string): Promise<void> {
 
 // ---------------------------------------------------------------- B34 دوره
 export interface CourseSession {
+  body_html?: string | null;
+  sequential?: boolean;
   is_required?: boolean;
   id: string;
   title: string;

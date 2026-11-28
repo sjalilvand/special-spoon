@@ -25,6 +25,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo
 from zipfile import BadZipFile
 from urllib.parse import urlencode
+from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
 from openpyxl.utils.exceptions import InvalidFileException
@@ -33,7 +34,7 @@ import jwt
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -43,6 +44,7 @@ from app.core.config import get_settings
 from app.core.dates import format_jalali
 from app.core.security import create_access_token, is_https_request
 from app.models.learning import (
+    AcademyCertificateTemplate,
     AcademyOrderItem,
     AcademyWatchProgress,
     Certificate,
@@ -53,6 +55,7 @@ from app.models.learning import (
     CourseSession,
     EnrollmentStatus,
     Exam,
+    ExamAttempt,
     ExamQuestion,
     PublishStatus,
 )
@@ -62,6 +65,9 @@ from app.models.user import User, UserStatus
 from app.services import academy_materials as media
 from app.services import learning as learn
 from app.services.exam_workbook import read_questions
+from app.services import certificate_pdf
+from PIL import Image
+from pypdf.errors import PdfReadError
 from app.services import otp as otp_service
 from app.services import payments as pay
 
@@ -109,6 +115,8 @@ def _episode_meta(s: CourseSession, *, has_materials: bool) -> dict:
         "sort_order": s.sort_order,
         "is_free": bool(s.is_free),
         "is_required": s.is_required,
+        "sequential": s.sequential,
+        "has_page": bool(s.body_html),
         "release_after_days": int(s.release_after_days or 0),
         "has_video": bool(s.video_url),
         "has_materials": has_materials,
@@ -130,7 +138,7 @@ def _course_public_out(db: Session, c: Course, *, detail: bool = False) -> dict:
     sessions = db.scalars(
         select(CourseSession)
         .where(CourseSession.course_id == c.id)
-        .order_by(CourseSession.sort_order, CourseSession.created_at)
+        .order_by(CourseSession.sort_order, CourseSession.created_at, CourseSession.id)
     ).all()
     free_count = sum(1 for s in sessions if s.is_free)
     total_minutes = sum(s.duration_minutes or 0 for s in sessions)
@@ -374,17 +382,11 @@ def academy_my_course(
     sessions = db.scalars(
         select(CourseSession)
         .where(CourseSession.course_id == c.id)
-        .order_by(CourseSession.sort_order, CourseSession.created_at)
+        .order_by(CourseSession.sort_order, CourseSession.created_at, CourseSession.id)
     ).all()
-    watched_ids = set(
-        db.scalars(
-            select(AcademyWatchProgress.session_id).where(
-                AcademyWatchProgress.user_id == user.id,
-                AcademyWatchProgress.course_id == c.id,
-                AcademyWatchProgress.watched.is_(True),
-            )
-        ).all()
-    )
+    progress = {row.session_id: row for row in db.scalars(select(AcademyWatchProgress).where(
+        AcademyWatchProgress.user_id == user.id, AcademyWatchProgress.course_id == c.id,
+    ))}
     base = _course_public_out(db, c, detail=False)
     base["description"] = c.description
     base["trailer_url"] = c.trailer_url
@@ -392,10 +394,16 @@ def academy_my_course(
     base["activated_at"] = enr.activated_at.isoformat() if enr.activated_at else None
     with_materials = _material_session_ids(db, sessions)
     episodes = []
+    incomplete_required = False
     for s in sessions:
         meta = _episode_meta(s, has_materials=s.id in with_materials)
-        meta["watched"] = s.id in watched_ids
-        meta["access"] = _episode_access(enr, s)
+        row = progress.get(s.id)
+        meta["watched"] = bool(row and row.watched)
+        meta["percent"] = row.percent if row else 0
+        meta["seconds"] = row.seconds if row else 0
+        status = _episode_access(enr, s)
+        meta["access"] = "prerequisite" if s.sequential and incomplete_required and status in ("ready", "free") else status
+        incomplete_required |= s.is_required and not meta["watched"]
         episodes.append(meta)
     base["episodes"] = episodes
     return base
@@ -602,6 +610,32 @@ def _episode_access(enr: CourseEnrollment | None, s: CourseSession) -> str:
     return "ready" if _now() >= unlock_at else "coming_soon"
 
 
+def _require_unlocked(db: Session, session: CourseSession, user: User) -> None:
+    if not session.sequential:
+        return
+    completed = select(AcademyWatchProgress.session_id).where(
+        AcademyWatchProgress.user_id == user.id, AcademyWatchProgress.watched.is_(True),
+    )
+    earlier = db.scalar(select(CourseSession.id).where(
+        CourseSession.course_id == session.course_id, CourseSession.is_required.is_(True),
+        tuple_(CourseSession.sort_order, CourseSession.created_at, CourseSession.id)
+        < tuple_(session.sort_order, session.created_at, session.id),
+        CourseSession.id.not_in(completed),
+    ).limit(1))
+    if earlier:
+        raise HTTPException(403, detail="ابتدا جلسه‌های اجباری قبلی را تکمیل کنید")
+
+
+@router.get("/sessions/{session_id}/page")
+def session_page(
+    session_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    session, _, enrolled = _material_session(db, session_id, user)
+    if not session.body_html:
+        raise HTTPException(404, detail="صفحه آموزشی وجود ندارد")
+    return {"title": session.title, "body_html": session.body_html, "can_track": enrolled}
+
+
 @router.get("/videos/{session_id}")
 def academy_video_access(
     session_id: uuid.UUID,
@@ -622,13 +656,16 @@ def academy_video_access(
         raise HTTPException(status_code=403, detail="این جلسه پس از خرید دوره باز می‌شود")
     if access == "coming_soon":
         raise HTTPException(status_code=403, detail="این جلسه هنوز آزاد نشده است (انتشار پلکانی)")
+    _require_unlocked(db, s, user)
     url = s.video_url
     kind = "mp4" if url.lower().split("?")[0].endswith((".mp4", ".webm", ".m3u8")) else "embed"
     return {"kind": kind, "url": url, "session_id": str(s.id), "title": s.title}
 
 
 class WatchUpdate(BaseModel):
-    watched: bool = True
+    watched: bool | None = None
+    percent: int | None = Field(default=None, ge=0, le=100)
+    seconds: int = Field(default=0, ge=0, le=30)
 
 
 @router.post("/videos/{session_id}/watched")
@@ -650,18 +687,29 @@ def academy_mark_watched(
         raise HTTPException(status_code=404, detail="دوره یافت نشد")
     if _episode_access(enr, s) not in ("ready", "free"):
         raise HTTPException(status_code=403, detail="این جلسه هنوز آزاد نشده است")
+    _require_unlocked(db, s, user)
     row = db.scalars(
         select(AcademyWatchProgress).where(
             AcademyWatchProgress.user_id == user.id, AcademyWatchProgress.session_id == s.id
         )
     ).first()
     if row is None:
-        row = AcademyWatchProgress(user_id=user.id, course_id=s.course_id, session_id=s.id)
+        row = AcademyWatchProgress(user_id=user.id, course_id=s.course_id, session_id=s.id, watched=False, percent=0, seconds=0)
         db.add(row)
-    row.watched = bool(payload.watched)
-    row.updated_at = _now()
+    now = _now()
+    if payload.percent is not None:
+        row.percent = max(row.percent, payload.percent)
+        elapsed = int((now - row.last_heartbeat_at).total_seconds()) if row.last_heartbeat_at else 0
+        row.seconds += min(payload.seconds, max(0, elapsed))
+        row.last_heartbeat_at = now
+        if payload.percent >= 100:
+            row.watched = True
+    if payload.watched is not None or payload.percent is None:
+        row.watched = payload.watched is not False
+        row.percent = 100 if row.watched else 0
+    row.updated_at = now
     db.commit()
-    return {"session_id": str(s.id), "watched": row.watched}
+    return {"session_id": str(s.id), "watched": row.watched, "percent": row.percent, "seconds": row.seconds}
 
 
 # ---------------------------------------------------------------- private session materials
@@ -687,6 +735,7 @@ def _material_session(db: Session, session_id: uuid.UUID, user: User, *, staff_o
     if _episode_access(enrollment, session) not in ("ready", "free"):
         raise HTTPException(status_code=403, detail="این جلسه هنوز برای شما باز نشده است")
     enrolled = enrollment is not None and enrollment.status in (EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED)
+    _require_unlocked(db, session, user)
     return session, False, enrolled
 
 
@@ -860,7 +909,7 @@ def instructor_courses(db: Session = Depends(get_db), user: User = Depends(get_c
     for course in db.scalars(q).all():
         sessions = db.scalars(select(CourseSession).where(
             CourseSession.course_id == course.id
-        ).order_by(CourseSession.sort_order, CourseSession.created_at)).all()
+        ).order_by(CourseSession.sort_order, CourseSession.created_at, CourseSession.id)).all()
         exams = db.scalars(select(Exam).where(Exam.course_id == course.id).order_by(Exam.title)).all()
         items.append({
             "id": str(course.id), "title": course.title,
@@ -980,6 +1029,87 @@ def verify_academy_certificate(
     result = learning_api.public_certificate_verify(number=number, db=db)
     result.pop("revoke_reason", None)
     return result
+
+
+class PdfField(BaseModel):
+    x: float = Field(ge=3, le=97)
+    y: float = Field(ge=3, le=97)
+    size: int = Field(ge=6, le=160)
+
+
+class PdfPositions(BaseModel):
+    holder: PdfField
+    course: PdfField
+    date: PdfField
+    score: PdfField
+    serial: PdfField
+    qr: PdfField
+
+
+@router.get("/instructor/courses/{course_id}/certificate-template")
+def certificate_template_settings(
+    course_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    if not any(role.code in learning_api.MANAGE_ROLES for role in user.roles):
+        raise HTTPException(403, detail="مدیریت قالب گواهی فقط برای مدیر امکان‌پذیر است")
+    if db.get(Course, course_id) is None:
+        raise HTTPException(404, detail="دوره یافت نشد")
+    template = db.scalar(select(AcademyCertificateTemplate).where(
+        AcademyCertificateTemplate.course_id == course_id
+    ).order_by(AcademyCertificateTemplate.created_at.desc(), AcademyCertificateTemplate.id.desc()).limit(1))
+    return {"positions": template.positions if template else certificate_pdf.DEFAULT_POSITIONS,
+            "has_template": template is not None}
+
+
+@router.post("/instructor/courses/{course_id}/certificate-template", status_code=201)
+def upload_certificate_template(
+    course_id: uuid.UUID, file: UploadFile = File(...), positions: str = Form(...),
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    certificate_template_settings(course_id, db, user)
+    if not file.size or file.size > 5 * 1024 * 1024:
+        raise HTTPException(413, detail="حداکثر حجم قالب ۵ مگابایت است")
+    if len(positions) > 4000:
+        raise HTTPException(422, detail="مختصات قالب نامعتبر است")
+    try:
+        fields = PdfPositions.model_validate_json(positions)
+        media_type, background = certificate_pdf.validate_background(
+            file.file.read(), Path(file.filename or "").suffix.lower(),
+        )
+    except (ValueError, OSError, PdfReadError, Image.DecompressionBombError) as exc:
+        raise HTTPException(422, detail="قالب یا مختصات معتبر نیست. یک PNG، JPG یا PDF تک‌صفحه‌ای انتخاب کنید.") from exc
+    template = AcademyCertificateTemplate(
+        course_id=course_id, media_type=media_type, background=background, positions=fields.model_dump(),
+    )
+    db.add(template)
+    db.commit()
+    return {"id": str(template.id)}
+
+
+@router.get("/certificates/{certificate_id}/pdf")
+def download_certificate_pdf(
+    certificate_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> Response:
+    cert = db.get(Certificate, certificate_id)
+    if cert is None or cert.user_id != user.id or cert.revoked:
+        raise HTTPException(404, detail="گواهی معتبر یافت نشد")
+    template = db.get(AcademyCertificateTemplate, cert.pdf_template_id) if cert.pdf_template_id else None
+    course = db.get(Course, cert.course_id) if cert.course_id else None
+    attempt = db.get(ExamAttempt, cert.attempt_id) if cert.attempt_id else None
+    values = {
+        "holder": cert.holder_name or user.display_name,
+        "course": course.title if course else cert.title,
+        "date": format_jalali(cert.issued_at.astimezone(ZoneInfo("Asia/Tehran"))) or "",
+        "score": f"{attempt.score_percent:g}٪" if attempt and attempt.score_percent is not None else "",
+        "serial": cert.certificate_number,
+    }
+    query = urlencode({"number": cert.certificate_number})
+    url = f"{get_settings().public_base_url.rstrip('/')}/academy/certificates/verify?{query}"
+    pdf = certificate_pdf.render_certificate(template, values, url)
+    return Response(pdf, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="{cert.certificate_number}.pdf"',
+        "Cache-Control": "private, no-store",
+    })
 
 
 @router.get("/certificates/{certificate_id}/print", response_class=HTMLResponse)

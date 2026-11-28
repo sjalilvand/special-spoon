@@ -148,7 +148,7 @@ export default function AcademyMyPage() {
                     <Typography>{certificate.title}</Typography>
                     {certificate.revoked ? <Chip size="small" label="باطل‌شده" /> :
                       <Button onClick={() => void downloadCertificate(certificate)
-                        .catch((err: Error) => setError(err.message))}>دریافت نسخه قابل چاپ</Button>}
+                        .catch((err: Error) => setError(err.message))}>دانلود PDF گواهی</Button>}
                   </Stack>
                 ))}
               </Stack>

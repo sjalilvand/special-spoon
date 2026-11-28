@@ -1,5 +1,6 @@
+import { sampleMedia, useLessonProgress } from "./useLessonProgress";
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Stack, Typography } from "@mui/material";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { type AcademyMaterial, fetchMaterialLink, fetchMaterials, markWatched } from "../academy";
 
 export default function AcademyLessonMaterials({ sessionId, watched, onClose }: {
@@ -10,6 +11,8 @@ export default function AcademyLessonMaterials({ sessionId, watched, onClose }: 
   const [player, setPlayer] = useState<{ url: string; item: AcademyMaterial } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const media = useRef<HTMLMediaElement | null>(null);
+  useLessonProgress(sessionId, watched !== undefined && !!player, () => sampleMedia(media.current), setError);
   useEffect(() => {
     let active = true;
     fetchMaterials(sessionId).then((result) => {
@@ -50,9 +53,9 @@ export default function AcademyLessonMaterials({ sessionId, watched, onClose }: 
           {items === null && !error && <Typography>در حال دریافت فایل‌ها…</Typography>}
           {items?.length === 0 && <Typography>فایلی برای این جلسه در دسترس نیست.</Typography>}
           {player && (player.item.media_type.startsWith("video/")
-            ? <Box component="video" key={player.url} src={player.url} controls autoPlay
+            ? <Box component="video" ref={(node: HTMLVideoElement | null) => { media.current = node; }} key={player.url} src={player.url} controls autoPlay
                 controlsList={player.item.can_download ? undefined : "nodownload"} sx={{ width: "100%", maxHeight: "65vh" }} />
-            : <Box component="audio" key={player.url} src={player.url} controls autoPlay
+            : <Box component="audio" ref={(node: HTMLAudioElement | null) => { media.current = node; }} key={player.url} src={player.url} controls autoPlay
                 controlsList={player.item.can_download ? undefined : "nodownload"} sx={{ width: "100%" }} />)}
           {items?.map((item) => (
             <Stack key={item.id} direction={{ xs: "column", sm: "row" }} spacing={1} alignItems={{ sm: "center" }}>

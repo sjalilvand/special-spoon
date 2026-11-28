@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, require_roles
 from app.models.learning import (
+    AcademyCertificateTemplate,
     AcademyOrderItem,
     AcademyWatchProgress,
     AttemptStatus,
@@ -46,6 +47,7 @@ from app.models.learning import (
 from app.models.payment import Invoice, Order, OrderStatus, Payment
 from app.models.topics import Topic
 from app.models.user import User
+from app.services.lesson_content import sanitize_lesson
 from app.services import learning as learn
 from app.services import payments as pay
 
@@ -123,7 +125,7 @@ def _course_out(db: Session, c: Course, *, with_stats: bool = True, public: bool
             )
         ) or 0
         sessions = db.scalars(
-            select(CourseSession).where(CourseSession.course_id == c.id).order_by(CourseSession.sort_order)
+            select(CourseSession).where(CourseSession.course_id == c.id).order_by(CourseSession.sort_order, CourseSession.created_at, CourseSession.id)
         ).all()
         out["enrolled_count"] = int(taken)
         out["remaining_capacity"] = (c.capacity - int(taken)) if c.capacity else None
@@ -138,6 +140,8 @@ def _course_out(db: Session, c: Course, *, with_stats: bool = True, public: bool
                 **({} if public else {"video_url": s.video_url}),
                 "is_free": bool(s.is_free),
                 "is_required": s.is_required,
+                "sequential": s.sequential,
+                **({} if public else {"body_html": s.body_html}),
                 "release_after_days": int(s.release_after_days or 0),
                 "description": s.description,
             }
@@ -391,6 +395,8 @@ class CourseUpdate(BaseModel):
 
 
 class SessionCreate(BaseModel):
+    body_html: str | None = Field(default=None, max_length=100_000)
+    sequential: bool = False
     is_required: bool = False
     title: str = Field(min_length=2, max_length=300)
     session_date: datetime | None = None  # فاز ۸۶: خالی = الان (دورهٔ ویدیویی)
@@ -403,6 +409,8 @@ class SessionCreate(BaseModel):
 
 
 class SessionUpdate(BaseModel):
+    body_html: str | None = Field(default=None, max_length=100_000)
+    sequential: bool | None = None
     is_required: bool | None = None
     """فاز ۸۶ - ویرایش جلسه (ویدیو/رایگان/انتشار پلکانی/عنوان/...)."""
 
@@ -550,6 +558,11 @@ def delete_course(
     )
     if (sessions or 0) > 0:
         raise HTTPException(status_code=409, detail="دوره جلسه ثبت‌شده دارد؛ ابتدا جلسات را حذف کنید")
+    template_used = db.scalar(select(Certificate.id).join(
+        AcademyCertificateTemplate, Certificate.pdf_template_id == AcademyCertificateTemplate.id,
+    ).where(AcademyCertificateTemplate.course_id == course_id).limit(1))
+    if template_used is not None:
+        raise HTTPException(409, detail="گواهی صادرشده از قالب این دوره استفاده می‌کند")
     db.delete(c)
     db.commit()
 
@@ -561,18 +574,22 @@ def create_session(
     db: Session = Depends(get_db),
     _actor: User = Depends(require_roles(*MANAGE_ROLES)),
 ) -> dict:
-    c = db.get(Course, course_id)
+    c = db.get(Course, course_id, with_for_update=True)
     if c is None:
         raise HTTPException(status_code=404, detail="دوره یافت نشد")
+    last_position = db.scalar(select(func.max(CourseSession.sort_order)).where(CourseSession.course_id == c.id))
+    position = payload.sort_order if "sort_order" in payload.model_fields_set else (0 if last_position is None else last_position + 1)
     s = CourseSession(
         course_id=course_id,
         title=payload.title.strip(),
         session_date=payload.session_date or datetime.now(timezone.utc),
         duration_minutes=payload.duration_minutes,
-        sort_order=payload.sort_order,
+        sort_order=position,
         video_url=(payload.video_url.strip() or None) if payload.video_url else None,
         is_free=payload.is_free,
         is_required=payload.is_required,
+        body_html=sanitize_lesson(payload.body_html),
+        sequential=payload.sequential,
         release_after_days=payload.release_after_days,
         description=payload.description,
     )
@@ -611,13 +628,15 @@ def update_session(
         s.title = data["title"].strip()
     if "session_date" in data and data["session_date"] is not None:
         s.session_date = data["session_date"]
-    for field in ("duration_minutes", "sort_order", "release_after_days", "is_free", "is_required"):
+    for field in ("duration_minutes", "sort_order", "release_after_days", "is_free", "is_required", "sequential"):
         if data.get(field) is not None:
             setattr(s, field, data[field])
     if "video_url" in data:
         s.video_url = (data["video_url"].strip() or None) if isinstance(data["video_url"], str) else data["video_url"]
     if "description" in data:
         s.description = data["description"]
+    if "body_html" in data:
+        s.body_html = sanitize_lesson(data["body_html"])
     db.commit()
     db.refresh(s)
     return {
@@ -633,6 +652,30 @@ def update_session(
         "release_after_days": int(s.release_after_days or 0),
         "description": s.description,
     }
+
+
+class SessionOrder(BaseModel):
+    session_ids: list[uuid.UUID] = Field(max_length=2000)
+
+
+@router.put("/courses/{course_id}/session-order")
+def reorder_sessions(
+    course_id: uuid.UUID, payload: SessionOrder, db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    if not any(role.code in MANAGE_ROLES for role in actor.roles):
+        raise HTTPException(403, detail="دسترسی تغییر ترتیب جلسه‌ها مجاز نیست")
+    if db.get(Course, course_id, with_for_update=True) is None:
+        raise HTTPException(404, detail="دوره یافت نشد")
+    sessions = {session.id: session for session in db.scalars(
+        select(CourseSession).where(CourseSession.course_id == course_id).with_for_update()
+    )}
+    if len(payload.session_ids) != len(sessions) or set(payload.session_ids) != set(sessions):
+        raise HTTPException(409, detail="فهرست جلسه‌ها تغییر کرده است؛ صفحه را تازه کنید")
+    for position, session_id in enumerate(payload.session_ids):
+        sessions[session_id].sort_order = position
+    db.commit()
+    return {"session_ids": payload.session_ids}
 
 
 @router.delete("/courses/{course_id}/sessions/{session_id}", status_code=204)

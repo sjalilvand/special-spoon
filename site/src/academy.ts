@@ -28,6 +28,8 @@ export interface AcademyEpisode {
   release_after_days: number;
   has_video: boolean;
   has_materials: boolean;
+  has_page: boolean;
+  sequential: boolean;
   is_required: boolean;
   session_date: string | null;
 }
@@ -78,7 +80,7 @@ export interface MyCourseDetail extends AcademyCourseSummary {
   trailer_url: string | null;
   enrollment_status: string;
   activated_at: string | null;
-  episodes: (AcademyEpisode & { watched?: boolean; access?: string })[];
+  episodes: (AcademyEpisode & { watched?: boolean; access?: string; percent?: number; seconds?: number })[];
 }
 
 // ---------------------------------------------------------------- نشست (OTP)
@@ -339,11 +341,11 @@ export async function fetchAcademyCertificates(): Promise<{ items: AcademyCertif
 }
 
 export async function downloadCertificate(certificate: AcademyCertificate): Promise<void> {
-  const response = await academyRequest(`/certificates/${certificate.id}/print`);
+  const response = await academyRequest(`/certificates/${certificate.id}/pdf`);
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement("a");
   link.href = url;
-  link.download = `${certificate.certificate_number}.html`;
+  link.download = `${certificate.certificate_number}.pdf`;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
@@ -362,5 +364,16 @@ export async function fetchAcademyArticle(slug: string): Promise<AcademyArticle 
 export async function saveCourseExamAnswers(attemptId: string, answers: (number | null)[]): Promise<void> {
   await academyRequest(`/exams/attempts/${attemptId}/answers`, {
     method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers }),
+  });
+}
+
+
+export async function fetchLessonPage(sessionId: string): Promise<{ title: string; body_html: string; can_track: boolean }> {
+  return (await academyRequest(`/sessions/${sessionId}/page`)).json();
+}
+
+export async function saveLessonProgress(sessionId: string, percent: number, seconds: number): Promise<void> {
+  await academyRequest(`/videos/${sessionId}/watched`, {
+    method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ percent, seconds }),
   });
 }

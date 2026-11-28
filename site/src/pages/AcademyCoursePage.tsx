@@ -1,10 +1,12 @@
+import AcademyLessonPage from "../components/AcademyLessonPage";
+import { sampleMedia, useLessonProgress } from "../components/useLessonProgress";
 // فاز ۸۶ - آکادمی رز دکتر: صفحهٔ دوره — ویترین، جلسات (رایگان/قفل/انتشار پلکانی)،
 // پخش ویدیو با کنترل دسترسی سمت سرور، افزودن به سبد و خرید مستقیم
 import {
   Alert, Box, Button, Chip, Container, Divider, LinearProgress, Paper, Snackbar,
   Stack, Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -20,12 +22,14 @@ import {
 
 const fa = (n: number) => n.toLocaleString("fa-IR");
 
-type Episode = AcademyCourseDetail["episodes"][number] & { watched?: boolean; access?: string };
+type Episode = AcademyCourseDetail["episodes"][number] & { watched?: boolean; access?: string; percent?: number; seconds?: number };
 
-function EpisodePlayer({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
+function EpisodePlayer({ sessionId, enrolled, onClose }: { sessionId: string; enrolled: boolean; onClose: () => void }) {
   const [video, setVideo] = useState<{ kind: "mp4" | "embed"; url: string; title: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [watched, setWatched] = useState(false);
+  const media = useRef<HTMLVideoElement>(null);
+  useLessonProgress(sessionId, enrolled && video?.kind === "mp4", () => sampleMedia(media.current), setError);
 
   useEffect(() => {
     setVideo(null); setError(null); setWatched(false);
@@ -45,7 +49,7 @@ function EpisodePlayer({ sessionId, onClose }: { sessionId: string; onClose: () 
         </Stack>
         {error && <Alert severity="error">{error}</Alert>}
         {video && video.kind === "mp4" && (
-          <Box component="video" controls autoPlay src={video.url}
+          <Box component="video" ref={media} controls autoPlay src={video.url}
             sx={{ width: "100%", borderRadius: 3, bgcolor: "#000", maxHeight: "72vh" }} />
         )}
         {video && video.kind === "embed" && (
@@ -54,7 +58,7 @@ function EpisodePlayer({ sessionId, onClose }: { sessionId: string; onClose: () 
               sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, borderRadius: 3 }} />
           </Box>
         )}
-        {video && (
+        {video && enrolled && (
           <Stack direction="row" spacing={1} mt={2} justifyContent="center">
             <Button variant={watched ? "contained" : "outlined"} size="small"
               onClick={() => {
@@ -70,8 +74,8 @@ function EpisodePlayer({ sessionId, onClose }: { sessionId: string; onClose: () 
   );
 }
 
-function EpisodeRow({ ep, onPlay, onMaterials }: {
-  ep: Episode; onPlay: (id: string) => void; onMaterials: (id: string) => void;
+function EpisodeRow({ ep, onPlay, onMaterials, onPage }: {
+  ep: Episode; onPlay: (id: string) => void; onMaterials: (id: string) => void; onPage: (id: string) => void;
 }) {
   const access = ep.access ?? (ep.is_free ? "free" : "locked");
   const available = access === "free" || access === "ready";
@@ -96,6 +100,9 @@ function EpisodeRow({ ep, onPlay, onMaterials }: {
           {fa(ep.duration_minutes)} دقیقه
           {ep.is_free ? " • پیش‌نمایش رایگان" : ""}
           {ep.is_required ? " • اجباری برای آزمون" : ""}
+          {access === "prerequisite" ? " • پس از تکمیل جلسات اجباری قبلی" : ""}
+          {typeof ep.percent === "number" && ep.percent > 0 ? ` • ${fa(ep.percent)}٪` : ""}
+          {ep.seconds ? ` • ${fa(ep.seconds)} ثانیه مطالعه یا پخش` : ""}
           {lockedByDrip ? ` • در دسترس از ${fa(ep.release_after_days)} روز پس از خرید` : ""}
         </Typography>
         {ep.description && (
@@ -109,6 +116,7 @@ function EpisodeRow({ ep, onPlay, onMaterials }: {
           پخش
         </Button>
       )}
+      {available && ep.has_page && <Button size="small" onClick={() => onPage(ep.id)}>مطالعه</Button>}
       {available && ep.has_materials && <Button size="small" onClick={() => onMaterials(ep.id)}>فایل‌ها</Button>}
       {ep.watched && <Chip size="small" color="success" label="دیده شد" variant="outlined" />}
     </Stack>
@@ -122,6 +130,7 @@ export default function AcademyCoursePage() {
   const [mine, setMine] = useState<MyCourseDetail | null>(null);
   const [myEntry, setMyEntry] = useState<AcademyMyCourse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pageSession, setPageSession] = useState<string | null>(null);
   const [materialsSession, setMaterialsSession] = useState<string | null>(null);
   const [playSession, setPlaySession] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
@@ -327,6 +336,7 @@ export default function AcademyCoursePage() {
               )}
               {(mine?.episodes ?? course.episodes).map((ep) => (
                 <EpisodeRow key={ep.id} ep={ep}
+                  onPage={(id) => getToken() ? setPageSession(id) : setAuthOpen(true)}
                   onPlay={(id) => getToken() ? setPlaySession(id) : setAuthOpen(true)}
                   onMaterials={(id) => getToken() ? setMaterialsSession(id) : setAuthOpen(true)} />
               ))}
@@ -344,7 +354,9 @@ export default function AcademyCoursePage() {
       {materialsSession && <AcademyLessonMaterials key={materialsSession} sessionId={materialsSession}
         watched={enrolled ? !!mine?.episodes.find((episode) => episode.id === materialsSession)?.watched : undefined}
         onClose={() => { setMaterialsSession(null); void load(); }} />}
-      {playSession && <EpisodePlayer sessionId={playSession} onClose={() => { setPlaySession(null); void load(); }} />}
+      {pageSession && <AcademyLessonPage key={pageSession} sessionId={pageSession}
+        onClose={() => { setPageSession(null); void load(); }} />}
+      {playSession && <EpisodePlayer key={playSession} sessionId={playSession} enrolled={enrolled} onClose={() => { setPlaySession(null); void load(); }} />}
 
       {trailerOpen && course?.trailer_url && (
         <Paper sx={{ position: "fixed", inset: 0, zIndex: 1300, bgcolor: "rgba(20,10,14,.94)", p: { xs: 1.5, md: 4 }, overflow: "auto" }}>

@@ -27,6 +27,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -166,6 +167,8 @@ class CourseSession(Base):
     sort_order: Mapped[int] = mapped_column(Integer, default=0)
     # فاز ۸۶ - ویدیو و کنترل آزادسازی
     video_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    body_html: Mapped[str | None] = mapped_column(Text)
+    sequential: Mapped[bool] = mapped_column(Boolean, default=False)
     is_required: Mapped[bool] = mapped_column(Boolean, default=False)
     is_free: Mapped[bool] = mapped_column(Boolean, default=False)
     release_after_days: Mapped[int] = mapped_column(Integer, default=0)
@@ -335,6 +338,9 @@ class Certificate(Base):
         UUID(as_uuid=True), ForeignKey("exam_attempts.id", ondelete="SET NULL"), nullable=True
     )
     title: Mapped[str] = mapped_column(String(300))
+    pdf_template_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("academy_certificate_templates.id", ondelete="RESTRICT")
+    )
     template_body: Mapped[str | None] = mapped_column(Text)
     holder_name: Mapped[str | None] = mapped_column(String(200), nullable=True)  # snapshot نام دارنده
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -395,6 +401,9 @@ class AcademyWatchProgress(Base):
     session_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("course_sessions.id", ondelete="RESTRICT"), nullable=False
     )
+    percent: Mapped[int] = mapped_column(Integer, default=0)
+    seconds: Mapped[int] = mapped_column(Integer, default=0)
+    last_heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     watched: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -415,3 +424,14 @@ class CourseMaterial(Base):
     filename: Mapped[str] = mapped_column(String(200))
     media_type: Mapped[str] = mapped_column(String(100))
     download_access: Mapped[str] = mapped_column(String(12), default="staff")
+
+
+class AcademyCertificateTemplate(Base):
+    __tablename__ = "academy_certificate_templates"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    course_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("courses.id", ondelete="CASCADE"), index=True)
+    media_type: Mapped[str] = mapped_column(String(30))
+    background: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    positions: Mapped[dict] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
