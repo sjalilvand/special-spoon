@@ -51,6 +51,8 @@ export interface CourseSession {
 }
 
 export interface Course {
+  instructor_username: string | null;
+  certificate_template: string | null;
   id: string;
   slug: string;
   title: string;

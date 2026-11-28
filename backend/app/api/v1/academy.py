@@ -19,27 +19,43 @@
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
+from html import escape
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+import jwt
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse
+from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.v1 import learning as learning_api
 from app.api.deps import get_current_user, get_db
-from app.core.security import create_access_token
+from app.core.config import get_settings
+from app.core.dates import format_jalali
+from app.core.security import create_access_token, is_https_request
 from app.models.learning import (
     AcademyOrderItem,
     AcademyWatchProgress,
+    Certificate,
+    Content,
     Course,
     CourseEnrollment,
+    CourseMaterial,
     CourseSession,
     EnrollmentStatus,
+    Exam,
+    ExamQuestion,
     PublishStatus,
 )
 from app.models.payment import Order, OrderStatus, Payment
 from app.models.topics import Topic
 from app.models.user import User, UserStatus
+from app.services import academy_materials as media
+from app.services import learning as learn
 from app.services import otp as otp_service
 from app.services import payments as pay
 
@@ -77,9 +93,9 @@ def _now() -> datetime:
 
 
 # ---------------------------------------------------------------- serializers
-def _episode_meta(s: CourseSession, *, for_public: bool = True) -> dict:
+def _episode_meta(s: CourseSession, *, has_materials: bool) -> dict:
     """متادیتای جلسه برای خروجی عمومی — video_url هرگز برنمی‌گردد."""
-    out = {
+    return {
         "id": str(s.id),
         "title": s.title,
         "description": s.description,
@@ -88,11 +104,18 @@ def _episode_meta(s: CourseSession, *, for_public: bool = True) -> dict:
         "is_free": bool(s.is_free),
         "release_after_days": int(s.release_after_days or 0),
         "has_video": bool(s.video_url),
+        "has_materials": has_materials,
         "session_date": s.session_date.isoformat() if s.session_date else None,
     }
-    if not for_public:
-        out["video_url"] = s.video_url  # فقط خروجی پنل/مالک مجاز
-    return out
+
+
+def _material_session_ids(db: Session, sessions: list[CourseSession]) -> set[uuid.UUID]:
+    if not sessions:
+        return set()
+    return set(db.scalars(
+        select(CourseMaterial.session_id).where(CourseMaterial.session_id.in_([session.id for session in sessions]))
+        .distinct()
+    ))
 
 
 def _course_public_out(db: Session, c: Course, *, detail: bool = False) -> dict:
@@ -110,6 +133,7 @@ def _course_public_out(db: Session, c: Course, *, detail: bool = False) -> dict:
         "title": c.title,
         "summary": c.summary,
         "topic_name": topic.name if topic else None,
+        "topic_slug": topic.slug if topic else None,
         "price_amount": int(c.price_amount),
         "currency": c.currency,
         "is_free": int(c.price_amount) == 0,
@@ -121,13 +145,10 @@ def _course_public_out(db: Session, c: Course, *, detail: bool = False) -> dict:
     if detail:
         out["description"] = c.description
         out["trailer_url"] = c.trailer_url
-        out["episodes"] = [_episode_meta(s) for s in sessions]
+        with_materials = _material_session_ids(db, sessions)
+        out["episodes"] = [_episode_meta(s, has_materials=s.id in with_materials) for s in sessions]
         out["starts_at"] = c.starts_at.isoformat() if c.starts_at else None
     return out
-
-
-def _active_topic_ids(db: Session) -> set:
-    return set(db.scalars(select(Topic.id).where(Topic.is_active.is_(True))).all())
 
 
 def _public_courses_query(db: Session):
@@ -146,13 +167,35 @@ def _public_courses_query(db: Session):
 @router.get("/courses")
 def academy_courses(
     topic: str | None = Query(default=None, max_length=120),
+    search: str | None = Query(default=None, max_length=120),
+    course_ids: list[uuid.UUID] | None = Query(default=None, max_length=100),
+    limit: int = Query(default=100, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
 ) -> dict:
-    q = _public_courses_query(db).order_by(Course.created_at.desc()).limit(100)
-    items = db.scalars(q).all()
+    q = _public_courses_query(db)
     if topic:
-        items = [c for c in items if (c.topic_id and (t := db.get(Topic, c.topic_id)) and t.slug == topic)]
-    return {"items": [_course_public_out(db, c) for c in items]}
+        q = q.where(Topic.slug == topic)
+    if search and search.strip():
+        term = search.strip()
+        q = q.where(or_(Course.title.contains(term, autoescape=True), Course.summary.contains(term, autoescape=True)))
+    if course_ids is not None:
+        q = q.where(Course.id.in_(course_ids))
+    items = db.scalars(q.order_by(Course.created_at.desc(), Course.id).offset(offset).limit(limit + 1)).all()
+    return {
+        "items": [_course_public_out(db, course) for course in items[:limit]],
+        "has_more": len(items) > limit,
+    }
+
+
+@router.get("/topics")
+def academy_topics(db: Session = Depends(get_db)) -> dict:
+    rows = db.execute(
+        select(Topic.slug, Topic.name).join(Course, Course.topic_id == Topic.id)
+        .where(Topic.is_active.is_(True), Course.status == PublishStatus.PUBLISHED)
+        .distinct().order_by(Topic.name)
+    ).all()
+    return {"items": [{"slug": slug, "name": name} for slug, name in rows]}
 
 
 @router.get("/courses/{slug}")
@@ -315,8 +358,8 @@ def academy_my_course(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    c = db.get(Course, course_id)
-    if c is None or c.status != PublishStatus.PUBLISHED:
+    c = db.scalar(_public_courses_query(db).where(Course.id == course_id))
+    if c is None:
         raise HTTPException(status_code=404, detail="دوره یافت نشد")
     enr = _my_enrollment(db, c.id, user.id)
     if enr is None:
@@ -340,10 +383,10 @@ def academy_my_course(
     base["trailer_url"] = c.trailer_url
     base["enrollment_status"] = enr.status
     base["activated_at"] = enr.activated_at.isoformat() if enr.activated_at else None
+    with_materials = _material_session_ids(db, sessions)
     episodes = []
     for s in sessions:
-        meta = _episode_meta(s, for_public=False)
-        meta["video_url"] = None  # آدرس واقعی فقط از /videos/{id}
+        meta = _episode_meta(s, has_materials=s.id in with_materials)
         meta["watched"] = s.id in watched_ids
         meta["access"] = _episode_access(enr, s)
         episodes.append(meta)
@@ -376,16 +419,19 @@ def academy_checkout(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    # حذف تکراری با حفظ ترتیب
-    seen: set = set()
-    ids = [i for i in payload.course_ids if not (i in seen or seen.add(i))]
-
-    paid_courses: list[Course] = []
+    ids = list(dict.fromkeys(payload.course_ids))
+    courses = {
+        course.id: course for course in db.scalars(
+            _public_courses_query(db).where(Course.id.in_(ids))
+            .order_by(Course.id).with_for_update(of=Course)
+        )
+    }
+    if len(courses) != len(ids):
+        raise HTTPException(status_code=404, detail="یکی از دوره‌ها یافت نشد یا منتشر نشده است")
+    paid_courses: list[tuple[Course, CourseEnrollment]] = []
     free_enrolled: list[dict] = []
     for cid in ids:
-        c = db.get(Course, cid)
-        if c is None or c.status != PublishStatus.PUBLISHED:
-            raise HTTPException(status_code=404, detail="یکی از دوره‌ها یافت نشد یا منتشر نشده است")
+        c = courses[cid]
         enr = _my_enrollment(db, c.id, user.id)
         if enr is not None and enr.status in (EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED):
             raise HTTPException(status_code=409, detail=f"قبلاً در «{c.title}» ثبت‌نام کرده‌اید")
@@ -396,22 +442,22 @@ def academy_checkout(
             )
         if c.capacity is not None and _capacity_taken(db, c.id) >= c.capacity:
             raise HTTPException(status_code=409, detail=f"ظرفیت دوره «{c.title}» تکمیل است")
+        enrollment = enr or CourseEnrollment(course_id=c.id, user_id=user.id)
+        enrollment.activated_at = None
+        enrollment.order_id = None
         if int(c.price_amount) == 0:
-            db.add(
-                CourseEnrollment(
-                    course_id=c.id, user_id=user.id, status=EnrollmentStatus.ACTIVE,
-                    activated_at=_now(),
-                )
-            )
+            db.add(enrollment)
+            enrollment.status = EnrollmentStatus.ACTIVE
+            enrollment.activated_at = _now()
             free_enrolled.append({"course_id": str(c.id), "title": c.title, "status": EnrollmentStatus.ACTIVE})
         else:
-            paid_courses.append(c)
+            paid_courses.append((c, enrollment))
 
     order_dict = None
     if paid_courses:
-        total = sum(int(c.price_amount) for c in paid_courses)
+        total = sum(int(c.price_amount) for c, _ in paid_courses)
         title = (
-            f"ثبت‌نام دوره «{paid_courses[0].title}»"
+            f"ثبت‌نام دوره «{paid_courses[0][0].title}»"
             if len(paid_courses) == 1
             else f"خرید آکادمی رز دکتر ({len(paid_courses)} دوره)"
         )
@@ -427,26 +473,23 @@ def academy_checkout(
         )
         db.add(order)
         db.flush()
-        for c in paid_courses:
+        for c, enrollment in paid_courses:
             db.add(
                 AcademyOrderItem(
                     order_id=order.id, course_id=c.id,
                     title=c.title[:300], price_amount=int(c.price_amount), currency="IRR",
                 )
             )
-            db.add(
-                CourseEnrollment(
-                    course_id=c.id, user_id=user.id,
-                    status=EnrollmentStatus.PENDING, order_id=order.id,
-                )
-            )
+            enrollment.status = EnrollmentStatus.PENDING
+            enrollment.order_id = order.id
+            db.add(enrollment)
         order_dict = {
             "id": str(order.id),
             "order_number": order.order_number,
             "amount": total,
             "payable_amount": total,
             "status": OrderStatus.PENDING,
-            "courses": [{"id": str(c.id), "title": c.title, "price": int(c.price_amount)} for c in paid_courses],
+            "courses": [{"id": str(c.id), "title": c.title, "price": int(c.price_amount)} for c, _ in paid_courses],
         }
     db.commit()
     return {"order": order_dict, "enrolled_free": free_enrolled}
@@ -458,22 +501,34 @@ def academy_pay_order(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ) -> dict:
-    order = db.get(Order, order_id)
+    order = db.get(Order, order_id, with_for_update=True)
     if order is None or order.owner_user_id != user.id:
         raise HTTPException(status_code=404, detail="سفارش یافت نشد")
     if order.kind != "course":
         raise HTTPException(status_code=422, detail="این سفارش از نوع خرید دوره نیست")
-    if order.status != OrderStatus.PENDING:
-        raise HTTPException(
-            status_code=409,
-            detail="سفارش در وضعیت قابل پرداخت نیست" if order.status != OrderStatus.PAID
-            else "این سفارش قبلاً پرداخت شده است",
+    if order.status not in (OrderStatus.PENDING, OrderStatus.FAILED):
+        raise HTTPException(status_code=409, detail="سفارش در وضعیت قابل پرداخت نیست")
+    settings = get_settings()
+    if settings.environment == "production" and (
+        settings.payment_gateway != "zarinpal" or settings.zarinpal_sandbox or not settings.zarinpal_merchant_id
+    ):
+        raise HTTPException(status_code=503, detail="درگاه واقعی آکادمی پیکربندی نشده است")
+    existing = db.scalars(select(Payment).where(
+        Payment.order_id == order.id, Payment.status == pay.INITIATED, Payment.gateway == settings.payment_gateway,
+    ).order_by(Payment.created_at.desc())).first()
+    if existing is not None:
+        redirect = (
+            pay.sandbox_pay_url(existing.authority) if existing.gateway == "sandbox"
+            else pay.zarinpal_start_pay_url(existing.authority, settings.zarinpal_sandbox)
         )
-    try:
-        init = pay.initiate_payment(db, order, gateway=pay.public_default_gateway())
-    except pay.GatewayError as exc:
-        db.rollback()
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        init = pay.InitiationResult(payment=existing, redirect_url=redirect)
+    else:
+        order.status = OrderStatus.PENDING
+        try:
+            init = pay.initiate_payment(db, order)
+        except pay.GatewayError as exc:
+            db.rollback()
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
     return {
         "redirect_url": init.redirect_url,
         "authority": init.payment.authority,
@@ -532,8 +587,10 @@ def _episode_access(enr: CourseEnrollment | None, s: CourseSession) -> str:
     if enr is None or enr.status not in (EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED):
         return "locked"
     days = int(s.release_after_days or 0)
-    if days <= 0 or enr.activated_at is None:
+    if days <= 0:
         return "ready"
+    if enr.activated_at is None:
+        return "coming_soon"
     unlock_at = enr.activated_at + timedelta(days=days)
     return "ready" if _now() >= unlock_at else "coming_soon"
 
@@ -547,8 +604,8 @@ def academy_video_access(
     s = db.get(CourseSession, session_id)
     if s is None:
         raise HTTPException(status_code=404, detail="جلسه یافت نشد")
-    course = db.get(Course, s.course_id)
-    if course is None or course.status != PublishStatus.PUBLISHED:
+    course = db.scalar(_public_courses_query(db).where(Course.id == s.course_id))
+    if course is None:
         raise HTTPException(status_code=404, detail="دوره منتشر نشده است")
     if not s.video_url:
         raise HTTPException(status_code=404, detail="ویدیویی برای این جلسه ثبت نشده است")
@@ -577,9 +634,15 @@ def academy_mark_watched(
     s = db.get(CourseSession, session_id)
     if s is None:
         raise HTTPException(status_code=404, detail="جلسه یافت نشد")
-    enr = _my_enrollment(db, s.course_id, user.id)
+    enr = db.scalar(select(CourseEnrollment).where(
+        CourseEnrollment.course_id == s.course_id, CourseEnrollment.user_id == user.id,
+    ).with_for_update())
     if enr is None or enr.status not in (EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED):
         raise HTTPException(status_code=403, detail="در این دوره ثبت‌نام فعال ندارید")
+    if db.scalar(_public_courses_query(db).where(Course.id == s.course_id)) is None:
+        raise HTTPException(status_code=404, detail="دوره یافت نشد")
+    if _episode_access(enr, s) not in ("ready", "free"):
+        raise HTTPException(status_code=403, detail="این جلسه هنوز آزاد نشده است")
     row = db.scalars(
         select(AcademyWatchProgress).where(
             AcademyWatchProgress.user_id == user.id, AcademyWatchProgress.session_id == s.id
@@ -592,3 +655,323 @@ def academy_mark_watched(
     row.updated_at = _now()
     db.commit()
     return {"session_id": str(s.id), "watched": row.watched}
+
+
+# ---------------------------------------------------------------- private session materials
+def _course_staff(course: Course, user: User) -> bool:
+    return course.instructor_id == user.id or bool(
+        {"SYSTEM_ADMIN", "ORG_MANAGER"}.intersection(role.code for role in user.roles)
+    )
+
+
+def _material_session(db: Session, session_id: uuid.UUID, user: User, *, staff_only: bool = False):
+    session = db.get(CourseSession, session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="جلسه یافت نشد")
+    course = db.get(Course, session.course_id)
+    staff = _course_staff(course, user)
+    if staff:
+        return session, True, True
+    if staff_only:
+        raise HTTPException(status_code=403, detail="مدرس این دوره یا مدیر می‌تواند فایل بارگذاری کند")
+    if db.scalar(_public_courses_query(db).where(Course.id == course.id)) is None:
+        raise HTTPException(status_code=404, detail="دوره منتشر نشده است")
+    enrollment = _my_enrollment(db, course.id, user.id)
+    if _episode_access(enrollment, session) not in ("ready", "free"):
+        raise HTTPException(status_code=403, detail="این جلسه هنوز برای شما باز نشده است")
+    enrolled = enrollment is not None and enrollment.status in (EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED)
+    return session, False, enrolled
+
+
+def _can_download(material: CourseMaterial, staff: bool, enrolled: bool) -> bool:
+    return staff or material.download_access == "viewers" or (
+        enrolled and material.download_access == "enrolled"
+    )
+
+
+def _material_out(material: CourseMaterial, *, staff: bool, enrolled: bool) -> dict:
+    return {
+        "id": str(material.id),
+        "filename": material.filename,
+        "media_type": material.media_type,
+        "can_download": _can_download(material, staff, enrolled),
+        "download_access": material.download_access,
+    }
+
+
+@router.get("/sessions/{session_id}/materials")
+def list_materials(
+    session_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> dict:
+    _, staff, enrolled = _material_session(db, session_id, user)
+    materials = db.scalars(
+        select(CourseMaterial).where(CourseMaterial.session_id == session_id).order_by(CourseMaterial.filename)
+    ).all()
+    return {"items": [
+        _material_out(item, staff=staff, enrolled=enrolled)
+        for item in materials
+        if item.media_type.startswith(("audio/", "video/")) or _can_download(item, staff, enrolled)
+    ]}
+
+
+@router.post("/sessions/{session_id}/materials", status_code=201)
+def upload_material(
+    session_id: uuid.UUID,
+    file: UploadFile = File(...),
+    download_access: Literal["staff", "enrolled", "viewers"] = Form("staff"),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    _material_session(db, session_id, user, staff_only=True)
+    if not file.size or file.size > media.MAX_BYTES:
+        raise HTTPException(status_code=413, detail="حداکثر حجم فایل ۲۵۰ مگابایت است")
+    filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    if not filename or len(filename) > 200 or any(ord(char) < 32 for char in filename):
+        raise HTTPException(status_code=422, detail="نام فایل معتبر نیست")
+    content_type = media.media_type(filename, file.file)
+    if content_type is None:
+        raise HTTPException(status_code=415, detail="نوع فایل معتبر نیست")
+    material = CourseMaterial(
+        id=uuid.uuid4(), session_id=session_id, filename=filename,
+        media_type=content_type, download_access=download_access,
+    )
+    try:
+        media.store(material.id, file.file)
+        db.add(material)
+        db.commit()
+    except Exception:
+        media.material_path(material.id).unlink(missing_ok=True)
+        raise
+    return _material_out(material, staff=True, enrolled=True)
+
+
+class MaterialAccessUpdate(BaseModel):
+    download_access: Literal["staff", "enrolled", "viewers"]
+
+
+@router.patch("/materials/{material_id}")
+def set_material_access(
+    material_id: uuid.UUID, payload: MaterialAccessUpdate,
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    material = _get_material(db, material_id)
+    _material_session(db, material.session_id, user, staff_only=True)
+    material.download_access = payload.download_access
+    db.commit()
+    return _material_out(material, staff=True, enrolled=True)
+
+
+@router.delete("/materials/{material_id}", status_code=204)
+def delete_material(
+    material_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> None:
+    material = _get_material(db, material_id)
+    _material_session(db, material.session_id, user, staff_only=True)
+    db.delete(material)
+    db.commit()
+    media.material_path(material_id).unlink(missing_ok=True)
+
+
+def _get_material(db: Session, material_id: uuid.UUID) -> CourseMaterial:
+    material = db.get(CourseMaterial, material_id)
+    if material is None:
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    return material
+
+
+def _check_material(db: Session, material: CourseMaterial, user: User, download: bool) -> None:
+    _, staff, enrolled = _material_session(db, material.session_id, user)
+    if download and _can_download(material, staff, enrolled):
+        return
+    if not download and material.media_type.startswith(("audio/", "video/")):
+        return
+    raise HTTPException(status_code=403, detail="دسترسی به فایل مجاز نیست")
+
+
+@router.post("/materials/{material_id}/link")
+def material_link(
+    material_id: uuid.UUID, request: Request, response: Response, download: bool = False,
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    material = _get_material(db, material_id)
+    _check_material(db, material, user, download)
+    settings = get_settings()
+    mode = "download" if download else "play"
+    path = f"{settings.api_prefix}/academy/materials/{material_id}/file/{mode}"
+    lifetime = timedelta(minutes=5) if download else timedelta(hours=2)
+    ticket = jwt.encode({
+        "typ": "academy-material", "sub": str(user.id), "ver": user.auth_version,
+        "material": str(material_id), "download": download, "exp": _now() + lifetime,
+    }, settings.auth_secret_key, algorithm="HS256")
+    response.set_cookie(
+        "academy_material_ticket", ticket, path=path, max_age=int(lifetime.total_seconds()),
+        httponly=True, secure=is_https_request(request), samesite="strict",
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"url": path}
+
+
+@router.get("/materials/{material_id}/file/{mode}")
+def serve_material(
+    material_id: uuid.UUID, mode: Literal["play", "download"], request: Request,
+    db: Session = Depends(get_db),
+) -> FileResponse:
+    download = mode == "download"
+    try:
+        ticket = request.cookies.get("academy_material_ticket", "")
+        claims = jwt.decode(ticket, get_settings().auth_secret_key, algorithms=["HS256"])
+        if claims["typ"] != "academy-material" or claims["material"] != str(material_id) or claims["download"] != download:
+            raise ValueError
+        user_id = uuid.UUID(claims["sub"])
+    except (jwt.InvalidTokenError, ValueError, KeyError) as exc:
+        raise HTTPException(status_code=401, detail="پیوند فایل منقضی یا نامعتبر است") from exc
+    user = db.get(User, user_id)
+    if user is None or user.status != UserStatus.ACTIVE or user.auth_version != claims["ver"]:
+        raise HTTPException(status_code=401, detail="نشست نامعتبر است")
+    material = _get_material(db, material_id)
+    _check_material(db, material, user, download)
+    path = media.material_path(material_id)
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    requested_range = request.headers.get("range", "")
+    if "," in requested_range or len(requested_range) > 128:
+        raise HTTPException(status_code=416, detail="فقط یک بازه از فایل در هر درخواست پشتیبانی می‌شود")
+    return FileResponse(
+        path, filename=material.filename, media_type=material.media_type,
+        content_disposition_type="attachment" if download else "inline",
+        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
+# ---------------------------------------------------------------- instructor workspace and exam delivery
+@router.get("/instructor/courses")
+def instructor_courses(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
+    q = select(Course).order_by(Course.title)
+    if not {"SYSTEM_ADMIN", "ORG_MANAGER"}.intersection(role.code for role in user.roles):
+        q = q.where(Course.instructor_id == user.id)
+    items = []
+    for course in db.scalars(q).all():
+        sessions = db.scalars(select(CourseSession).where(
+            CourseSession.course_id == course.id
+        ).order_by(CourseSession.sort_order, CourseSession.created_at)).all()
+        exams = db.scalars(select(Exam).where(Exam.course_id == course.id).order_by(Exam.title)).all()
+        items.append({
+            "id": str(course.id), "title": course.title,
+            "sessions": [{"id": str(session.id), "title": session.title} for session in sessions],
+            "exams": [{"id": str(exam.id), "title": exam.title} for exam in exams],
+        })
+    return {"items": items}
+
+
+QUESTION_UPLOAD_LIMIT = 1024 * 1024
+QUESTION_BATCH_LIMIT = 200
+
+
+@router.post("/instructor/exams/{exam_id}/questions/import", status_code=201)
+def import_exam_questions(
+    exam_id: uuid.UUID, file: UploadFile = File(...),
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    exam = db.get(Exam, exam_id)
+    course = db.get(Course, exam.course_id) if exam and exam.course_id else None
+    if course is None or not _course_staff(course, user):
+        raise HTTPException(status_code=404, detail="آزمون دوره یافت نشد")
+    if not file.size or file.size > QUESTION_UPLOAD_LIMIT:
+        raise HTTPException(status_code=413, detail="حداکثر حجم فایل سؤال‌ها ۱ مگابایت است")
+    if not (file.filename or "").lower().endswith(".json"):
+        raise HTTPException(status_code=415, detail="فایل سؤال‌ها باید JSON باشد")
+    try:
+        questions = TypeAdapter(list[learning_api.QuestionCreate]).validate_json(file.file.read())
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="ساختار فایل سؤال‌ها معتبر نیست") from exc
+    if not questions or len(questions) > QUESTION_BATCH_LIMIT:
+        raise HTTPException(status_code=422, detail="فایل باید بین ۱ تا ۲۰۰ سؤال داشته باشد")
+    for index, question in enumerate(questions, start=1):
+        if (
+            len(question.prompt.strip()) < 3 or question.correct_index >= len(question.options)
+            or any(not option.strip() or len(option) > 1000 for option in question.options)
+            or question.points > 10_000
+        ):
+            raise HTTPException(status_code=422, detail=f"سؤال شماره {index} نامعتبر است")
+    learning_api.lock_exam_questions(db, exam_id)
+    last_order = db.scalar(select(func.max(ExamQuestion.sort_order)).where(ExamQuestion.exam_id == exam_id))
+    first_order = 0 if last_order is None else last_order + 1
+    db.add_all([
+        ExamQuestion(
+            exam_id=exam_id, prompt=question.prompt.strip(), options=[option.strip() for option in question.options],
+            correct_index=question.correct_index, points=question.points, sort_order=first_order + index,
+        )
+        for index, question in enumerate(questions)
+    ])
+    db.commit()
+    return {"imported": len(questions)}
+
+
+@router.get("/courses/{course_id}/exams")
+def course_exams(
+    course_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> dict:
+    if db.scalar(_public_courses_query(db).where(Course.id == course_id)) is None:
+        raise HTTPException(status_code=404, detail="دوره یافت نشد")
+    enrollment = _my_enrollment(db, course_id, user.id)
+    if enrollment is None or enrollment.status not in (EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED):
+        raise HTTPException(status_code=403, detail="شرکت در آزمون نیازمند ثبت‌نام فعال است")
+    exams = db.scalars(select(Exam).where(
+        Exam.course_id == course_id, Exam.status == PublishStatus.PUBLISHED,
+    ).order_by(Exam.title)).all()
+    return {"items": [
+        {"id": str(exam.id), "title": exam.title, "duration_minutes": exam.duration_minutes}
+        for exam in exams
+    ]}
+
+
+@router.get("/certificates")
+def academy_certificates(db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
+    return learning_api.my_certificates(db=db, actor=user)
+
+
+@router.get("/certificates/{certificate_id}/print", response_class=HTMLResponse)
+def print_certificate(
+    certificate_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user),
+) -> HTMLResponse:
+    certificate = db.get(Certificate, certificate_id)
+    if certificate is None or certificate.user_id != user.id or certificate.revoked:
+        raise HTTPException(status_code=404, detail="گواهی معتبر یافت نشد")
+    body = learn.render_certificate_body(
+        certificate.template_body or learn.DEFAULT_CERTIFICATE_BODY,
+        certificate.holder_name or user.display_name, certificate.title, certificate.certificate_number,
+        format_jalali(certificate.issued_at.astimezone(ZoneInfo("Asia/Tehran"))) or "",
+    )
+    return HTMLResponse(f"""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{escape(certificate.title)}</title>
+<style>
+body {{ font: 18px/2.2 Tahoma,sans-serif; color: #241d21; background: #fff; }}
+main {{ max-width: 720px; margin: 4rem auto; border: 3px double #854257; padding: 3rem; text-align: center; }}
+p {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
+@media print {{ main {{ margin: 0 auto; }} }}
+</style>
+<main><h1>{escape(certificate.title)}</h1><p>{escape(body)}</p>
+<footer dir="ltr">{escape(certificate.certificate_number)}</footer></main></html>""",
+        headers={"Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"},
+    )
+
+router.add_api_route("/exams/{exam_id}/attempts", learning_api.start_attempt, methods=["POST"], status_code=201)
+router.add_api_route("/exams/attempts/{attempt_id}/submit", learning_api.submit_attempt, methods=["POST"])
+
+@router.get("/articles")
+def academy_articles(db: Session = Depends(get_db)) -> dict:
+    rows = db.execute(
+        select(Content, Topic.name).outerjoin(Topic, Topic.id == Content.topic_id)
+        .where(Content.status == PublishStatus.PUBLISHED, or_(Content.topic_id.is_(None), Topic.is_active.is_(True)))
+        .order_by(Content.published_at.desc().nullslast(), Content.created_at.desc())
+        .limit(100)
+    ).all()
+    return {"items": [
+        {"id": str(content.id), "slug": content.slug, "title": content.title,
+         "summary": content.summary, "topic_name": topic_name}
+        for content, topic_name in rows
+    ]}
+
+
+router.add_api_route("/articles/{slug}", learning_api.public_content_detail, methods=["GET"])

@@ -15,6 +15,7 @@ const PsychotherapyPage = lazy(() => import("./pages/PsychotherapyPage"));
 const SpecialistPage = lazy(() => import("./pages/SpecialistPage"));
 const PaymentRulesPage = lazy(() => import("./pages/PaymentRulesPage"));
 // فاز ۸۶ - آکادمی رز دکتر: ویترین فروش دوره + سبد خرید + درگاه بانکی + پخش ویدیو
+const AcademyArticlesPage = lazy(() => import("./pages/AcademyArticlesPage"));
 const AcademyPage = lazy(() => import("./pages/AcademyPage"));
 const AcademyCoursePage = lazy(() => import("./pages/AcademyCoursePage"));
 const AcademyCartPage = lazy(() => import("./pages/AcademyCartPage"));
@@ -81,6 +82,8 @@ function SiteShell() {
           <Route path="/payment-rules" element={<PaymentRulesPage />} />
           {/* فاز ۸۶ - آکادمی رز دکتر */}
           <Route path="/academy" element={<AcademyPage />} />
+          <Route path="/academy/articles" element={<AcademyArticlesPage />} />
+          <Route path="/academy/articles/:slug" element={<AcademyArticlesPage />} />
           <Route path="/academy/c/:slug" element={<AcademyCoursePage />} />
           <Route path="/academy/cart" element={<AcademyCartPage />} />
           <Route path="/academy/pay/result" element={<AcademyPayResultPage />} />

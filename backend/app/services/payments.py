@@ -65,6 +65,7 @@ def generate_order_number(db: Session) -> str:
 
     now = datetime.now(timezone.utc)
     jy, _, _ = gregorian_to_jalali(now.year, now.month, now.day)
+    db.execute(text("SELECT pg_advisory_xact_lock(516045)"))
     for _ in range(30):
         rows = db.execute(
             text("SELECT COUNT(*) FROM orders WHERE order_number LIKE :pfx"),
@@ -197,13 +198,15 @@ def initiate_payment(db: Session, order: Order, gateway: str | None = None) -> I
         redirect = sandbox_pay_url(payment.authority)
     else:
         # زرین‌پال: درخواست پرداخت؛ خطا = استثنا با پیام قابل نمایش
+        payment.gateway_amount = int(order.payable_amount)
         callback = f"{s.public_base_url.rstrip('/')}/api/v1/payments/callback/zarinpal"
         try:
             res = _http_post_json(
                 zarinpal_request_url(s.zarinpal_sandbox),
                 {
                     "merchant_id": s.zarinpal_merchant_id,
-                    "amount": int(order.payable_amount) // 10,  # ریال → تومان
+                    "amount": payment.gateway_amount,
+                    "currency": "IRR",
                     "callback_url": callback,
                     "description": f"سفارش {order.order_number}",
                     "metadata": {"order_id": str(order.id)},
@@ -227,6 +230,8 @@ def verify_payment(db: Session, authority: str, approve: bool = True) -> tuple[P
     payment = db.scalars(select(Payment).where(Payment.authority == authority)).first()
     if payment is None:
         raise GatewayError("تراکنشی با این شناسه یافت نشد")
+    order = db.get(Order, payment.order_id, with_for_update=True, populate_existing=True)
+    db.refresh(payment, with_for_update=True)
     if payment.status == SUCCEEDED:
         # callback تکراری بی‌اثر — بدون خطا، بدون فاکتور مضاعف
         return payment, VerifyResult(ok=True, gateway_ref=payment.gateway_ref,
@@ -235,7 +240,6 @@ def verify_payment(db: Session, authority: str, approve: bool = True) -> tuple[P
         return payment, VerifyResult(ok=False, reason=payment.fail_reason or "تراکنش ناموفق")
 
     s = get_settings()
-    order = db.get(Order, payment.order_id)
     if order is None:
         raise GatewayError("سفارش تراکنش یافت نشد")
     if order.status == OrderStatus.CANCELLED:
@@ -253,12 +257,13 @@ def verify_payment(db: Session, authority: str, approve: bool = True) -> tuple[P
                 zarinpal_verify_url(s.zarinpal_sandbox),
                 {
                     "merchant_id": s.zarinpal_merchant_id,
-                    "amount": amount // 10,  # ریال → تومان
+                    # Initiations before the migration used a divided gateway amount.
+                    "amount": int(payment.gateway_amount) if payment.gateway_amount is not None else amount // 10,
                     "authority": authority,
                 },
             )
         except Exception as exc:  # noqa: BLE001
-            result = VerifyResult(ok=False, reason=f"تماس verify زرین‌پال ناموفق: {exc}")
+            raise GatewayError("تأیید زرین‌پال موقتاً در دسترس نیست") from exc
         else:
             data = (res or {}).get("data") or {}
             code = data.get("code")
@@ -298,32 +303,29 @@ def _settle_order_side_effects(db: Session, order: Order, payment: Payment) -> N
     اعتبار کیف پول افزایش می‌یابد؛ داخل همان تراکنش اصلی (commit=False)
     تا دفتر همیشه با وضعیت پرداخت هم‌تراز بماند؛ شکست هرگز سفارش
     پرداخت‌شده را برنمی‌گرداند (پذیرش B12)."""
-    try:
-        if getattr(order, "kind", "service") == "topup":
-            from app.services.wallet import credit, WalletEntryReason
-            credit(
-                db, order.owner_user_id, int(order.payable_amount),
-                WalletEntryReason.TOPUP, commit=False,
-                order_id=order.id, payment_id=payment.id,
-                note=f"شارژ کیف پول - سفارش {order.order_number}",
-                created_by=order.owner_user_id,
-            )
-        elif getattr(order, "kind", "service") == "course":
-            # فاز ۳۴ - B34: فعال‌سازی ثبت‌نام دوره پس از پرداخت موفق (pending → active)
-            # فاز ۸۶ - سبد خرید: یک سفارش می‌تواند چند دوره داشته باشد؛ همه
-            # ثبت‌نام‌های pending همین سفارش فعال می‌شوند (نه فقط اولین).
-            from datetime import datetime, timezone as _tz
-            from app.models.learning import CourseEnrollment, EnrollmentStatus
-            enrs = db.scalars(
-                select(CourseEnrollment).where(CourseEnrollment.order_id == order.id)
-            ).all()
-            for enr in enrs:
-                if enr.status == EnrollmentStatus.PENDING:
-                    enr.status = EnrollmentStatus.ACTIVE
-                    enr.activated_at = datetime.now(_tz.utc)
-        # kind='exam': دسترسی آزمون با سفارش پرداخت‌شده کنترل می‌شود؛ رکورد اضافه لازم نیست
-    except Exception:
-        db.rollback()
+    if getattr(order, "kind", "service") == "topup":
+        from app.services.wallet import credit, WalletEntryReason
+        credit(
+            db, order.owner_user_id, int(order.payable_amount),
+            WalletEntryReason.TOPUP, commit=False,
+            order_id=order.id, payment_id=payment.id,
+            note=f"شارژ کیف پول - سفارش {order.order_number}",
+            created_by=order.owner_user_id,
+        )
+    elif getattr(order, "kind", "service") == "course":
+        # فاز ۳۴ - B34: فعال‌سازی ثبت‌نام دوره پس از پرداخت موفق (pending → active)
+        # فاز ۸۶ - سبد خرید: یک سفارش می‌تواند چند دوره داشته باشد؛ همه
+        # ثبت‌نام‌های pending همین سفارش فعال می‌شوند (نه فقط اولین).
+        from datetime import datetime, timezone as _tz
+        from app.models.learning import CourseEnrollment, EnrollmentStatus
+        enrs = db.scalars(
+            select(CourseEnrollment).where(CourseEnrollment.order_id == order.id)
+        ).all()
+        for enr in enrs:
+            if enr.status == EnrollmentStatus.PENDING:
+                enr.status = EnrollmentStatus.ACTIVE
+                enr.activated_at = datetime.now(_tz.utc)
+    # kind='exam': دسترسی آزمون با سفارش پرداخت‌شده کنترل می‌شود؛ رکورد اضافه لازم نیست
 
 
 def pay_order_from_wallet(db: Session, order: Order, actor_user) -> Payment:
@@ -373,6 +375,7 @@ def pay_order_from_wallet(db: Session, order: Order, actor_user) -> Payment:
 # ---------------------------------------------------------------- invoice
 def _issue_invoice(db: Session, order: Order) -> Invoice:
     """B11 - صدور فاکتور پس از پرداخت موفق؛ شماره یکتا؛ مبلغ منطبق snapshot."""
+    db.execute(text("SELECT pg_advisory_xact_lock(516046)"))
     existing = db.scalars(select(Invoice).where(Invoice.order_id == order.id)).first()
     if existing is not None:
         return existing  # callback تکراری → فاکتور مضاعف نسازد

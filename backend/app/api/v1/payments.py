@@ -28,7 +28,7 @@ from app.models.catalog import Service
 from app.models.consultation import ConsultPaymentStatus, ConsultationRequest
 from app.models.org_contract import Contract, ContractService
 from app.models.people import Applicant
-from app.models.payment import Invoice, InvoiceItem, Order, OrderStatus
+from app.models.payment import Invoice, InvoiceItem, Order, OrderStatus, Payment
 from app.models.user import User
 from app.services import payments as pay
 from app.services.notifications import notify_user
@@ -413,16 +413,19 @@ def verify_payment(
 ) -> dict:
     """تأیید قطعی سمت سرور؛ callback تکراری بی‌اثر (idempotent).
     دسترسی: کارکنان مجاز یا مالک سفارش (بازگشت کاربر از درگاه)."""
+    target = db.scalar(select(Payment).where(Payment.authority == authority))
+    if target is None:
+        raise HTTPException(status_code=404, detail="تراکنش یافت نشد")
+    order = db.get(Order, target.order_id)
+    if order is None:
+        raise HTTPException(status_code=404, detail="سفارش یافت نشد")
+    if order.owner_user_id != actor.id and not any(role.code in CREATE_ROLES for role in actor.roles):
+        raise HTTPException(status_code=403, detail="دسترسی به این تراکنش مجاز نیست")
     try:
         payment, result = pay.verify_payment(db, authority, approve=approve)
     except pay.GatewayError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    order = db.get(Order, payment.order_id)
-    if order is not None:
-        allowed = any(r.code in CREATE_ROLES for r in actor.roles) or order.owner_user_id == actor.id
-        if not allowed:
-            raise HTTPException(status_code=403, detail="دسترسی به این تراکنش مجاز نیست")
-    if result.ok and order is not None:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+    if result.ok and not (result.payload or {}).get("idempotent"):
         _notify_payment(db, payment, order)
     return {
         "payment_id": str(payment.id),
@@ -463,8 +466,10 @@ def gateway_callback(
 @router.get("/payments/callback/{gateway}")
 def gateway_callback_redirect(
     gateway: str,
-    authority: str = Query(max_length=120),
+    authority: str | None = Query(default=None, max_length=120),
+    zarinpal_authority: str | None = Query(default=None, alias="Authority", max_length=120),
     status: str | None = Query(default=None, max_length=10),
+    zarinpal_status: str | None = Query(default=None, alias="Status", max_length=10),
     db: Session = Depends(get_db),
 ) -> RedirectResponse:
     """بازگشت مرورگر کاربر از درگاه (زرین‌پال با GET و پارامتر status=OK/NOK
@@ -472,7 +477,10 @@ def gateway_callback_redirect(
     متصل به سفارش «پرداخت‌شده» می‌شود و توکن ثبت نظر صادر می‌گردد.
     پاسخ: ریدایرکت ۳۰۳ به صفحهٔ نتیجهٔ سایت (/booking/result)؛ فاز ۸۶ -
     سفارش‌های آکادمی (kind='course'/'exam') به /academy/pay/result می‌روند."""
-    approve = (status or "OK").upper() != "NOK"
+    authority = zarinpal_authority or authority
+    if not authority:
+        raise HTTPException(status_code=422, detail="شناسه تراکنش لازم است")
+    approve = (zarinpal_status or status or "OK").upper() != "NOK"
     state = "failed"
     req_id = None
     token = None
@@ -480,7 +488,7 @@ def gateway_callback_redirect(
     try:
         payment, result = pay.verify_payment(db, authority, approve=approve)
         order = db.get(Order, payment.order_id)
-        if result.ok and order is not None and order.kind in ("course", "exam"):
+        if order is not None and order.kind in ("course", "exam"):
             # فاز ۸۶ — سفارش آکادمی: نتیجه به صفحهٔ آکادمی می‌رود (بدون منطق رزرو)
             academy_order_id = str(order.id)
         if result.ok and order is not None and not (result.payload or {}).get("idempotent"):

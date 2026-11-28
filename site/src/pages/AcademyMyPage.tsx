@@ -8,7 +8,8 @@ import Header from "../components/Header";
 import Footer from "../components/Footer";
 import AcademyAuthDialog from "../components/AcademyAuthDialog";
 import {
-  academyPay, clearSession, fetchAcademyMe, getToken, type AcademyMyCourse,
+  academyPay, clearSession, downloadCertificate, fetchAcademyCertificates, fetchAcademyMe, getToken,
+  type AcademyCertificate, type AcademyMyCourse,
 } from "../academy";
 
 const fa = (n: number) => n.toLocaleString("fa-IR");
@@ -23,6 +24,7 @@ const STATUS: Record<string, { label: string; color: "success" | "warning" | "in
 export default function AcademyMyPage() {
   const navigate = useNavigate();
   const [courses, setCourses] = useState<AcademyMyCourse[] | null>(null);
+  const [certificates, setCertificates] = useState<AcademyCertificate[]>([]);
   const [user, setUser] = useState<{ display_name: string; mobile: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
@@ -38,6 +40,7 @@ export default function AcademyMyPage() {
       .then((d) => {
         setUser(d.user);
         setCourses(d.courses);
+        void fetchAcademyCertificates().then((result) => setCertificates(result.items)).catch((err: Error) => setError(err.message));
       })
       .catch((e) => {
         if (e instanceof Error && e.message === "unauthorized") {
@@ -82,7 +85,7 @@ export default function AcademyMyPage() {
                 <Typography variant="caption" color="text.secondary">
                   {user.display_name} • <span dir="ltr">{user.mobile}</span>
                 </Typography>
-                <Button size="small" onClick={() => { clearSession(); setUser(null); setCourses([]); setAuthOpen(true); }}>
+                <Button size="small" onClick={() => { clearSession(); setUser(null); setCourses([]); setCertificates([]); setAuthOpen(true); }}>
                   خروج
                 </Button>
               </>
@@ -136,6 +139,21 @@ export default function AcademyMyPage() {
               );
             })}
           </Stack>
+          {certificates.length > 0 && (
+            <Paper variant="outlined" sx={{ p: 3, mt: 3 }}>
+              <Stack spacing={1}>
+                <Typography variant="h6">گواهی‌های من</Typography>
+                {certificates.map((certificate) => (
+                  <Stack key={certificate.id} direction="row" spacing={1} justifyContent="space-between" alignItems="center">
+                    <Typography>{certificate.title}</Typography>
+                    {certificate.revoked ? <Chip size="small" label="باطل‌شده" /> :
+                      <Button onClick={() => void downloadCertificate(certificate)
+                        .catch((err: Error) => setError(err.message))}>دریافت نسخه قابل چاپ</Button>}
+                  </Stack>
+                ))}
+              </Stack>
+            </Paper>
+          )}
         </Container>
       </Box>
       <AcademyAuthDialog open={authOpen} onClose={() => setAuthOpen(false)} onDone={load} />

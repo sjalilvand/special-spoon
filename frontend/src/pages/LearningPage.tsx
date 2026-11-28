@@ -703,6 +703,8 @@ function EditCourseDialog({ course, topics, onClose, onSubmit }: {
   const [capacity, setCapacity] = useState(course.capacity != null ? String(course.capacity) : "");
   const [cover, setCover] = useState(course.cover_image_url ?? "");
   const [trailer, setTrailer] = useState(course.trailer_url ?? "");
+  const [instructor, setInstructor] = useState(course.instructor_username ?? "");
+  const [certificateTemplate, setCertificateTemplate] = useState(course.certificate_template ?? "");
   const [topicId, setTopicId] = useState(course.topic_id ?? "");
 
   const submit = (e: FormEvent) => {
@@ -714,6 +716,8 @@ function EditCourseDialog({ course, topics, onClose, onSubmit }: {
       price_amount: Number(price) || 0,
       cover_image_url: cover.trim(),
       trailer_url: trailer.trim(),
+      instructor_username: instructor.trim() || null,
+      certificate_template: certificateTemplate.trim() || null,
     };
     if (capacity) payload.capacity = Number(capacity);
     if (topicId) payload.topic_id = topicId;
@@ -730,6 +734,11 @@ function EditCourseDialog({ course, topics, onClose, onSubmit }: {
             <TextField label="توضیح کامل (صفحهٔ دوره)" value={description} onChange={(e) => setDescription(e.target.value)} multiline minRows={4} />
             <TextField label="آدرس تصویر جلد" value={cover} onChange={(e) => setCover(e.target.value)} dir="ltr" />
             <TextField label="آدرس ویدیوی معرفی/تریلر" value={trailer} onChange={(e) => setTrailer(e.target.value)} dir="ltr" />
+            <TextField label="نام کاربری مدرس" value={instructor}
+              onChange={(e) => setInstructor(e.target.value)} dir="ltr" />
+            <TextField label="متن قالب گواهی دوره" value={certificateTemplate}
+              onChange={(e) => setCertificateTemplate(e.target.value)} multiline minRows={3}
+              helperText={'متغیرها: ${holder}، ${title}، ${number}، ${date} | خالی = قالب پیش‌فرض'} />
             <TextField label="قیمت (ریال — ۰ = رایگان)" type="number" value={price} onChange={(e) => setPrice(e.target.value)} />
             <TextField label="ظرفیت (خالی = بی‌نهایت)" type="number" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
             <TextField select label="دسته موضوعی" value={topicId} onChange={(e) => setTopicId(e.target.value)}>

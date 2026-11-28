@@ -27,6 +27,7 @@ export interface AcademyEpisode {
   is_free: boolean;
   release_after_days: number;
   has_video: boolean;
+  has_materials: boolean;
   session_date: string | null;
 }
 
@@ -36,6 +37,7 @@ export interface AcademyCourseSummary {
   title: string;
   summary: string | null;
   topic_name: string | null;
+  topic_slug: string | null;
   price_amount: number;
   currency: string;
   is_free: boolean;
@@ -140,10 +142,22 @@ export async function academyVerifyCode(
 }
 
 // ---------------------------------------------------------------- ویترین عمومی
-export async function fetchAcademyCourses(): Promise<AcademyCourseSummary[]> {
-  const r = await fetch("/api/v1/academy/courses");
-  if (!r.ok) throw new Error("خطا در دریافت دوره‌ها");
-  return (await r.json()).items;
+export async function fetchAcademyCourses(options: {
+  topic?: string; search?: string; limit?: number; offset?: number; ids?: string[]; signal?: AbortSignal;
+} = {}): Promise<{ items: AcademyCourseSummary[]; has_more: boolean }> {
+  const query = new URLSearchParams();
+  if (options.topic) query.set("topic", options.topic);
+  if (options.search) query.set("search", options.search);
+  if (options.limit) query.set("limit", String(options.limit));
+  if (options.offset) query.set("offset", String(options.offset));
+  options.ids?.forEach((id) => query.append("course_ids", id));
+  const response = await fetch(`/api/v1/academy/courses?${query}`, { signal: options.signal });
+  if (!response.ok) throw new Error("خطا در دریافت دوره‌ها");
+  return response.json();
+}
+
+export async function fetchAcademyTopics(): Promise<{ items: { slug: string; name: string }[] }> {
+  return (await academyRequest("/topics")).json();
 }
 
 export async function fetchAcademyCourse(slug: string): Promise<AcademyCourseDetail> {
@@ -265,9 +279,78 @@ export async function fetchVideoAccess(
 }
 
 export async function markWatched(sessionId: string, watched = true): Promise<void> {
-  await fetch(`/api/v1/academy/videos/${sessionId}/watched`, {
+  await academyRequest(`/videos/${sessionId}/watched`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", ...authHeaders() },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ watched }),
-  }).catch(() => undefined);
+  });
+}
+
+export type AcademyMaterial = {
+  id: string; filename: string; media_type: string; can_download: boolean;
+};
+export type AcademyExam = { id: string; title: string; duration_minutes: number };
+export type AcademyAttempt = {
+  attempt: { id: string; started_at: string };
+  exam: AcademyExam;
+  questions: { id: string; prompt: string; options: string[] }[];
+};
+export type AcademyCertificate = {
+  id: string; title: string; certificate_number: string; revoked: boolean;
+};
+
+async function academyRequest(path: string, options?: RequestInit): Promise<Response> {
+  const response = await fetch(`/api/v1/academy${path}`, {
+    ...options, headers: { ...authHeaders(), ...options?.headers },
+  });
+  if (!response.ok) return detail(response, "ارتباط با آکادمی برقرار نشد");
+  return response;
+}
+
+export async function fetchMaterials(sessionId: string): Promise<{ items: AcademyMaterial[] }> {
+  return (await academyRequest(`/sessions/${sessionId}/materials`)).json();
+}
+
+export async function fetchMaterialLink(materialId: string, download: boolean): Promise<{ url: string }> {
+  return (await academyRequest(`/materials/${materialId}/link?download=${download}`, { method: "POST" })).json();
+}
+
+export async function fetchCourseExams(courseId: string): Promise<{ items: AcademyExam[] }> {
+  return (await academyRequest(`/courses/${courseId}/exams`)).json();
+}
+
+export async function startCourseExam(examId: string): Promise<AcademyAttempt> {
+  return (await academyRequest(`/exams/${examId}/attempts`, { method: "POST" })).json();
+}
+
+export async function submitCourseExam(attemptId: string, answers: number[]): Promise<{
+  passed: boolean; score_percent: number; certificate?: AcademyCertificate;
+}> {
+  return (await academyRequest(`/exams/attempts/${attemptId}/submit`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers }),
+  })).json();
+}
+
+export async function fetchAcademyCertificates(): Promise<{ items: AcademyCertificate[] }> {
+  return (await academyRequest("/certificates")).json();
+}
+
+export async function downloadCertificate(certificate: AcademyCertificate): Promise<void> {
+  const response = await academyRequest(`/certificates/${certificate.id}/print`);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${certificate.certificate_number}.html`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+export type AcademyArticle = { id: string; slug: string; title: string; summary: string | null; topic_name: string | null };
+
+export async function fetchAcademyArticles(): Promise<{ items: AcademyArticle[] }> {
+  return (await academyRequest("/articles")).json();
+}
+
+export async function fetchAcademyArticle(slug: string): Promise<AcademyArticle & { body: string }> {
+  return (await academyRequest(`/articles/${encodeURIComponent(slug)}`)).json();
 }

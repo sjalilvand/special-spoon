@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, require_roles
+from app.api.deps import get_current_user, get_db, require_roles
 from app.models.catalog import Service
 from app.models.org_contract import Contract, ContractService, ContractTest, Organization
 from app.models.org_statement import OrgStatement, OrgStatementItem, OrgStatementStatus
@@ -737,9 +737,11 @@ def settle_statement(
 def organization_receivables(
     org_id: uuid.UUID,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(*MANAGE_ROLES, "TECHNICAL_SUPERVISOR")),
+    actor: User = Depends(get_current_user),
 ) -> dict:
     """مطالبه از سازمان: جمع سهم سازمان سفارش‌های پرداخت‌شده (بستانکاری سازمان)."""
+    if not _roles(actor).intersection((*MANAGE_ROLES, "TECHNICAL_SUPERVISOR")):
+        raise HTTPException(status_code=403, detail="دسترسی به گزارش مالی سازمان مجاز نیست")
     org = db.get(Organization, org_id)
     if org is None:
         raise HTTPException(status_code=404, detail="سازمان یافت نشد")

@@ -11,6 +11,7 @@
 """
 import uuid
 from datetime import datetime, timezone
+from string import Template
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -18,14 +19,23 @@ from sqlalchemy.orm import Session
 from app.models.learning import (
     AttemptStatus,
     Certificate,
+    Course,
     Exam,
     ExamAttempt,
     ExamQuestion,
 )
+from app.models.user import User
 
 
 class LearningError(Exception):
     """خطای قابل نمایش کاربر/مدیر در ماژول یادگیری."""
+
+
+DEFAULT_CERTIFICATE_BODY = "این گواهی به ${holder} برای «${title}» اعطا می‌شود.\nشماره: ${number} | تاریخ: ${date}"
+
+
+def render_certificate_body(body: str, holder: str, title: str, number: str, date: str) -> str:
+    return Template(body).substitute(holder=holder, title=title, number=number, date=date)
 
 
 def next_certificate_number(db: Session) -> str:
@@ -52,7 +62,7 @@ def grade_attempt(db: Session, attempt: ExamAttempt, answers: list[int]) -> tupl
     if exam is None:
         raise LearningError("آزمون یافت نشد")
     questions = db.scalars(
-        select(ExamQuestion).where(ExamQuestion.exam_id == attempt.exam_id).order_by(ExamQuestion.sort_order)
+        select(ExamQuestion).where(ExamQuestion.exam_id == attempt.exam_id).order_by(ExamQuestion.sort_order, ExamQuestion.created_at, ExamQuestion.id)
     ).all()
     if not questions:
         raise LearningError("آزمون بدون سؤال قابل برگزاری نیست")
@@ -68,8 +78,7 @@ def grade_attempt(db: Session, attempt: ExamAttempt, answers: list[int]) -> tupl
 def find_certificate(db: Session, *, user_id: uuid.UUID, exam_id=None, course_id=None):
     """گواهی موجود کاربر برای آزمون/دوره — یا برای اطمینان از idempotency."""
     q = select(Certificate).where(Certificate.user_id == user_id)
-    if exam_id is not None:
-        q = q.where(Certificate.exam_id == exam_id)
+    q = q.where(Certificate.exam_id == exam_id)
     if course_id is not None:
         q = q.where(Certificate.course_id == course_id)
     return db.scalars(q.order_by(Certificate.created_at)).first()
@@ -88,10 +97,14 @@ def issue_certificate(
     commit: bool = True,
 ) -> Certificate:
     """صدور گواهی (idempotent) — گواهی تکراری همان سند قبلی را برمی‌گرداند."""
+    # Serialize certificate numbering and the duplicate check in this transaction.
+    db.execute(text("SELECT pg_advisory_xact_lock(516044)"))
     existing = find_certificate(db, user_id=user_id, exam_id=exam_id, course_id=course_id)
     if existing is not None:
         return existing
+    course = db.get(Course, course_id) if course_id is not None else None
     cert = Certificate(
+        template_body=course.certificate_template if course else None,
         certificate_number=next_certificate_number(db),
         user_id=user_id,
         course_id=course_id,
@@ -118,8 +131,10 @@ def maybe_issue_exam_certificate(
     exam = db.get(Exam, attempt.exam_id)
     if exam is None:
         return None
+    holder = db.get(User, attempt.user_id)
     return issue_certificate(
         db,
+        holder_name=holder.display_name if holder else None,
         user_id=attempt.user_id,
         title=f"گواهی قبولی آزمون «{exam.title}»",
         course_id=exam.course_id,

@@ -50,6 +50,7 @@ const OrganizationsPage = lazyRetry(() => import("../pages/OrganizationsPage"));
 const OrgProgramsPage = lazyRetry(() => import("../pages/OrgProgramsPage"));
 const OrgProgramWorkdeskPage = lazyRetry(() => import("../pages/OrgProgramWorkdeskPage"));
 const OrgExamResultsPage = lazyRetry(() => import("../pages/OrgExamResultsPage"));
+const AcademyInstructorPage = lazyRetry(() => import("../pages/AcademyInstructorPage"));
 const LearningPage = lazyRetry(() => import("../pages/LearningPage"));
 const IntegrationsPage = lazyRetry(() => import("../pages/IntegrationsPage"));
 const MyAssessmentsPage = lazyRetry(() => import("../pages/MyAssessmentsPage"));
@@ -211,6 +212,9 @@ export default function AppRoutes() {
         </ProtectedRoute>
       } />
       {/* فاز ۳۴ - B33–B36: محتوا/دوره/آزمون/گواهی */}
+      <Route path="/academy-instructor" element={
+        <ProtectedRoute><Layout><AcademyInstructorPage /></Layout></ProtectedRoute>
+      } />
       <Route path="/learning" element={
         <ProtectedRoute roles={["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR"]}>
           <Layout><LearningPage /></Layout>

@@ -8,6 +8,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
+import AcademyLessonMaterials from "../components/AcademyLessonMaterials";
+import AcademyCourseExams from "../components/AcademyCourseExams";
 import AcademyAuthDialog from "../components/AcademyAuthDialog";
 import {
   addToCart, cartCount, fetchAcademyCourse, fetchAcademyMe, fetchAcademyMyCourse,
@@ -55,7 +57,10 @@ function EpisodePlayer({ sessionId, onClose }: { sessionId: string; onClose: () 
         {video && (
           <Stack direction="row" spacing={1} mt={2} justifyContent="center">
             <Button variant={watched ? "contained" : "outlined"} size="small"
-              onClick={() => { setWatched(!watched); void markWatched(sessionId, !watched); }}>
+              onClick={() => {
+                setError(null);
+                void markWatched(sessionId, !watched).then(() => setWatched(!watched)).catch((err: Error) => setError(err.message));
+              }}>
               {watched ? "دیده شد ✓" : "علامت‌گذاری «دیده شد»"}
             </Button>
           </Stack>
@@ -65,22 +70,25 @@ function EpisodePlayer({ sessionId, onClose }: { sessionId: string; onClose: () 
   );
 }
 
-function EpisodeRow({ ep, onPlay }: { ep: Episode; onPlay: (id: string) => void }) {
+function EpisodeRow({ ep, onPlay, onMaterials }: {
+  ep: Episode; onPlay: (id: string) => void; onMaterials: (id: string) => void;
+}) {
   const access = ep.access ?? (ep.is_free ? "free" : "locked");
-  const playable = ep.has_video && (access === "free" || access === "ready");
+  const available = access === "free" || access === "ready";
+  const playable = ep.has_video && available;
   const lockedByDrip = access === "coming_soon";
   return (
     <Stack direction="row" alignItems="center" spacing={1.5}
       sx={{
         p: 1.6, borderRadius: 2.5, border: "1px solid #f3dce2", mb: 1,
-        bgcolor: playable ? "#fff" : "#faf6f7",
+        bgcolor: available ? "#fff" : "#faf6f7",
       }}>
       <Box sx={{
         width: 38, height: 38, borderRadius: "50%", flexShrink: 0, display: "flex",
         alignItems: "center", justifyContent: "center", fontSize: 17,
         bgcolor: playable ? "rgba(168,58,84,.1)" : "#f1e7ea", color: playable ? "primary.main" : "#b9a7ae",
       }}>
-        {playable ? "▶" : lockedByDrip ? "⏳" : "🔒"}
+        {playable ? "▶" : lockedByDrip ? "⏳" : available ? "•" : "🔒"}
       </Box>
       <Box flexGrow={1} sx={{ minWidth: 0 }}>
         <Typography variant="body2" fontWeight={700} noWrap>{ep.title}</Typography>
@@ -88,7 +96,6 @@ function EpisodeRow({ ep, onPlay }: { ep: Episode; onPlay: (id: string) => void 
           {fa(ep.duration_minutes)} دقیقه
           {ep.is_free ? " • پیش‌نمایش رایگان" : ""}
           {lockedByDrip ? ` • در دسترس از ${fa(ep.release_after_days)} روز پس از خرید` : ""}
-          {!ep.has_video ? " • ویدیو به‌زودی" : ""}
         </Typography>
         {ep.description && (
           <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.8 }}>
@@ -101,6 +108,7 @@ function EpisodeRow({ ep, onPlay }: { ep: Episode; onPlay: (id: string) => void 
           پخش
         </Button>
       )}
+      {available && ep.has_materials && <Button size="small" onClick={() => onMaterials(ep.id)}>فایل‌ها</Button>}
       {ep.watched && <Chip size="small" color="success" label="دیده شد" variant="outlined" />}
     </Stack>
   );
@@ -113,6 +121,7 @@ export default function AcademyCoursePage() {
   const [mine, setMine] = useState<MyCourseDetail | null>(null);
   const [myEntry, setMyEntry] = useState<AcademyMyCourse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [materialsSession, setMaterialsSession] = useState<string | null>(null);
   const [playSession, setPlaySession] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [trailerOpen, setTrailerOpen] = useState(false);
@@ -316,7 +325,9 @@ export default function AcademyCoursePage() {
                 <Typography variant="body2" color="text.secondary">جلسه‌ای ثبت نشده است.</Typography>
               )}
               {(mine?.episodes ?? course.episodes).map((ep) => (
-                <EpisodeRow key={ep.id} ep={ep} onPlay={(id) => setPlaySession(id)} />
+                <EpisodeRow key={ep.id} ep={ep}
+                  onPlay={(id) => getToken() ? setPlaySession(id) : setAuthOpen(true)}
+                  onMaterials={(id) => getToken() ? setMaterialsSession(id) : setAuthOpen(true)} />
               ))}
               {!enrolled && course.episodes.some((e) => !e.is_free) && (
                 <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
@@ -324,10 +335,14 @@ export default function AcademyCoursePage() {
                 </Typography>
               )}
             </Paper>
+            {enrolled && <AcademyCourseExams key={course.id} courseId={course.id} />}
           </Container>
         </Box>
       )}
 
+      {materialsSession && <AcademyLessonMaterials key={materialsSession} sessionId={materialsSession}
+        watched={enrolled ? !!mine?.episodes.find((episode) => episode.id === materialsSession)?.watched : undefined}
+        onClose={() => { setMaterialsSession(null); void load(); }} />}
       {playSession && <EpisodePlayer sessionId={playSession} onClose={() => { setPlaySession(null); void load(); }} />}
 
       {trailerOpen && course?.trailer_url && (

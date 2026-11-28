@@ -1189,7 +1189,12 @@ function New-CaddyfileContent([string]$siteAddr, [string]$tlsNote) {
 
 (rosepsy_site) {
         encode gzip zstd
-        request_body {
+        @academyUpload path_regexp academyUpload ^/api/v[12]/academy/sessions/[^/]+/materials$
+        @otherRequest not path_regexp ^/api/v[12]/academy/sessions/[^/]+/materials$
+        request_body @academyUpload {
+                max_size 263192576
+        }
+        request_body @otherRequest {
                 # فاز ۹۱ — فرم فراخوان تا ۷×۵MB فایل + payload + سربار multipart؛
                 # سقف ۱۵ مگابایتی قبلی، بارگذاری بزرگ را وسط استریم قطع می‌کرد
                 max_size 40MB

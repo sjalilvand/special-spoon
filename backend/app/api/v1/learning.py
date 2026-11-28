@@ -14,7 +14,7 @@
 """
 import re
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -29,6 +29,7 @@ from app.models.learning import (
     Content,
     Course,
     CourseEnrollment,
+    CourseMaterial,
     CourseSession,
     EnrollmentStatus,
     Exam,
@@ -80,7 +81,7 @@ def _content_out(c: Content, topic: Topic | None = None) -> dict:
     }
 
 
-def _course_out(db: Session, c: Course, *, with_stats: bool = True) -> dict:
+def _course_out(db: Session, c: Course, *, with_stats: bool = True, public: bool = False) -> dict:
     topic = db.get(Topic, c.topic_id) if c.topic_id else None
     out = {
         "id": str(c.id),
@@ -101,6 +102,11 @@ def _course_out(db: Session, c: Course, *, with_stats: bool = True) -> dict:
         "trailer_url": c.trailer_url,
         "created_at": c.created_at.isoformat() if c.created_at else None,
     }
+    if not public:
+        instructor = db.get(User, c.instructor_id) if c.instructor_id else None
+        out["instructor_id"] = str(c.instructor_id) if c.instructor_id else None
+        out["instructor_username"] = instructor.username if instructor else None
+        out["certificate_template"] = c.certificate_template
     if with_stats:
         taken = db.scalar(
             select(func.count()).select_from(CourseEnrollment).where(
@@ -123,7 +129,7 @@ def _course_out(db: Session, c: Course, *, with_stats: bool = True) -> dict:
                 "duration_minutes": s.duration_minutes,
                 "sort_order": s.sort_order,
                 # فاز ۸۶ - ویدیو/رایگان/انتشار پلکانی (خروجی پنل؛ عمومی نیست)
-                "video_url": s.video_url,
+                **({} if public else {"video_url": s.video_url}),
                 "is_free": bool(s.is_free),
                 "release_after_days": int(s.release_after_days or 0),
                 "description": s.description,
@@ -367,6 +373,9 @@ class CourseUpdate(BaseModel):
     starts_at: datetime | None = None
     cover_image_url: str | None = Field(default=None, max_length=500)
     trailer_url: str | None = Field(default=None, max_length=500)
+    instructor_id: uuid.UUID | None = None
+    instructor_username: str | None = Field(default=None, max_length=120)
+    certificate_template: str | None = Field(default=None, max_length=4000)
 
 
 class SessionCreate(BaseModel):
@@ -457,6 +466,27 @@ def update_course(
     c = db.get(Course, course_id)
     if c is None:
         raise HTTPException(status_code=404, detail="دوره یافت نشد")
+    instructor_fields = payload.model_fields_set.intersection({"instructor_id", "instructor_username"})
+    if len(instructor_fields) > 1:
+        raise HTTPException(status_code=422, detail="شناسه یا نام کاربری مدرس را وارد کنید")
+    if "instructor_username" in instructor_fields:
+        username = (payload.instructor_username or "").strip()
+        instructor = db.scalar(select(User).where(User.username == username)) if username else None
+        if username and instructor is None:
+            raise HTTPException(status_code=404, detail="حساب مدرس یافت نشد")
+        c.instructor_id = instructor.id if instructor else None
+    elif "instructor_id" in instructor_fields:
+        if payload.instructor_id is not None and db.get(User, payload.instructor_id) is None:
+            raise HTTPException(status_code=404, detail="حساب مدرس یافت نشد")
+        c.instructor_id = payload.instructor_id
+    if "certificate_template" in payload.model_fields_set:
+        template = (payload.certificate_template or "").strip()
+        if template:
+            try:
+                learn.render_certificate_body(template, "", "", "", "")
+            except (KeyError, ValueError) as exc:
+                raise HTTPException(status_code=422, detail="متغیر قالب گواهی نامعتبر است") from exc
+        c.certificate_template = template or None
     if payload.status is not None:
         if payload.status not in PublishStatus.ALL:
             raise HTTPException(status_code=422, detail="وضعیت باید draft یا published باشد")
@@ -598,6 +628,8 @@ def delete_session(
     s = db.get(CourseSession, session_id)
     if s is None or s.course_id != course_id:
         raise HTTPException(status_code=404, detail="جلسه یافت نشد")
+    if db.scalar(select(CourseMaterial.id).where(CourseMaterial.session_id == session_id).limit(1)):
+        raise HTTPException(status_code=409, detail="ابتدا فایل‌های جلسه را حذف کنید")
     db.delete(s)
     db.commit()
 
@@ -980,6 +1012,20 @@ def delete_exam(
     db.commit()
 
 
+def lock_exam_questions(db: Session, exam_id: uuid.UUID) -> Exam:
+    exam = db.get(Exam, exam_id, with_for_update=True)
+    if exam is None:
+        raise HTTPException(status_code=404, detail="آزمون یافت نشد")
+    active_since = datetime.now(timezone.utc) - timedelta(minutes=exam.duration_minutes)
+    if db.scalar(select(ExamAttempt.id).where(
+        ExamAttempt.exam_id == exam.id,
+        ExamAttempt.status == AttemptStatus.IN_PROGRESS,
+        ExamAttempt.started_at > active_since,
+    ).limit(1)):
+        raise HTTPException(status_code=409, detail="آزمون در حال برگزاری است")
+    return exam
+
+
 @router.post("/exams/{exam_id}/questions", status_code=201)
 def create_question(
     exam_id: uuid.UUID,
@@ -987,9 +1033,7 @@ def create_question(
     db: Session = Depends(get_db),
     _actor: User = Depends(require_roles(*MANAGE_ROLES)),
 ) -> dict:
-    e = db.get(Exam, exam_id)
-    if e is None:
-        raise HTTPException(status_code=404, detail="آزمون یافت نشد")
+    lock_exam_questions(db, exam_id)
     if len(payload.options) < 2 or len(payload.options) > 6:
         raise HTTPException(status_code=422, detail="تعداد گزینه‌ها باید ۲ تا ۶ باشد")
     if payload.correct_index >= len(payload.options):
@@ -1016,6 +1060,7 @@ def update_question(
     db: Session = Depends(get_db),
     _actor: User = Depends(require_roles(*MANAGE_ROLES)),
 ) -> dict:
+    lock_exam_questions(db, exam_id)
     q = db.get(ExamQuestion, question_id)
     if q is None or q.exam_id != exam_id:
         raise HTTPException(status_code=404, detail="سؤال یافت نشد")
@@ -1046,6 +1091,7 @@ def delete_question(
     db: Session = Depends(get_db),
     _actor: User = Depends(require_roles(*MANAGE_ROLES)),
 ) -> None:
+    lock_exam_questions(db, exam_id)
     q = db.get(ExamQuestion, question_id)
     if q is None or q.exam_id != exam_id:
         raise HTTPException(status_code=404, detail="سؤال یافت نشد")
@@ -1090,6 +1136,10 @@ def _ensure_exam_access(db: Session, exam: Exam, user: User) -> None:
     if exam.status != PublishStatus.PUBLISHED:
         raise HTTPException(status_code=404, detail="آزمون منتشر نشده است")
     if exam.course_id is not None:
+        course = db.get(Course, exam.course_id)
+        topic = db.get(Topic, course.topic_id) if course and course.topic_id else None
+        if course is None or course.status != PublishStatus.PUBLISHED or (topic is not None and not topic.is_active):
+            raise HTTPException(status_code=404, detail="دوره منتشر نشده است")
         enr = db.scalars(
             select(CourseEnrollment).where(
                 CourseEnrollment.course_id == exam.course_id,
@@ -1114,6 +1164,10 @@ def _ensure_exam_access(db: Session, exam: Exam, user: User) -> None:
             raise HTTPException(status_code=403, detail="برای این آزمون ابتدا هزینه را پرداخت کنید")
 
 
+def _attempt_expired(attempt: ExamAttempt, exam: Exam) -> bool:
+    return datetime.now(timezone.utc) >= attempt.started_at + timedelta(minutes=exam.duration_minutes)
+
+
 @router.post("/exams/{exam_id}/attempts", status_code=201)
 def start_attempt(
     exam_id: uuid.UUID,
@@ -1122,10 +1176,15 @@ def start_attempt(
 ) -> dict:
     """شروع تلاش — سؤال‌ها بدون پاسخ صحیح برمی‌گردند؛ تلاش نیمه‌کاره
     ادامه می‌یابد (resumed)؛ قبولی قبلی یا سقف تلاش → ۴۰۹."""
-    exam = db.get(Exam, exam_id)
+    exam = db.get(Exam, exam_id, with_for_update=True)
     if exam is None:
         raise HTTPException(status_code=404, detail="آزمون یافت نشد")
     _ensure_exam_access(db, exam, actor)
+    questions = db.scalars(
+        select(ExamQuestion).where(ExamQuestion.exam_id == exam_id).order_by(ExamQuestion.sort_order, ExamQuestion.created_at, ExamQuestion.id)
+    ).all()
+    if not questions:
+        raise HTTPException(status_code=422, detail="آزمون بدون سؤال قابل برگزاری نیست")
     passed = db.scalars(
         select(ExamAttempt).where(
             ExamAttempt.exam_id == exam_id,
@@ -1148,6 +1207,11 @@ def start_attempt(
             ExamAttempt.status == AttemptStatus.IN_PROGRESS,
         )
     ).first()
+    if attempt is not None and _attempt_expired(attempt, exam):
+        attempt.status = AttemptStatus.FAILED
+        attempt.submitted_at = datetime.now(timezone.utc)
+        db.commit()
+        raise HTTPException(status_code=409, detail="زمان تلاش قبلی پایان یافته است")
     if attempt is not None:
         resumed = True
     else:
@@ -1159,11 +1223,6 @@ def start_attempt(
         db.add(attempt)
         db.commit()
         db.refresh(attempt)
-    questions = db.scalars(
-        select(ExamQuestion).where(ExamQuestion.exam_id == exam_id).order_by(ExamQuestion.sort_order)
-    ).all()
-    if not questions:
-        raise HTTPException(status_code=422, detail="آزمون بدون سؤال قابل برگزاری نیست")
     return {
         "attempt": _attempt_out(attempt),
         "resumed": resumed,
@@ -1180,17 +1239,28 @@ def submit_attempt(
     actor: User = Depends(get_current_user),
 ) -> dict:
     """ثبت و نمره‌دهی سمت سرور؛ قبولی → صدور خودکار گواهی (B36، idempotent)."""
-    attempt = db.get(ExamAttempt, attempt_id)
+    attempt = db.get(ExamAttempt, attempt_id, with_for_update=True)
     if attempt is None or attempt.user_id != actor.id:
         raise HTTPException(status_code=404, detail="تلاش یافت نشد")
     if attempt.status != AttemptStatus.IN_PROGRESS:
         raise HTTPException(status_code=409, detail="این تلاش قبلاً ثبت شده است")
+    exam = db.get(Exam, attempt.exam_id)
+    if exam is None:
+        raise HTTPException(status_code=404, detail="آزمون یافت نشد")
+    _ensure_exam_access(db, exam, actor)
+    if _attempt_expired(attempt, exam):
+        attempt.status = AttemptStatus.FAILED
+        attempt.submitted_at = datetime.now(timezone.utc)
+        db.commit()
+        raise HTTPException(status_code=409, detail="زمان آزمون پایان یافته است")
     questions = db.scalars(
         select(ExamQuestion)
         .where(ExamQuestion.exam_id == attempt.exam_id)
-        .order_by(ExamQuestion.sort_order)
+        .order_by(ExamQuestion.sort_order, ExamQuestion.created_at, ExamQuestion.id)
     ).all()
     answers = payload.answers
+    if len(answers) > len(questions):
+        raise HTTPException(status_code=422, detail="تعداد پاسخ‌ها بیش از تعداد سؤال‌هاست")
     for a in answers:
         if not isinstance(a, int) or a < 0:
             raise HTTPException(status_code=422, detail="پاسخ‌ها باید اندیس گزینه باشند")
@@ -1384,7 +1454,7 @@ def public_courses(
         topic = db.get(Topic, c.topic_id) if c.topic_id else None
         if topic is not None and not topic.is_active:
             continue
-        out.append(_course_out(db, c))
+        out.append(_course_out(db, c, public=True))
     return {"items": out}
 
 
@@ -1398,7 +1468,7 @@ def public_course_detail(slug: str, db: Session = Depends(get_db)) -> dict:
     topic = db.get(Topic, c.topic_id) if c.topic_id else None
     if topic is not None and not topic.is_active:
         raise HTTPException(status_code=404, detail="دوره یافت نشد")
-    return _course_out(db, c)
+    return _course_out(db, c, public=True)
 
 
 @router.post("/public/courses/{slug}/enroll")

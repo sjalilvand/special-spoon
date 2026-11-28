@@ -1,10 +1,10 @@
 // فاز ۸۶ - آکادمی رز دکتر: ویترین عمومی دوره‌ها (فهرست + فیلتر دسته)
-import { Box, Card, CardContent, CardMedia, Chip, Container, Paper, Skeleton, Stack, Typography, Button } from "@mui/material";
-import { useEffect, useMemo, useState } from "react";
+import { Box, Card, CardContent, CardMedia, Chip, Container, Paper, Skeleton, Stack, Typography, Button, TextField } from "@mui/material";
+import { useEffect, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { CART_EVENT, addToCart, cartCount, fetchAcademyCourses, getStoredUser, type AcademyCourseSummary } from "../academy";
+import { CART_EVENT, addToCart, cartCount, fetchAcademyCourses, fetchAcademyTopics, getStoredUser, type AcademyCourseSummary } from "../academy";
 
 const fa = (n: number) => n.toLocaleString("fa-IR");
 
@@ -16,15 +16,17 @@ function PriceBadge({ c }: { c: AcademyCourseSummary }) {
 export default function AcademyPage() {
   const [courses, setCourses] = useState<AcademyCourseSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [topics, setTopics] = useState<{ slug: string; name: string }[]>([]);
   const [topic, setTopic] = useState<string>("");
   const [cart, setCart] = useState(0);
   const [user, setUser] = useState(getStoredUser());
 
   useEffect(() => {
     document.title = "آکادمی رز دکتر | آموزش روان‌شناسی";
-    fetchAcademyCourses()
-      .then(setCourses)
-      .catch((e) => setError(e instanceof Error ? e.message : "خطا"));
+    fetchAcademyTopics().then(({ items }) => setTopics(items)).catch(() => {});
     setCart(cartCount());
     const onCart = () => setCart(cartCount());
     window.addEventListener(CART_EVENT, onCart);
@@ -35,15 +37,22 @@ export default function AcademyPage() {
     };
   }, []);
 
-  const topics = useMemo(() => {
-    const set = new Map<string, number>();
-    (courses ?? []).forEach((c) => {
-      if (c.topic_name) set.set(c.topic_name, (set.get(c.topic_name) ?? 0) + 1);
-    });
-    return [...set.keys()];
-  }, [courses]);
+  const pageSize = 12;
+  useEffect(() => {
+    const controller = new AbortController();
+    setError(null);
+    setCourses(null);
+    const timeout = window.setTimeout(() => {
+      fetchAcademyCourses({ topic, search, limit: pageSize, offset: page * pageSize, signal: controller.signal })
+        .then(({ items, has_more }) => { setCourses(items); setHasMore(has_more); })
+        .catch((err: Error) => {
+          if (!controller.signal.aborted) { setError(err.message); setCourses([]); }
+        });
+    }, 250);
+    return () => { window.clearTimeout(timeout); controller.abort(); };
+  }, [page, search, topic]);
 
-  const list = (courses ?? []).filter((c) => !topic || c.topic_name === topic);
+  const list = courses ?? [];
 
   return (
     <Box>
@@ -52,8 +61,11 @@ export default function AcademyPage() {
         <Container maxWidth="lg" sx={{ py: { xs: 4, md: 6 }, minHeight: "55vh" }}>
           <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap>
             <Typography variant="h4" fontWeight={800} color="primary.main">آکادمی رز دکتر</Typography>
-            <Chip size="small" label="دوره‌های ویدیویی روان‌شناسی" variant="outlined" />
+            <Chip size="small" label="دوره‌های آموزشی" variant="outlined" />
             <Box flexGrow={1} />
+            <Button component={RouterLink} to="/academy/articles" size="small">
+              مطالب آموزشی
+            </Button>
             {user && (
               <Button component={RouterLink} to="/academy/my" variant="outlined" size="small">
                 دوره‌های من
@@ -64,14 +76,16 @@ export default function AcademyPage() {
             </Button>
           </Stack>
           <Typography variant="body2" color="text.secondary" mt={1} sx={{ lineHeight: 2 }}>
-            آموزش گام‌به‌گام با ویدیو؛ جلسه‌های معرفی رایگان هستند و پس از خرید، ویدیوها بسته به انتشار پلکانی هر دوره برای شما باز می‌شود.
+            ویدئو، پادکست و فایل‌های آموزشی هر جلسه را از صفحه دوره باز کنید.
           </Typography>
 
-          {topics.length > 1 && (
+          <TextField label="جست‌وجوی دوره" size="small" value={search} sx={{ mt: 2 }}
+            onChange={(event) => { setPage(0); setSearch(event.target.value); }} />
+          {topics.length > 0 && (
             <Stack direction="row" spacing={1} mt={2.5} flexWrap="wrap" useFlexGap>
-              <Chip label="همه" onClick={() => setTopic("")} color={topic === "" ? "primary" : "default"} variant={topic === "" ? "filled" : "outlined"} />
-              {topics.map((t) => (
-                <Chip key={t} label={t} onClick={() => setTopic(t)} color={topic === t ? "primary" : "default"} variant={topic === t ? "filled" : "outlined"} />
+              <Chip label="همه" onClick={() => { setPage(0); setTopic(""); }} color={topic === "" ? "primary" : "default"} variant={topic === "" ? "filled" : "outlined"} />
+              {topics.map(({ slug, name }) => (
+                <Chip key={slug} label={name} onClick={() => { setPage(0); setTopic(slug); }} color={topic === slug ? "primary" : "default"} variant={topic === slug ? "filled" : "outlined"} />
               ))}
             </Stack>
           )}
@@ -147,6 +161,12 @@ export default function AcademyPage() {
                 هنوز دوره‌ای منتشر نشده است — به‌زودی دوره‌های آکادمی رز دکتر اینجا قرار می‌گیرد.
               </Typography>
             </Paper>
+          )}
+          {courses && (page > 0 || hasMore) && (
+            <Stack direction="row" spacing={2} justifyContent="center" mt={3}>
+              <Button disabled={page === 0} onClick={() => setPage((value) => value - 1)}>صفحه قبلی</Button>
+              <Button disabled={!hasMore} onClick={() => setPage((value) => value + 1)}>صفحه بعدی</Button>
+            </Stack>
           )}
         </Container>
       </Box>

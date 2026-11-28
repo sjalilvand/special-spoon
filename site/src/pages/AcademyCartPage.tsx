@@ -39,11 +39,21 @@ export default function AcademyCartPage() {
     window.scrollTo(0, 0);
     document.title = "سبد خرید | آکادمی رز دکتر";
     reload();
-    fetchAcademyCourses().then(setCourses).catch(() => setCourses([]));
     const onCart = () => reload();
     window.addEventListener(CART_EVENT, onCart);
     return () => window.removeEventListener(CART_EVENT, onCart);
   }, [reload]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    if (!items.length) {
+      setCourses([]);
+    } else {
+      fetchAcademyCourses({ ids: items, signal: controller.signal }).then(({ items: selected }) => setCourses(selected))
+        .catch((err: Error) => { if (!controller.signal.aborted) setError(err.message); });
+    }
+    return () => controller.abort();
+  }, [items]);
 
   const lines = (courses ?? []).filter((c) => items.includes(c.id));
   const total = lines.reduce((s, c) => s + c.price_amount, 0);

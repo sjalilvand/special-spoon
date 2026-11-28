@@ -115,6 +115,7 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "دسته‌بندی موضوعی", code: "B32", path: "/topics", roles: ALL_STAFF, menuKey: "topics", icon: <Badge /> },
       { label: "محتوا و دوره‌ها", code: "B33–B36", path: "/learning", roles: ALL_STAFF, menuKey: "learning", icon: <MenuBook /> },
+      { label: "پنل مدرس آکادمی", path: "/academy-instructor", roles: [...ALL_STAFF, "APPLICANT"], icon: <MenuBook /> },
       { label: "مرکز آزمون روان‌شناسی", code: "B37", path: "/psych-tests", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR", "COUNSELOR", "RECEPTION", "APPLICANT"], menuKey: "psych-tests", icon: <Psychology /> },
       // فاز ۷۰: آزمون‌های برگزارشده + پرونده‌های مشاوره کاربران
       { label: "آزمون‌های برگزارشده", path: "/psych-attempts", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR", "COUNSELOR", "RECEPTION"], menuKey: "psych-attempts", icon: <ChecklistRoundedIcon /> },

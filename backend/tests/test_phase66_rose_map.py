@@ -94,7 +94,7 @@ def test_public_clinics_map(client, seeded):
     assert r.status_code == 200, r.text
     data = r.json()
     # فقط شعب کلینیک «رز» (تست‌های دیگر ممکن است کلینیک/شعبهٔ خودشان را ساخته باشند)
-    rose = [x for x in data["items"] if x["clinic_name"] == "شرکت مشاوره رز"]
+    rose = [x for x in data["items"] if x["clinic_name"] == "شرکت مشاوره رز دکتر"]
     assert len(rose) == 31
     assert sum(x["counselor_count"] for x in rose) == 216
     by_prov = {x["province_code"]: x for x in rose}
@@ -134,7 +134,7 @@ def test_clinics_map_hides_mobile_and_rank_and_flags_bookable(client, seeded):
     """موبایل و رتبه هرگز در خروجی عمومی نمی‌آیند؛ bookable طبق B05 محاسبه می‌شود."""
     r = client.get("/api/v1/public/clinics-map")
     assert r.status_code == 200, r.text
-    rose = [x for x in r.json()["items"] if x["clinic_name"] == "شرکت مشاوره رز"]
+    rose = [x for x in r.json()["items"] if x["clinic_name"] == "شرکت مشاوره رز دکتر"]
     assert rose
     entries = [c for x in rose for c in x["counselors"]]
     assert entries

@@ -124,6 +124,10 @@ class Course(Base):
     # فاز ۸۶ - ویترین آکادمی عمومی
     cover_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     trailer_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    instructor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    certificate_template: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
@@ -324,6 +328,7 @@ class Certificate(Base):
         UUID(as_uuid=True), ForeignKey("exam_attempts.id", ondelete="SET NULL"), nullable=True
     )
     title: Mapped[str] = mapped_column(String(300))
+    template_body: Mapped[str | None] = mapped_column(Text)
     holder_name: Mapped[str | None] = mapped_column(String(200), nullable=True)  # snapshot نام دارنده
     revoked: Mapped[bool] = mapped_column(Boolean, default=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -388,3 +393,18 @@ class AcademyWatchProgress(Base):
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CourseMaterial(Base):
+    __tablename__ = "course_materials"
+    __table_args__ = (
+        CheckConstraint("download_access IN ('staff','enrolled','viewers')", name="ck_course_material_access"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("course_sessions.id", ondelete="RESTRICT"), index=True
+    )
+    filename: Mapped[str] = mapped_column(String(200))
+    media_type: Mapped[str] = mapped_column(String(100))
+    download_access: Mapped[str] = mapped_column(String(12), default="staff")

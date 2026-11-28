@@ -167,6 +167,7 @@ class Payment(Base):
     gateway_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
     card_mask: Mapped[str | None] = mapped_column(String(30), nullable=True)
     fail_reason: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    gateway_amount: Mapped[int | None] = mapped_column(Numeric(16, 0), nullable=True)
     verify_payload: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
