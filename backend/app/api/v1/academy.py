@@ -24,6 +24,7 @@ from html import escape
 from typing import Literal
 from zoneinfo import ZoneInfo
 from zipfile import BadZipFile
+from urllib.parse import urlencode
 from xml.etree.ElementTree import ParseError
 
 from openpyxl.utils.exceptions import InvalidFileException
@@ -972,6 +973,15 @@ def academy_certificates(db: Session = Depends(get_db), user: User = Depends(get
     return learning_api.my_certificates(db=db, actor=user)
 
 
+@router.get("/certificates/verify")
+def verify_academy_certificate(
+    number: str = Query(min_length=4, max_length=40), db: Session = Depends(get_db),
+) -> dict:
+    result = learning_api.public_certificate_verify(number=number, db=db)
+    result.pop("revoke_reason", None)
+    return result
+
+
 @router.get("/certificates/{certificate_id}/print", response_class=HTMLResponse)
 def print_certificate(
     certificate_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user),
@@ -984,6 +994,8 @@ def print_certificate(
         certificate.holder_name or user.display_name, certificate.title, certificate.certificate_number,
         format_jalali(certificate.issued_at.astimezone(ZoneInfo("Asia/Tehran"))) or "",
     )
+    query = urlencode({"number": certificate.certificate_number})
+    lookup = escape(f"{get_settings().public_base_url.rstrip('/')}/academy/certificates/verify?{query}", quote=True)
     return HTMLResponse(f"""<!doctype html><html lang="fa" dir="rtl"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(certificate.title)}</title>
@@ -994,7 +1006,7 @@ p {{ white-space: pre-wrap; overflow-wrap: anywhere; }}
 @media print {{ main {{ margin: 0 auto; }} }}
 </style>
 <main><h1>{escape(certificate.title)}</h1><p>{escape(body)}</p>
-<footer dir="ltr">{escape(certificate.certificate_number)}</footer></main></html>""",
+<footer><span dir="ltr">{escape(certificate.certificate_number)}</span> · <a href="{lookup}">استعلام گواهی</a></footer></main></html>""",
         headers={"Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'"},
     )
 

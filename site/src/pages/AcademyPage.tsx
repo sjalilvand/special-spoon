@@ -66,6 +66,7 @@ export default function AcademyPage() {
             <Button component={RouterLink} to="/academy/articles" size="small">
               مطالب آموزشی
             </Button>
+            <Button component={RouterLink} to="/academy/certificates/verify" size="small">استعلام گواهی</Button>
             {user && (
               <Button component={RouterLink} to="/academy/my" variant="outlined" size="small">
                 دوره‌های من
