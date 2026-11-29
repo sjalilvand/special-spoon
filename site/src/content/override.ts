@@ -12,12 +12,13 @@ import { texts } from "./texts";
 import { psycho } from "./psycho";
 import { payRules } from "./payRules";
 import { clinics } from "./clinics";
+import { clients } from "./clients";
 import { specialist } from "./specialist";
 
 type Doc = Record<string, unknown>;
 
 // فاز ۸۵: کلیدهای «clinics» و «specialist» هم به ویرایشگر پیوستند
-export const CONTENT_PAGE_KEYS = ["home", "psycho", "payment-rules", "clinics", "specialist"] as const;
+export const CONTENT_PAGE_KEYS = ["home", "psycho", "payment-rules", "clinics", "specialist", "clients"] as const;
 export type ContentPageKey = (typeof CONTENT_PAGE_KEYS)[number];
 
 const TARGETS: Record<ContentPageKey, Doc> = {
@@ -26,6 +27,7 @@ const TARGETS: Record<ContentPageKey, Doc> = {
   "payment-rules": payRules as unknown as Doc,
   clinics: clinics as unknown as Doc,
   specialist: specialist as unknown as Doc,
+  clients,
 };
 
 function isPlainObject(v: unknown): v is Doc {

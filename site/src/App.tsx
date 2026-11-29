@@ -8,6 +8,7 @@ import { SiteContentProvider, useSiteContentVersion } from "./SiteContentProvide
 
 // فاز ۷۶ (v0.59.0) - تقسیم کد (code-splitting): هر صفحه در chunk جداگانه
 // ساخته می‌شود تا حجم بار اول در موبایل به‌شدت کم شود و ورود به سایت سریع‌تر باشد.
+const ClientsPage = lazy(() => import("./pages/ClientsPage"));
 const BookingPage = lazy(() => import("./pages/BookingPage"));
 const BookingResultPage = lazy(() => import("./pages/BookingResultPage"));
 const ClinicsPage = lazy(() => import("./pages/ClinicsPage"));
@@ -82,6 +83,7 @@ function SiteShell() {
           {/* فاز ۷۶ - قوانین پرداخت و استرداد وجه */}
           <Route path="/payment-rules" element={<PaymentRulesPage />} />
           {/* فاز ۸۶ - آکادمی رز دکتر */}
+          <Route path="/clients" element={<ClientsPage />} />
           <Route path="/academy" element={<AcademyPage />} />
           <Route path="/academy/articles" element={<AcademyArticlesPage />} />
           <Route path="/academy/articles/:slug" element={<AcademyArticlesPage />} />

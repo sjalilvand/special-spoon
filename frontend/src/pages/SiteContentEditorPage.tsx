@@ -39,9 +39,11 @@ import UploadFileRoundedIcon from "@mui/icons-material/UploadFileRounded";
 import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 
 type Doc = Record<string, unknown>;
+const CLIENT_ITEM = { name: "", website: "", img: "", desc: "" };
 
 // برچسب‌های فارسی بخش‌ها/فیلدها — کلید ناشناخته = خود کلید
 const FIELD_LABELS: Record<string, string> = {
+  name: "نام مشتری", website: "نشانی وب‌سایت",
   // صفحهٔ خانه (texts.ts)
   brand: "نام برند", brandSub: "زیرعنوان برند", topbar: "نوار بالای سایت",
   nav: "منوی ناوبری", hero: "اسلایدر اصلی", heroChips: "برچسب‌های اعتماد",
@@ -122,8 +124,8 @@ function moveItem<T>(arr: T[], from: number, to: number): T[] {
 // ---------------------------------------------------------------------------
 
 function StringField({
-  label, value, onChange,
-}: { label: string; value: string; onChange: (v: string) => void }) {
+  label, value, onChange, imageField = false,
+}: { label: string; value: string; onChange: (v: string) => void; imageField?: boolean }) {
   const multiline = value.length > 60 || value.includes("\n");
   // فاز ۸۵ — فیلد تصویری: پیش‌نمایش + آپلود مستقیم از پنل (بدون دست‌کاری کد)
   const isImage = looksLikeImagePath(value);
@@ -161,12 +163,12 @@ function StringField({
         multiline={multiline} rows={multiline ? 4 : 1}
         onChange={(e) => onChange(e.target.value)}
       />
-      {isImage && (
+      {(isImage || imageField) && (
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
-          <Box
+          {isImage && <Box
             component="img" src={value} alt={label}
-            sx={{ height: 56, borderRadius: 1, border: "1px solid", borderColor: "divider", maxWidth: 200, objectFit: "cover" }}
-          />
+            sx={{ height: 56, borderRadius: 1, border: "1px solid", borderColor: "divider", maxWidth: 200, objectFit: imageField ? "contain" : "cover" }}
+          />}
           <input
             ref={fileRef} type="file" hidden
             accept="image/png,image/jpeg,image/webp"
@@ -285,13 +287,13 @@ function JsonFallback({
 
 /** ویرایشگر آیتم‌های شیء‌دار (کارت‌های خدمات، گام‌ها، سوالات، بندها و …) */
 function ItemListEditor({
-  label, value, onChange,
-}: { label: string; value: Doc[]; onChange: (v: Doc[]) => void }) {
+  label, value, onChange, template,
+}: { label: string; value: Doc[]; onChange: (v: Doc[]) => void; template?: Doc }) {
   const itemKeys = useMemo(() => {
-    const keys: string[] = [];
+    const keys = Object.keys(template ?? {});
     for (const it of value) for (const k of Object.keys(it)) if (!keys.includes(k)) keys.push(k);
     return keys;
-  }, [value]);
+  }, [value, template]);
   return (
     <Box>
       <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
@@ -299,9 +301,9 @@ function ItemListEditor({
         <Chip size="small" label={`${value.length} مورد`} />
         <Button
           size="small" startIcon={<AddCircleOutlineRoundedIcon />}
-          onClick={() => onChange([...value, cloneDoc(value[0] ?? {})])}
+          onClick={() => onChange([...value, cloneDoc(template ?? value[0] ?? {})])}
         >
-          افزودن مشابه مورد اول
+          {template ? "افزودن مشتری" : "افزودن مشابه مورد اول"}
         </Button>
       </Stack>
       <Stack spacing={1}>
@@ -327,7 +329,10 @@ function ItemListEditor({
               </span></Tooltip>
             </Stack>
             <Stack spacing={1}>
-              {itemKeys.map((k) => (
+              {itemKeys.map((k) => template && k === "img" ? (
+                <StringField key={k} label="آرم مشتری" imageField value={String(item[k] ?? "")}
+                  onChange={(nv) => onChange(value.map((entry, index) => index === i ? { ...entry, img: nv } : entry))} />
+              ) : (
                 <ValueEditor
                   key={k} depth={2}
                   label={labelFor(k)} value={item[k] ?? ""}
@@ -626,7 +631,7 @@ export default function SiteContentEditorPage() {
           <Box sx={{ flex: 1 }} />
           <Tooltip title="مشاهدهٔ سایت در تب جدید">
             <span>
-              <Button size="small" href="/" target="_blank" rel="noopener" startIcon={<OpenInNewRoundedIcon />}>
+              <Button size="small" href={pageKey === "clients" ? "/clients" : "/"} target="_blank" rel="noopener" startIcon={<OpenInNewRoundedIcon />}>
                 سایت
               </Button>
             </span>
@@ -686,7 +691,10 @@ export default function SiteContentEditorPage() {
         </Box>
       ) : tab === 0 ? (
         <Stack spacing={2}>
-          {sectionOrder.map((k) => (
+          {pageKey === "clients" ? (
+            <ItemListEditor label="مشتریان ما" value={Array.isArray(doc.items) ? doc.items.filter(isPlainObj) : []}
+              template={CLIENT_ITEM} onChange={(items) => setDoc({ items })} />
+          ) : sectionOrder.map((k) => (
             <Paper key={k} elevation={0} sx={{ p: 2, border: "1px solid", borderColor: "divider" }}>
               <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1 }}>
                 <Typography variant="subtitle1" fontWeight={800}>{labelFor(k)}</Typography>

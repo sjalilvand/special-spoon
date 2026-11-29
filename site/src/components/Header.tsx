@@ -79,6 +79,12 @@ export default function Header() {
               </Button>
             ))}
 
+            <Button href="/clients" className="nav-link"
+              sx={{ color: "text.primary", display: { xs: "none", lg: "inline-flex" }, fontWeight: 600,
+                fontSize: 14.5, "&:hover": { color: "primary.main", bgcolor: "transparent" } }}>
+              مشتریان ما
+            </Button>
+
             <Button
               href="/academy"
               className="nav-link"
@@ -150,6 +156,10 @@ export default function Header() {
           </IconButton>
         </Stack>
         <List sx={{ mb: 2 }}>
+          <ListItem component="a" href="/clients" onClick={() => setOpen(false)}
+            sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
+            مشتریان ما
+          </ListItem>
           <ListItem component="a" href="/academy" onClick={() => setOpen(false)}
             sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
             آکادمی (دوره‌های آموزشی)

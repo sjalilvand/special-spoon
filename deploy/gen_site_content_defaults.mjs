@@ -24,6 +24,8 @@ const { payRules } = await import(`${siteContent}/payRules.ts`);
 const { clinics } = await import(`${siteContent}/clinics.ts`);
 const { specialist } = await import(`${siteContent}/specialist.ts`);
 
+const { clients } = await import(`${siteContent}/clients.ts`);
+
 const doc = {
   _readme:
     "متن‌های پیش‌فرض صفحات عمومی — تولید خودکار از site/src/content (تغییر ندهید؛ deploy/gen_site_content_defaults.mjs را اجرا کنید)",
@@ -32,6 +34,7 @@ const doc = {
   "payment-rules": payRules,
   clinics: clinics,
   specialist: specialist,
+  clients,
 };
 
 mkdirSync(dirname(outPath), { recursive: true });

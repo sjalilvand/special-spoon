@@ -35,7 +35,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -91,6 +91,38 @@ def _load_defaults() -> dict[str, Any]:
 def _ensure_key(page_key: str) -> None:
     if page_key not in SITE_PAGE_KEYS:
         raise HTTPException(status_code=404, detail="صفحهٔ موردنظر یافت نشد")
+
+
+class ClientCard(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(min_length=1, max_length=160)
+    website: HttpUrl
+    img: str = Field(pattern=r"^/(?:client-logos/[a-z0-9-]+\.png|api/v1/site-content/images/[0-9a-f]{24}\.(?:png|jpg|webp))$")
+    desc: str = Field(default="", max_length=500)
+
+    @field_validator("website")
+    @classmethod
+    def website_without_credentials(cls, value: HttpUrl) -> HttpUrl:
+        if value.username is not None or value.password is not None:
+            raise ValueError("آدرس سایت نباید نام کاربری یا رمز عبور داشته باشد")
+        return value
+
+
+class ClientsPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    items: list[ClientCard] = Field(max_length=100)
+
+
+def _validate_clients(content: dict) -> dict:
+    try:
+        return ClientsPage.model_validate(content).model_dump(mode="json")
+    except ValidationError as exc:
+        issue = exc.errors()[0]
+        position = next((part + 1 for part in issue["loc"] if isinstance(part, int)), None)
+        label = {"name": "نام مشتری", "img": "آرم مشتری", "website": "نشانی وب‌سایت", "desc": "توضیحات"}
+        field = label.get(issue["loc"][-1] if issue["loc"] else "", "فهرست مشتریان")
+        suffix = f" در ردیف {position}" if position else ""
+        raise HTTPException(422, detail=f"{field}{suffix} نامعتبر است") from exc
 
 
 def _doc_bytes(content: dict) -> int:
@@ -192,10 +224,11 @@ def save_draft(
     _ensure_key(page_key)
     if _doc_bytes(payload.content) > MAX_DOC_BYTES:
         raise HTTPException(status_code=422, detail="حجم سند بیش از حد مجاز است")
+    content = _validate_clients(payload.content) if page_key == "clients" else payload.content
     row = _get_row(db, page_key)
     if row is None:
         row = SitePageContent(page_key=page_key)
-    row.draft_content = payload.content
+    row.draft_content = content
     row.updated_by = user.id
     row.updated_at = datetime.now(timezone.utc)
     db.add(row)
@@ -223,7 +256,7 @@ def publish_draft(
     row = _get_row(db, page_key)
     if row is None or not row.draft_content:
         raise HTTPException(status_code=404, detail="پیش‌نویسی برای انتشار وجود ندارد")
-    row.published_content = row.draft_content
+    row.published_content = _validate_clients(row.draft_content) if page_key == "clients" else row.draft_content
     row.published_at = datetime.now(timezone.utc)
     row.published_by = user.id
     db.add(row)

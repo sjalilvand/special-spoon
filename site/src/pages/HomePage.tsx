@@ -4,6 +4,7 @@ import AppDownload from "../components/AppDownload";
 import Academy from "../components/Academy";
 import Articles from "../components/Articles";
 import BookingSteps from "../components/BookingSteps";
+import Clients from "../components/Clients";
 import ConsultForm from "../components/ConsultForm";
 import Counselors from "../components/Counselors";
 import CtaBand from "../components/CtaBand";
@@ -28,6 +29,7 @@ export default function HomePage() {
       <Counselors />
       <Academy />
       <About />
+      <Clients onHome />
       <Articles />
       <Testimonials />
       <AppDownload />
