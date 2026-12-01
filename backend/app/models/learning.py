@@ -25,6 +25,8 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
+    BigInteger,
     Index,
     Integer,
     LargeBinary,
@@ -151,6 +153,7 @@ class CourseSession(Base):
 
     __tablename__ = "course_sessions"
     __table_args__ = (
+        UniqueConstraint("id", "course_id", name="uq_course_sessions_id_course"),
         CheckConstraint("duration_minutes > 0", name="ck_course_sessions_duration"),
         CheckConstraint("sort_order >= 0", name="ck_course_sessions_sort_nonneg"),
         CheckConstraint("release_after_days >= 0", name="ck_course_sessions_release_nonneg"),
@@ -414,6 +417,9 @@ class AcademyWatchProgress(Base):
 class CourseMaterial(Base):
     __tablename__ = "course_materials"
     __table_args__ = (
+        ForeignKeyConstraint(["session_id", "course_id"], ["course_sessions.id", "course_sessions.course_id"],
+                             name="fk_material_session_course", ondelete="RESTRICT"),
+        UniqueConstraint("storage_key", name="uq_material_storage_key"),
         CheckConstraint("download_access IN ('staff','enrolled','viewers')", name="ck_course_material_access"),
     )
 
@@ -421,6 +427,24 @@ class CourseMaterial(Base):
     session_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("course_sessions.id", ondelete="RESTRICT"), index=True
     )
+    course_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True))
+    title: Mapped[str] = mapped_column(String(250))
+    description: Mapped[str | None] = mapped_column(Text)
+    material_type: Mapped[str] = mapped_column(String(20), default="document")
+    source_type: Mapped[str] = mapped_column(String(20), default="uploaded")
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    storage_key: Mapped[str | None] = mapped_column(String(500))
+    storage_provider: Mapped[str | None] = mapped_column(String(20))
+    external_url: Mapped[str | None] = mapped_column(String(1000))
+    scan_status: Mapped[str] = mapped_column(String(20), default="clean")
+    is_preview: Mapped[bool] = mapped_column(Boolean, default=False)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(20), default="published")
+    managed: Mapped[bool] = mapped_column(Boolean, default=False)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
     filename: Mapped[str] = mapped_column(String(200))
     media_type: Mapped[str] = mapped_column(String(100))
     download_access: Mapped[str] = mapped_column(String(12), default="staff")
