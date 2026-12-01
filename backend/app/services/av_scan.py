@@ -93,7 +93,7 @@ def _clamd_chunks(chunks, host: str, port: int, timeout: float) -> ScanResult:
     if not text:
         raise OSError("پاسخی از clamd دریافت نشد")
     lowered = text.lower()
-    if "ok" in lowered and "found" not in lowered:
+    if lowered.endswith(": ok"):
         return ScanResult("clean", f"ClamAV: تمیز ({text})", "clamav-clamd")
     if "found" in lowered:
         # شکل پاسخ: stream: <نام بدافزار> FOUND

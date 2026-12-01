@@ -172,6 +172,7 @@ class CourseSession(Base):
     video_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     body_html: Mapped[str | None] = mapped_column(Text)
     sequential: Mapped[bool] = mapped_column(Boolean, default=False)
+    published: Mapped[bool] = mapped_column(Boolean, default=True)
     is_required: Mapped[bool] = mapped_column(Boolean, default=False)
     is_free: Mapped[bool] = mapped_column(Boolean, default=False)
     release_after_days: Mapped[int] = mapped_column(Integer, default=0)

@@ -140,12 +140,13 @@ def _course_out(db: Session, c: Course, *, with_stats: bool = True, public: bool
                 **({} if public else {"video_url": s.video_url}),
                 "is_free": bool(s.is_free),
                 "is_required": s.is_required,
+                "published": s.published,
                 "sequential": s.sequential,
                 **({} if public else {"body_html": s.body_html}),
                 "release_after_days": int(s.release_after_days or 0),
                 "description": s.description,
             }
-            for s in sessions
+            for s in sessions if not public or s.published
         ]
     return out
 
@@ -395,6 +396,7 @@ class CourseUpdate(BaseModel):
 
 
 class SessionCreate(BaseModel):
+    published: bool = True
     body_html: str | None = Field(default=None, max_length=100_000)
     sequential: bool = False
     is_required: bool = False
@@ -409,6 +411,7 @@ class SessionCreate(BaseModel):
 
 
 class SessionUpdate(BaseModel):
+    published: bool | None = None
     body_html: str | None = Field(default=None, max_length=100_000)
     sequential: bool | None = None
     is_required: bool | None = None
@@ -588,6 +591,7 @@ def create_session(
         video_url=(payload.video_url.strip() or None) if payload.video_url else None,
         is_free=payload.is_free,
         is_required=payload.is_required,
+        published=payload.published,
         body_html=sanitize_lesson(payload.body_html),
         sequential=payload.sequential,
         release_after_days=payload.release_after_days,
@@ -606,6 +610,7 @@ def create_session(
         "video_url": s.video_url,
         "is_free": bool(s.is_free),
         "is_required": s.is_required,
+        "published": s.published,
         "release_after_days": int(s.release_after_days or 0),
         "description": s.description,
     }
@@ -628,7 +633,7 @@ def update_session(
         s.title = data["title"].strip()
     if "session_date" in data and data["session_date"] is not None:
         s.session_date = data["session_date"]
-    for field in ("duration_minutes", "sort_order", "release_after_days", "is_free", "is_required", "sequential"):
+    for field in ("duration_minutes", "sort_order", "release_after_days", "is_free", "is_required", "sequential", "published"):
         if data.get(field) is not None:
             setattr(s, field, data[field])
     if "video_url" in data:
@@ -649,6 +654,7 @@ def update_session(
         "video_url": s.video_url,
         "is_free": bool(s.is_free),
         "is_required": s.is_required,
+        "published": s.published,
         "release_after_days": int(s.release_after_days or 0),
         "description": s.description,
     }
@@ -1338,7 +1344,7 @@ def start_attempt(
             AcademyWatchProgress.user_id == actor.id, AcademyWatchProgress.watched.is_(True),
         )
         missing = db.scalar(select(CourseSession.id).where(
-            CourseSession.course_id == exam.course_id, CourseSession.is_required.is_(True),
+            CourseSession.course_id == exam.course_id, CourseSession.is_required.is_(True), CourseSession.published.is_(True),
             CourseSession.id.not_in(completed),
         ).limit(1))
         if missing is not None:

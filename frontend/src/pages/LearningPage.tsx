@@ -588,6 +588,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
   const [title, setTitle] = useState("");
   const [when, setWhen] = useState("");
   const [videoUrl, setVideoUrl] = useState("");
+  const [published, setPublished] = useState(true);
   const [required, setRequired] = useState(false);
   const [isFree, setIsFree] = useState(false);
   const [releaseDays, setReleaseDays] = useState("0");
@@ -621,6 +622,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
       duration_minutes: 90,
       is_free: isFree,
       is_required: required,
+      published,
       body_html: body,
       sequential,
       release_after_days: Number(releaseDays) || 0,
@@ -630,7 +632,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
     if (desc.trim()) payload.description = desc.trim();
     onAdd(payload);
     setBody(""); setSequential(false);
-    setTitle(""); setWhen(""); setVideoUrl(""); setIsFree(false); setRequired(false); setReleaseDays("0"); setDesc("");
+    setTitle(""); setWhen(""); setVideoUrl(""); setIsFree(false); setRequired(false); setPublished(true); setReleaseDays("0"); setDesc("");
     void qc;
   };
   const submitEdit = (e: FormEvent) => {
@@ -642,6 +644,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
       video_url: editing.video_url ?? "",
       is_free: !!editing.is_free,
       is_required: !!editing.is_required,
+      published: editing.published !== false,
       body_html: editing.body_html ?? "",
       sequential: !!editing.sequential,
       release_after_days: editing.release_after_days ?? 0,
@@ -680,7 +683,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
                           event.dataTransfer.setData("text/plain", s.id);
                           setDragging(s.id);
                         }} onDragEnd={() => setDragging(null)} sx={{ cursor: "grab" }}>⠿</Box>
-                        {s.title}
+                        {s.title} {s.published === false && <Chip size="small" label="پیش‌نویس" />}
                         <Button size="small" disabled={!index || reorder.isPending} aria-label="انتقال به بالا" onClick={() => moveSession(s.id, all[index - 1].id)}>↑</Button>
                         <Button size="small" disabled={index === all.length - 1 || reorder.isPending} aria-label="انتقال به پایین" onClick={() => moveSession(s.id, all[index + 1].id)}>↓</Button>
                       </Stack>
@@ -713,6 +716,9 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
               <TextField label="انتشار پلکانی (روز پس از خرید — ۰ = بلافاصله)" type="number"
                 value={releaseDays} onChange={(e) => setReleaseDays(e.target.value)} size="small" sx={{ width: 320 }} />
             </Stack>
+            <Button variant="outlined" onClick={() => setPublished(!published)}>
+              {published ? "جلسه پس از ذخیره منتشر است" : "جلسه پیش‌نویس است"}
+            </Button>
             <LessonEditor value={body} onChange={setBody} />
             <Button variant={sequential ? "contained" : "outlined"} onClick={() => setSequential(!sequential)}>
               {sequential ? "قفل مرحله‌ای فعال است" : "فعال‌کردن قفل مرحله‌ای"}
@@ -736,6 +742,9 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
             <DialogTitle>ویرایش جلسه «{editing.title}»</DialogTitle>
             <DialogContent>
               <Stack spacing={2} mt={1}>
+                <Button variant="outlined" onClick={() => setEditing({ ...editing, published: editing.published === false })}>
+                  {editing.published === false ? "جلسه پیش‌نویس است" : "جلسه منتشر است"}
+                </Button>
                 <LessonEditor value={editing.body_html ?? ""} onChange={(value) => setEditing({ ...editing, body_html: value })} />
                 <Button variant={editing.sequential ? "contained" : "outlined"}
                   onClick={() => setEditing({ ...editing, sequential: !editing.sequential })}>

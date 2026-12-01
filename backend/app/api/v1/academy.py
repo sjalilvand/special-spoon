@@ -143,7 +143,7 @@ def _course_public_out(db: Session, c: Course, *, detail: bool = False) -> dict:
     topic = db.get(Topic, c.topic_id) if c.topic_id else None
     sessions = db.scalars(
         select(CourseSession)
-        .where(CourseSession.course_id == c.id)
+        .where(CourseSession.course_id == c.id, CourseSession.published.is_(True))
         .order_by(CourseSession.sort_order, CourseSession.created_at, CourseSession.id)
     ).all()
     free_count = sum(1 for s in sessions if s.is_free)
@@ -325,7 +325,7 @@ def _my_courses_out(db: Session, user: User) -> list[dict]:
     for enr, c in rows:
         order = db.get(Order, enr.order_id) if enr.order_id else None
         sessions = db.scalars(
-            select(CourseSession).where(CourseSession.course_id == c.id)
+            select(CourseSession).where(CourseSession.course_id == c.id, CourseSession.published.is_(True))
         ).all()
         watched = db.scalar(
             select(func.count()).select_from(AcademyWatchProgress).where(
@@ -387,7 +387,7 @@ def academy_my_course(
         raise HTTPException(status_code=403, detail="در این دوره ثبت‌نام نکرده‌اید")
     sessions = db.scalars(
         select(CourseSession)
-        .where(CourseSession.course_id == c.id)
+        .where(CourseSession.course_id == c.id, CourseSession.published.is_(True))
         .order_by(CourseSession.sort_order, CourseSession.created_at, CourseSession.id)
     ).all()
     progress = {row.session_id: row for row in db.scalars(select(AcademyWatchProgress).where(
@@ -640,7 +640,7 @@ def _require_unlocked(db: Session, session: CourseSession, user: User) -> None:
         AcademyWatchProgress.user_id == user.id, AcademyWatchProgress.watched.is_(True),
     )
     earlier = db.scalar(select(CourseSession.id).where(
-        CourseSession.course_id == session.course_id, CourseSession.is_required.is_(True),
+        CourseSession.course_id == session.course_id, CourseSession.is_required.is_(True), CourseSession.published.is_(True),
         tuple_(CourseSession.sort_order, CourseSession.created_at, CourseSession.id)
         < tuple_(session.sort_order, session.created_at, session.id),
         CourseSession.id.not_in(completed),
@@ -666,7 +666,7 @@ def academy_video_access(
     user: User = Depends(get_current_user),
 ) -> dict:
     s = db.get(CourseSession, session_id)
-    if s is None:
+    if s is None or not s.published:
         raise HTTPException(status_code=404, detail="جلسه یافت نشد")
     course = db.scalar(_public_courses_query(db).where(Course.id == s.course_id))
     if course is None:
@@ -699,7 +699,7 @@ def academy_mark_watched(
     user: User = Depends(get_current_user),
 ) -> dict:
     s = db.get(CourseSession, session_id)
-    if s is None:
+    if s is None or not s.published:
         raise HTTPException(status_code=404, detail="جلسه یافت نشد")
     enr = db.scalar(select(CourseEnrollment).where(
         CourseEnrollment.course_id == s.course_id, CourseEnrollment.user_id == user.id,
@@ -752,6 +752,8 @@ def _material_session(db: Session, session_id: uuid.UUID, user: User, *, staff_o
         return session, True, True
     if staff_only:
         raise HTTPException(status_code=403, detail="مدرس این دوره یا مدیر می‌تواند فایل بارگذاری کند")
+    if not session.published:
+        raise HTTPException(404, detail="جلسه منتشر نشده است")
     if db.scalar(_public_courses_query(db).where(Course.id == course.id)) is None:
         raise HTTPException(status_code=404, detail="دوره منتشر نشده است")
     enrollment = _my_enrollment(db, course.id, user.id)

@@ -30,6 +30,7 @@ COLUMNS = [
 
 
 def upgrade():
+    op.add_column("course_sessions", sa.Column("published", sa.Boolean(), server_default=sa.true(), nullable=False))
     for column in COLUMNS:
         op.add_column("course_materials", column)
     op.execute("""UPDATE course_materials AS m SET course_id = s.course_id, title = m.filename,
@@ -62,5 +63,6 @@ def downgrade():
                  "uq_material_storage_key", "fk_material_session_course", "fk_material_uploader"):
         op.drop_constraint(name, "course_materials")
     op.drop_constraint("uq_course_sessions_id_course", "course_sessions")
+    op.drop_column("course_sessions", "published")
     for column in reversed(COLUMNS):
         op.drop_column("course_materials", column.name)

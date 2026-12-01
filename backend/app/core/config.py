@@ -12,7 +12,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     environment: str = "production"
 
-    academy_video_max_mb: int = Field(default=250, ge=1, le=250)
+    academy_video_max_mb: int = Field(default=100, ge=1, le=250)
     academy_audio_max_mb: int = Field(default=100, ge=1, le=250)
     academy_document_max_mb: int = Field(default=30, ge=1, le=250)
     academy_image_max_mb: int = Field(default=10, ge=1, le=250)
