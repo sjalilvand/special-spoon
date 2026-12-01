@@ -780,6 +780,7 @@ def _material_out(material: CourseMaterial, *, staff: bool, enrolled: bool) -> d
         "filename": material.filename, "media_type": material.media_type,
         "material_type": material.material_type, "source_type": material.source_type,
         "is_preview": material.is_preview, "can_download": _can_download(material, staff, enrolled),
+        "is_downloadable": _can_download(material, staff, enrolled),
         "can_view": _can_view(material),
         "download_access": material.download_access if staff else None,
     }
@@ -979,7 +980,8 @@ def admin_edit_material(material_id: uuid.UUID, payload: EditMaterial, db: Sessi
     if "description" in data:
         item.description = payload.description
     if payload.is_downloadable is not None:
-        item.download_access = "viewers" if payload.is_downloadable else "staff"
+        if not payload.is_downloadable or item.download_access == "staff":
+            item.download_access = "viewers" if payload.is_downloadable else "staff"
     _material_audit(db, item, user, "published" if payload.status == "published" else "updated")
     db.commit()
     return _admin_material_out(item)

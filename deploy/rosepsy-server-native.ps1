@@ -1189,8 +1189,8 @@ function New-CaddyfileContent([string]$siteAddr, [string]$tlsNote) {
 
 (rosepsy_site) {
         encode gzip zstd
-        @academyUpload path_regexp academyUpload ^/api/v[12]/academy(-admin)?/sessions/[^/]+/materials$
-        @otherRequest not path_regexp ^/api/v[12]/academy(-admin)?/sessions/[^/]+/materials$
+        @academyUpload path_regexp academyUpload ^/api/v[12]/(academy(-admin)?/sessions/[^/]+/materials|academy-admin/materials/[^/]+/replace)$
+        @otherRequest not path_regexp ^/api/v[12]/(academy(-admin)?/sessions/[^/]+/materials|academy-admin/materials/[^/]+/replace)$
         request_body @academyUpload {
                 max_size 263192576
         }
