@@ -548,6 +548,8 @@ def test_exam_snapshot_autosave_and_expiry(client, env):
         attempt.started_at = datetime.now(timezone.utc) - timedelta(hours=1)
         db.commit()
     response = client.post(f"{endpoint}/submit", json={"answers": []}, headers=student)
+    assert response.status_code == 409, response.text
+    response = client.post(f"{endpoint}/submit", json={"answers": [], "finalize_saved": True}, headers=student)
     assert response.status_code == 200, response.text
     assert response.json()["score_percent"] == 100
 
