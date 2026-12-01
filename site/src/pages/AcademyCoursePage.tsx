@@ -81,6 +81,7 @@ function EpisodeRow({ ep, onPlay, onMaterials, onPage }: {
   const available = access === "free" || access === "ready";
   const playable = ep.has_video && available;
   const lockedByDrip = access === "coming_soon";
+  const scheduledMaterials = ep.materials?.filter((item) => item.availability === "coming_soon").length ?? 0;
   return (
     <Stack direction="row" alignItems="center" spacing={1.5}
       sx={{
@@ -104,6 +105,7 @@ function EpisodeRow({ ep, onPlay, onMaterials, onPage }: {
           {typeof ep.percent === "number" && ep.percent > 0 ? ` • ${fa(ep.percent)}٪` : ""}
           {ep.seconds ? ` • ${fa(ep.seconds)} ثانیه مطالعه یا پخش` : ""}
           {access === "locked" ? " • پس از ثبت‌نام یا خرید" : ""}
+          {scheduledMaterials > 0 && !lockedByDrip ? ` • ${fa(scheduledMaterials)} منبع در انتظار انتشار` : ""}
           {lockedByDrip ? ` • در دسترس از ${fa(ep.release_after_days)} روز پس از خرید` : ""}
         </Typography>
         {ep.description && (

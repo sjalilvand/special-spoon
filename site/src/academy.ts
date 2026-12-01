@@ -18,6 +18,15 @@ export interface AcademySession {
   user: AcademyUser;
 }
 
+export interface AcademyMaterialSummary {
+  id: string;
+  title: string;
+  material_type: string;
+  is_downloadable: boolean;
+  is_preview: boolean;
+  availability: string;
+}
+
 export interface AcademyEpisode {
   id: string;
   title: string;
@@ -28,6 +37,7 @@ export interface AcademyEpisode {
   release_after_days: number;
   has_video: boolean;
   has_materials: boolean;
+  materials?: AcademyMaterialSummary[];
   has_page: boolean;
   sequential: boolean;
   is_required: boolean;
