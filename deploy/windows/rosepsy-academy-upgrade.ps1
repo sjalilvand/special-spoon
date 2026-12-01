@@ -1,6 +1,8 @@
 param(
     [string]$BaseDir = 'C:\rosepsy',
-    [string]$Domain = 'rosedoctor.ir'
+    [string]$Domain = 'rosedoctor.ir',
+    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9._/-]*$')]
+    [string]$RepoBranch = 'feat/academy-learning'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -11,7 +13,7 @@ if (-not $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administra
 }
 
 $app = Join-Path $BaseDir 'app'
-$branch = 'feat/academy-learning'
+$branch = $RepoBranch
 $remote = "refs/remotes/origin/$branch"
 $artifacts = @('frontend/dist', 'frontend/package-lock.json', 'site/package-lock.json')
 if (-not (Test-Path (Join-Path $app '.git'))) {
