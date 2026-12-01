@@ -60,13 +60,13 @@ export default function AcademyCourseExams({ courseId }: { courseId: string }) {
     }
   }
 
-  async function submit() {
+  async function submit(finalizeSaved = false) {
     if (!attempt) return;
     setBusy(true);
     setError("");
     try {
       await pendingSave.current;
-      setResult(await submitCourseExam(attempt.attempt.id, attempt.questions.map((q) => answers[q.id] ?? null)));
+      setResult(await submitCourseExam(attempt.attempt.id, attempt.questions.map((q) => answers[q.id] ?? null), finalizeSaved));
       setAttempt(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "ثبت پاسخ‌ها ناموفق بود");
@@ -78,7 +78,7 @@ export default function AcademyCourseExams({ courseId }: { courseId: string }) {
   useEffect(() => {
     if (!attempt || seconds !== 0 || busy || expirySubmitted.current === attempt.attempt.id) return;
     expirySubmitted.current = attempt.attempt.id;
-    void submit();
+    void submit(true);
   });
 
   if (!exams.length && !error) return null;

@@ -290,7 +290,8 @@ export async function markWatched(sessionId: string, watched = true): Promise<vo
 }
 
 export type AcademyMaterial = {
-  id: string; filename: string; media_type: string; can_download: boolean;
+  id: string; filename: string; title: string; description: string | null; media_type: string;
+  can_download: boolean; can_view: boolean; source_type: string; is_preview: boolean; material_type: string;
 };
 export type AcademyExam = { id: string; title: string; duration_minutes: number | null };
 export type AcademyAttempt = {
@@ -317,7 +318,8 @@ export async function fetchMaterials(sessionId: string): Promise<{ items: Academ
 }
 
 export async function fetchMaterialLink(materialId: string, download: boolean): Promise<{ url: string }> {
-  return (await academyRequest(`/materials/${materialId}/link?download=${download}`, { method: "POST" })).json();
+  const path = download ? "download-ticket" : "link";
+  return (await academyRequest(`/materials/${materialId}/${path}`, { method: "POST" })).json();
 }
 
 export async function fetchCourseExams(courseId: string): Promise<{ items: AcademyExam[] }> {
@@ -328,11 +330,11 @@ export async function startCourseExam(examId: string): Promise<AcademyAttempt | 
   return (await academyRequest(`/exams/${examId}/attempts`, { method: "POST" })).json();
 }
 
-export async function submitCourseExam(attemptId: string, answers: (number | null)[]): Promise<{
+export async function submitCourseExam(attemptId: string, answers: (number | null)[], finalizeSaved = false): Promise<{
   passed: boolean; score_percent: number; certificate?: AcademyCertificate;
 }> {
   return (await academyRequest(`/exams/attempts/${attemptId}/submit`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers }),
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers, finalize_saved: finalizeSaved }),
   })).json();
 }
 

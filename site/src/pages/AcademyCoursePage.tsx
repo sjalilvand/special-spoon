@@ -103,6 +103,7 @@ function EpisodeRow({ ep, onPlay, onMaterials, onPage }: {
           {access === "prerequisite" ? " • پس از تکمیل جلسات اجباری قبلی" : ""}
           {typeof ep.percent === "number" && ep.percent > 0 ? ` • ${fa(ep.percent)}٪` : ""}
           {ep.seconds ? ` • ${fa(ep.seconds)} ثانیه مطالعه یا پخش` : ""}
+          {access === "locked" ? " • پس از ثبت‌نام یا خرید" : ""}
           {lockedByDrip ? ` • در دسترس از ${fa(ep.release_after_days)} روز پس از خرید` : ""}
         </Typography>
         {ep.description && (
@@ -111,13 +112,14 @@ function EpisodeRow({ ep, onPlay, onMaterials, onPage }: {
           </Typography>
         )}
       </Box>
+      {available && ep.has_materials && <Button size="small" variant="outlined" onClick={() => onMaterials(ep.id)}>منابع جلسه</Button>}
       {playable && (
         <Button size="small" variant="outlined" onClick={() => onPlay(ep.id)}>
           پخش
         </Button>
       )}
       {available && ep.has_page && <Button size="small" onClick={() => onPage(ep.id)}>مطالعه</Button>}
-      {available && ep.has_materials && <Button size="small" onClick={() => onMaterials(ep.id)}>فایل‌ها</Button>}
+
       {ep.watched && <Chip size="small" color="success" label="دیده شد" variant="outlined" />}
     </Stack>
   );
