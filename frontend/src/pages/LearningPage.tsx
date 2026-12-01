@@ -1,3 +1,4 @@
+import SessionMaterialsManager from "../components/SessionMaterialsManager";
 import LessonEditor from "../components/LessonEditor";
 import CourseCertificateTemplate from "../components/CourseCertificateTemplate";
 import ExamWorkbookImport from "../components/ExamWorkbookImport";
@@ -591,6 +592,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
   const [isFree, setIsFree] = useState(false);
   const [releaseDays, setReleaseDays] = useState("0");
   const [desc, setDesc] = useState("");
+  const [materialSession, setMaterialSession] = useState<CourseSession | null>(null);
   const [editing, setEditing] = useState<CourseSession | null>(null);
   const qc = useQueryClient();
   const sessionsQuery = useQuery({
@@ -689,6 +691,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
                     <TableCell>
                       <Stack direction="row" spacing={0.5}>
                         <Button size="small" onClick={() => setEditing(s)}>ویرایش</Button>
+                        <Button size="small" onClick={() => setMaterialSession(s)}>منابع جلسه</Button>
                         <Button size="small" color="error" onClick={() => onDelete(s.id)}>حذف</Button>
                       </Stack>
                     </TableCell>
@@ -765,6 +768,13 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
           </form>
         )}
       </Dialog>
+      {materialSession && (
+        <Dialog open onClose={() => setMaterialSession(null)} fullWidth maxWidth="md">
+          <DialogTitle>منابع جلسه «{materialSession.title}»</DialogTitle>
+          <DialogContent><SessionMaterialsManager key={materialSession.id} sessionId={materialSession.id} /></DialogContent>
+          <DialogActions><Button onClick={() => setMaterialSession(null)}>بستن</Button></DialogActions>
+        </Dialog>
+      )}
     </Dialog>
   );
 }
