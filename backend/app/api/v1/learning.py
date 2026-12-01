@@ -979,6 +979,7 @@ class QuestionUpdate(BaseModel):
 
 
 class AttemptSubmit(BaseModel):
+    finalize_saved: bool = False
     answers: list[int | None] = Field(default_factory=list, max_length=200)
 
 
@@ -1419,7 +1420,12 @@ def submit_attempt(
     if exam is None:
         raise HTTPException(status_code=404, detail="آزمون یافت نشد")
     _ensure_exam_access(db, exam, actor)
-    answers = (attempt.answers or []) if _attempt_expired(attempt, exam) else payload.answers
+    expired = _attempt_expired(attempt, exam)
+    if expired and not payload.finalize_saved:
+        raise HTTPException(409, detail="مهلت ارسال پاسخ پایان یافته است")
+    if payload.finalize_saved and not expired:
+        raise HTTPException(409, detail="مهلت آزمون هنوز پایان نیافته است")
+    answers = (attempt.answers or []) if expired else payload.answers
     return _finish_attempt(db, attempt, exam, answers, actor)
 
 
@@ -1773,4 +1779,5 @@ def public_certificate_verify(
         "issued_at": c.issued_at.isoformat() if c.issued_at else None,
         "revoked": c.revoked,
         "revoke_reason": c.revoke_reason if c.revoked else None,
+        "revoked_at": c.revoked_at.isoformat() if c.revoked_at else None,
     }

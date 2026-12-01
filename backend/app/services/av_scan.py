@@ -61,11 +61,15 @@ def _static_rules(filename: str, mime: str, allowed_mime: list[str], data: bytes
 
 def _clamd_instream(data: bytes, host: str, port: int, timeout: float) -> ScanResult:
     """پروتکل INSTREAM: zINSTREAM\\0 سپس بلوک‌های [طول ۴ بایتی][داده] و بلوک پایانی صفر."""
+    chunks = (data[offset:offset + CHUNK_SIZE] for offset in range(0, len(data), CHUNK_SIZE))
+    return _clamd_chunks(chunks, host, port, timeout)
+
+
+def _clamd_chunks(chunks, host: str, port: int, timeout: float) -> ScanResult:
     with socket.create_connection((host, port), timeout=timeout) as sock:
         sock.settimeout(timeout)
         sock.sendall(b"zINSTREAM\0")
-        for offset in range(0, len(data), CHUNK_SIZE):
-            chunk = data[offset:offset + CHUNK_SIZE]
+        for chunk in chunks:
             sock.sendall(struct.pack("!L", len(chunk)) + chunk)
         sock.sendall(struct.pack("!L", 0))
         response = b""
@@ -178,3 +182,45 @@ def scanner_status() -> dict:
         "clamscan_available": clamscan_up,
         "fallback": "builtin-rules",
     }
+
+
+def scan_upload(stream, *, require_antivirus: bool) -> tuple[ScanResult, str, int]:
+    """Hash and scan a seekable, validated upload using bounded buffers."""
+    import shutil
+
+    digest = hashlib.sha256()
+    size = 0
+    tail = b""
+    detected = False
+    stream.seek(0)
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        size += len(chunk)
+        digest.update(chunk)
+        detected |= EICAR_PREFIX in tail + chunk
+        tail = chunk[-len(EICAR_PREFIX):]
+    if detected:
+        result = ScanResult("quarantined", "امضای آزمایشی بدافزار شناسایی شد", "builtin-rules")
+    else:
+        settings = get_settings()
+        result = None
+        if settings.clamav_enabled and settings.clamav_host:
+            try:
+                stream.seek(0)
+                result = _clamd_chunks(iter(lambda: stream.read(CHUNK_SIZE), b""),
+                                       settings.clamav_host, settings.clamav_port, settings.clamav_timeout_seconds)
+            except OSError:
+                pass
+        binary = shutil.which("clamscan") if result is None and settings.clamav_enabled else None
+        if binary:
+            try:
+                stream.seek(0)
+                proc = subprocess.run([binary, "--no-summary", "-"], stdin=stream, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL, timeout=settings.clamav_timeout_seconds)
+                if proc.returncode in (0, 1):
+                    result = ScanResult("clean" if proc.returncode == 0 else "quarantined", "", "clamav-clamscan")
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+        if result is None:
+            result = ScanResult("failed" if require_antivirus else "clean", "ClamAV در دسترس نبود", "builtin-rules")
+    stream.seek(0)
+    return result, digest.hexdigest(), size

@@ -126,7 +126,7 @@ MENU_GROUPS: list[dict] = [
                       # فاز ۸۶: آکادمی رز — مسیرهای عمومی سایت (ویترین/سبد/ویدیو)
                       # هرگز دروازهٔ ماتریس پنل را از سر نمی‌گذرانند؛ امنیت
                       # endpoint به endpoint (توکن OTP سایت / خروجی عمومی) است.
-                      public_prefixes=["/academy"]),
+                      public_prefixes=["/academy", "/academy-admin"]),
             MenuEntry(key="psych-tests", title="مرکز آزمون روان‌شناسی", path="/psych-tests",
                       self_service=True),
             MenuEntry(key="psych-attempts", title="آزمون‌های برگزارشده", path="/psych-attempts",

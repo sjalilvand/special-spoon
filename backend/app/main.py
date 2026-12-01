@@ -39,7 +39,7 @@ from app.api.v1.integrations import router as integrations_router
 from app.api.v1.processes import router as processes_router
 from app.api.v1.learning import router as learning_router
 # فاز ۸۶: آکادمی رز — ویترین عمومی دوره + سبد خرید + درگاه بانکی
-from app.api.v1.academy import router as academy_router
+from app.api.v1.academy import admin_router as academy_admin_router, router as academy_router
 # فاز ۸۸: فراخوان همکاری — پورت فرم مرجع farakhan + کپچای محاسبه‌ای
 from app.api.v1.farakhan import router as farakhan_router
 from app.api.v1.me import router as me_router
@@ -174,6 +174,7 @@ _ROUTERS: list[tuple[object, list[str] | None]] = [
     (learning_router, None),
     # فاز ۸۶: آکادمی رز — GET عمودی عمومی؛ auth/cart/video با توکن خود سایت
     (academy_router, None),
+    (academy_admin_router, None),
     # فاز ۸۸: فراخوان همکاری — مسیرهای عمومی با public_prefixes؛ ادمین با گیت منو
     (farakhan_router, None),
     (support_router, None),

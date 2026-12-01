@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -10,6 +11,14 @@ class Settings(BaseSettings):
     app_version: str = "0.59.2"
     api_prefix: str = "/api/v1"
     environment: str = "production"
+
+    academy_video_max_mb: int = Field(default=250, ge=1, le=250)
+    academy_audio_max_mb: int = Field(default=100, ge=1, le=250)
+    academy_document_max_mb: int = Field(default=30, ge=1, le=250)
+    academy_image_max_mb: int = Field(default=10, ge=1, le=250)
+    academy_ticket_seconds: int = Field(default=300, ge=30, le=900)
+    academy_playback_ticket_seconds: int = Field(default=7200, ge=300, le=14400)
+    academy_require_antivirus: bool | None = None
 
     database_url: str = "postgresql+psycopg://rosepsy:change_me@localhost:5432/rosepsy"
 

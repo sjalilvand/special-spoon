@@ -16,6 +16,7 @@
 - درگاه: همان معماری پلاگین‌پذیر D02 (شبیه‌ساز پیش‌فرض، زرین‌پال در تولید).
 """
 
+import re
 import time
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -24,7 +25,7 @@ from html import escape
 from typing import Literal
 from zoneinfo import ZoneInfo
 from zipfile import BadZipFile
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from pathlib import Path
 from xml.etree.ElementTree import ParseError
 
@@ -32,11 +33,12 @@ from openpyxl.utils.exceptions import InvalidFileException
 
 import jwt
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
-from pydantic import BaseModel, Field, TypeAdapter, ValidationError
+from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
+from pydantic import BaseModel, Field, HttpUrl, TypeAdapter, ValidationError
 from sqlalchemy import func, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from botocore.exceptions import BotoCoreError, ClientError
 
 from app.api.v1 import learning as learning_api
 from app.api.deps import get_current_user, get_db
@@ -63,6 +65,8 @@ from app.models.payment import Order, OrderStatus, Payment
 from app.models.topics import Topic
 from app.models.user import User, UserStatus
 from app.services import academy_materials as media
+from app.services import av_scan, file_storage, object_storage
+from app.models.audit import AuditEvent
 from app.services import learning as learn
 from app.services.exam_workbook import read_questions
 from app.services import certificate_pdf
@@ -72,6 +76,7 @@ from app.services import otp as otp_service
 from app.services import payments as pay
 
 router = APIRouter(prefix="/academy", tags=["academy"])
+admin_router = APIRouter(prefix="/academy-admin", tags=["academy-admin"])
 
 ACADEMY_OTP_PURPOSE = "academy"
 SITE_TOKEN_MINUTES = 60 * 24 * 30  # نشست سایت: ۳۰ روز
@@ -128,7 +133,8 @@ def _material_session_ids(db: Session, sessions: list[CourseSession]) -> set[uui
     if not sessions:
         return set()
     return set(db.scalars(
-        select(CourseMaterial.session_id).where(CourseMaterial.session_id.in_([session.id for session in sessions]))
+        select(CourseMaterial.session_id).where(CourseMaterial.session_id.in_([session.id for session in sessions]),
+               CourseMaterial.status == "published", CourseMaterial.scan_status == "clean")
         .distinct()
     ))
 
@@ -393,6 +399,11 @@ def academy_my_course(
     base["enrollment_status"] = enr.status
     base["activated_at"] = enr.activated_at.isoformat() if enr.activated_at else None
     with_materials = _material_session_ids(db, sessions)
+    summaries: dict[uuid.UUID, list[CourseMaterial]] = {}
+    for item in db.scalars(select(CourseMaterial).where(
+        CourseMaterial.course_id == c.id, CourseMaterial.status == "published", CourseMaterial.scan_status == "clean",
+    ).order_by(CourseMaterial.sort_order, CourseMaterial.id)):
+        summaries.setdefault(item.session_id, []).append(item)
     episodes = []
     incomplete_required = False
     for s in sessions:
@@ -403,6 +414,18 @@ def academy_my_course(
         meta["seconds"] = row.seconds if row else 0
         status = _episode_access(enr, s)
         meta["access"] = "prerequisite" if s.sequential and incomplete_required and status in ("ready", "free") else status
+        enrolled = enr.status in (EnrollmentStatus.ACTIVE, EnrollmentStatus.COMPLETED)
+        released = not s.release_after_days or bool(
+            enr.activated_at and _now() >= enr.activated_at + timedelta(days=s.release_after_days)
+        )
+        meta["materials"] = [
+            {"id": str(item.id), "title": item.title, "material_type": item.material_type,
+             "is_preview": item.is_preview, "is_downloadable": _can_download(item, False, enrolled),
+             "availability": ("coming_soon" if item.managed and not released else meta["access"])}
+            for item in summaries.get(s.id, [])
+            if (enrolled or (s.is_free and (item.is_preview or not item.managed)))
+            and (_can_view(item) or _can_download(item, False, enrolled))
+        ]
         incomplete_required |= s.is_required and not meta["watched"]
         episodes.append(meta)
     base["episodes"] = episodes
@@ -740,65 +763,268 @@ def _material_session(db: Session, session_id: uuid.UUID, user: User, *, staff_o
 
 
 def _can_download(material: CourseMaterial, staff: bool, enrolled: bool) -> bool:
-    return staff or material.download_access == "viewers" or (
-        enrolled and material.download_access == "enrolled"
+    return material.source_type == "uploaded" and (
+        staff or material.download_access == "viewers" or (enrolled and material.download_access == "enrolled")
+    )
+
+
+def _can_view(material: CourseMaterial) -> bool:
+    return material.source_type == "external_link" or material.media_type.startswith(("audio/", "video/", "image/")) or (
+        material.managed and material.media_type == "application/pdf"
     )
 
 
 def _material_out(material: CourseMaterial, *, staff: bool, enrolled: bool) -> dict:
     return {
-        "id": str(material.id),
-        "filename": material.filename,
-        "media_type": material.media_type,
-        "can_download": _can_download(material, staff, enrolled),
-        "download_access": material.download_access,
+        "id": str(material.id), "title": material.title, "description": material.description,
+        "filename": material.filename, "media_type": material.media_type,
+        "material_type": material.material_type, "source_type": material.source_type,
+        "is_preview": material.is_preview, "can_download": _can_download(material, staff, enrolled),
+        "can_view": _can_view(material),
+        "download_access": material.download_access if staff else None,
     }
+
+
+def _admin_material_out(material: CourseMaterial) -> dict:
+    return {
+        **_material_out(material, staff=True, enrolled=True),
+        "external_url": material.external_url, "scan_status": material.scan_status,
+        "status": material.status, "sort_order": material.sort_order, "size_bytes": material.size_bytes,
+        "is_downloadable": material.download_access != "staff", "managed": material.managed,
+    }
+
+
+def _material_audit(db: Session, material: CourseMaterial, user: User, action: str) -> None:
+    db.add(AuditEvent(action=f"academy.material.{action}", actor_user_id=user.id,
+                      entity_type="course_material", entity_id=str(material.id), result="success",
+                      detail={"status": material.status, "scan_status": material.scan_status}))
+
+
+def _listed_materials(db: Session, session_id: uuid.UUID):
+    return select(CourseMaterial).where(CourseMaterial.session_id == session_id).order_by(
+        CourseMaterial.sort_order, CourseMaterial.filename, CourseMaterial.id,
+    )
+
+
+def _learner_gate(db: Session, material: CourseMaterial, session: CourseSession, user: User, *, enrolled: bool) -> bool:
+    if material.status != "published" or material.scan_status != "clean":
+        return False
+    if not material.managed:
+        return True
+    if not enrolled and not (session.is_free and material.is_preview):
+        return False
+    if session.release_after_days:
+        enrollment = _my_enrollment(db, session.course_id, user.id)
+        return bool(enrollment and enrollment.activated_at and
+                    _now() >= enrollment.activated_at + timedelta(days=session.release_after_days))
+    return True
 
 
 @router.get("/sessions/{session_id}/materials")
 def list_materials(
-    session_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+    session_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ) -> dict:
-    _, staff, enrolled = _material_session(db, session_id, user)
-    materials = db.scalars(
-        select(CourseMaterial).where(CourseMaterial.session_id == session_id).order_by(CourseMaterial.filename)
-    ).all()
+    session, staff, enrolled = _material_session(db, session_id, user)
     return {"items": [
         _material_out(item, staff=staff, enrolled=enrolled)
-        for item in materials
-        if item.media_type.startswith(("audio/", "video/")) or _can_download(item, staff, enrolled)
+        for item in db.scalars(_listed_materials(db, session_id))
+        if (staff or _learner_gate(db, item, session, user, enrolled=enrolled))
+        and (_can_view(item) or _can_download(item, staff, enrolled))
     ]}
+
+
+MaterialKind = Literal["video", "audio", "pdf", "slide", "image", "document", "external_link"]
+
+
+class NewMaterial(BaseModel):
+    title: str = Field(min_length=1, max_length=250, pattern=r"\S")
+    description: str | None = Field(default=None, max_length=8000)
+    material_type: MaterialKind
+    external_url: HttpUrl | None = None
+    is_preview: bool = False
+    is_downloadable: bool = False
+    sort_order: int = Field(default=0, ge=0, le=1_000_000)
+    status: Literal["draft", "published"] = "draft"
+
+
+class EditMaterial(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=250, pattern=r"\S")
+    description: str | None = Field(default=None, max_length=8000)
+    material_type: MaterialKind | None = None
+    external_url: HttpUrl | None = None
+    is_preview: bool | None = None
+    is_downloadable: bool | None = None
+    sort_order: int | None = Field(default=None, ge=0, le=1_000_000)
+    status: Literal["draft", "published", "archived"] | None = None
+
+
+def _https_link(value: HttpUrl | None) -> str:
+    if value is None or value.scheme != "https" or value.username is not None or value.password is not None or len(str(value)) > 1000:
+        raise HTTPException(422, detail="نشانی خارجی باید HTTPS معتبر و بدون اطلاعات ورود باشد")
+    return str(value)
+
+
+def _upload_details(file: UploadFile, selected: str | None):
+    filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    if not filename or len(filename) > 200 or any(ord(char) < 32 for char in filename):
+        raise HTTPException(422, detail="نام فایل معتبر نیست")
+    if not file.size or file.size > media.MAX_BYTES:
+        raise HTTPException(413, detail="حجم فایل خارج از محدوده است")
+    mime = media.media_type(filename, file.file)
+    if mime is None or (selected and not media.type_matches(selected, mime)):
+        raise HTTPException(415, detail="نوع فایل با محتوای فایل یا نوع منبع سازگار نیست")
+    kind = selected or media.kind(mime)
+    if file.size > media.limit_bytes(kind):
+        raise HTTPException(413, detail="حجم فایل از سقف تنظیم‌شده برای این نوع بیشتر است")
+    return filename, mime, kind
+
+
+def _persist_upload(db: Session, session: CourseSession, user: User, file: UploadFile,
+                    payload: NewMaterial | None = None, legacy_access: str = "staff",
+                    replaces: CourseMaterial | None = None) -> CourseMaterial:
+    filename, mime, kind = _upload_details(file, payload.material_type if payload else None)
+    settings = get_settings()
+    strict = settings.academy_require_antivirus
+    scan, sha, size = av_scan.scan_upload(file.file, require_antivirus=settings.environment == "production" if strict is None else strict)
+    item = CourseMaterial(
+        id=uuid.uuid4(), session_id=session.id, course_id=session.course_id,
+        filename=filename, media_type=mime, material_type=kind, source_type="uploaded",
+        title=payload.title.strip() if payload else filename, description=payload.description if payload else None,
+        is_preview=payload.is_preview if payload else session.is_free, managed=payload is not None,
+        download_access=("viewers" if payload.is_downloadable else "staff") if payload else legacy_access,
+        sort_order=payload.sort_order if payload else 0, uploaded_by=user.id,
+        status=(payload.status if payload else "published") if scan.status == "clean" else "draft",
+        scan_status=scan.status, sha256=sha, size_bytes=size,
+    )
+    if replaces:
+        item.download_access = replaces.download_access
+    item.storage_key = f"academy-private/{item.id.hex}"
+    try:
+        item.storage_provider = object_storage.store_stream(item.storage_key, file.file)
+    except (OSError, BotoCoreError, ClientError) as exc:
+        raise HTTPException(503, detail="ذخیره فایل ناموفق بود؛ دوباره تلاش کنید") from exc
+    try:
+        db.add(item)
+        _material_audit(db, item, user, "uploaded")
+        if item.status == "published":
+            _material_audit(db, item, user, "published")
+        if replaces and scan.status == "clean":
+            replaces.status = "archived"
+            _material_audit(db, replaces, user, "archived")
+            db.add(AuditEvent(action="academy.material.replaced", entity_type="course_material",
+                              entity_id=str(item.id), actor_user_id=user.id, result="success",
+                              detail={"previous_material_id": str(replaces.id)}))
+        db.commit()
+    except Exception:
+        object_storage.remove(settings.upload_dir, item.storage_provider, item.storage_key)
+        raise
+    return item
+
+
+@admin_router.get("/sessions/{session_id}/materials")
+def admin_materials(session_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
+    _material_session(db, session_id, user, staff_only=True)
+    return {"items": [_admin_material_out(item) for item in db.scalars(_listed_materials(db, session_id))]}
+
+
+@admin_router.post("/sessions/{session_id}/materials", status_code=201)
+def create_material(session_id: uuid.UUID, metadata: str = Form(...), file: UploadFile | None = File(None),
+                    db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
+    session, _, _ = _material_session(db, session_id, user, staff_only=True)
+    try:
+        payload = NewMaterial.model_validate_json(metadata)
+    except ValidationError as exc:
+        raise HTTPException(422, detail="مشخصات منبع معتبر نیست") from exc
+    if payload.material_type == "external_link":
+        if file or payload.is_downloadable:
+            raise HTTPException(422, detail="پیوند خارجی فایل یا اجازه دانلود ندارد")
+        item = CourseMaterial(id=uuid.uuid4(), session_id=session.id, course_id=session.course_id,
+                              filename="", media_type="text/uri-list", source_type="external_link",
+                              material_type="external_link", external_url=_https_link(payload.external_url),
+                              title=payload.title.strip(), description=payload.description, is_preview=payload.is_preview,
+                              sort_order=payload.sort_order, status=payload.status, scan_status="clean",
+                              uploaded_by=user.id, managed=True, download_access="staff")
+        db.add(item)
+        _material_audit(db, item, user, "linked")
+        if item.status == "published":
+            _material_audit(db, item, user, "published")
+        db.commit()
+    else:
+        if not file or payload.external_url:
+            raise HTTPException(422, detail="برای منبع بارگذاری‌شده فایل انتخاب کنید")
+        item = _persist_upload(db, session, user, file, payload)
+    return _admin_material_out(item)
+
+
+@admin_router.patch("/materials/{material_id}")
+def admin_edit_material(material_id: uuid.UUID, payload: EditMaterial, db: Session = Depends(get_db),
+                        user: User = Depends(get_current_user)) -> dict:
+    item = _get_material(db, material_id, lock=True)
+    _material_session(db, item.session_id, user, staff_only=True)
+    data = payload.model_dump(exclude_unset=True)
+    if item.source_type == "external_link":
+        if data.get("is_downloadable") or data.get("material_type") not in (None, "external_link"):
+            raise HTTPException(422, detail="نوع یا دانلود پیوند خارجی قابل تغییر نیست")
+        if "external_url" in data:
+            item.external_url = _https_link(payload.external_url)
+    elif data.get("external_url") or (payload.material_type and not media.type_matches(payload.material_type, item.media_type)):
+        raise HTTPException(422, detail="نوع جدید یا پیوند با فایل موجود سازگار نیست")
+    if payload.status == "published" and item.scan_status != "clean":
+        raise HTTPException(409, detail="فقط منبع با نتیجه اسکن پاک قابل انتشار است")
+    for field in ("material_type", "is_preview", "sort_order", "status"):
+        if data.get(field) is not None:
+            setattr(item, field, data[field])
+    if payload.title is not None:
+        item.title = payload.title.strip()
+    if "description" in data:
+        item.description = payload.description
+    if payload.is_downloadable is not None:
+        item.download_access = "viewers" if payload.is_downloadable else "staff"
+    _material_audit(db, item, user, "published" if payload.status == "published" else "updated")
+    db.commit()
+    return _admin_material_out(item)
+
+
+@admin_router.post("/materials/{material_id}/replace", status_code=201)
+def replace_material(material_id: uuid.UUID, file: UploadFile = File(...),
+                     db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
+    item = _get_material(db, material_id, lock=True)
+    session, _, _ = _material_session(db, item.session_id, user, staff_only=True)
+    if item.source_type != "uploaded" or item.status == "archived":
+        raise HTTPException(409, detail="این منبع قابل جایگزینی نیست")
+    payload = NewMaterial(title=item.title, description=item.description, material_type=item.material_type,
+                          is_preview=item.is_preview, is_downloadable=item.download_access != "staff",
+                          sort_order=item.sort_order, status=item.status)
+    return _admin_material_out(_persist_upload(db, session, user, file, payload, replaces=item))
+
+
+@admin_router.get("/upload-policy")
+def material_upload_policy(user: User = Depends(get_current_user)) -> dict:
+    if not any(role.code in learning_api.MANAGE_ROLES for role in user.roles):
+        raise HTTPException(403, detail="دسترسی مجاز نیست")
+    return {"transport": "multipart/form-data", "resumable": False,
+            "limits": {kind: media.limit_bytes(kind) for kind in ("video", "audio", "pdf", "image", "document", "slide")}}
+
+
+@admin_router.delete("/materials/{material_id}", status_code=204)
+def archive_material(material_id: uuid.UUID, db: Session = Depends(get_db),
+                     user: User = Depends(get_current_user)) -> None:
+    item = _get_material(db, material_id, lock=True)
+    _material_session(db, item.session_id, user, staff_only=True)
+    item.status = "archived"
+    _material_audit(db, item, user, "archived")
+    db.commit()
 
 
 @router.post("/sessions/{session_id}/materials", status_code=201)
 def upload_material(
-    session_id: uuid.UUID,
-    file: UploadFile = File(...),
+    session_id: uuid.UUID, file: UploadFile = File(...),
     download_access: Literal["staff", "enrolled", "viewers"] = Form("staff"),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db), user: User = Depends(get_current_user),
 ) -> dict:
-    _material_session(db, session_id, user, staff_only=True)
-    if not file.size or file.size > media.MAX_BYTES:
-        raise HTTPException(status_code=413, detail="حداکثر حجم فایل ۲۵۰ مگابایت است")
-    filename = (file.filename or "").replace("\\", "/").rsplit("/", 1)[-1]
-    if not filename or len(filename) > 200 or any(ord(char) < 32 for char in filename):
-        raise HTTPException(status_code=422, detail="نام فایل معتبر نیست")
-    content_type = media.media_type(filename, file.file)
-    if content_type is None:
-        raise HTTPException(status_code=415, detail="نوع فایل معتبر نیست")
-    material = CourseMaterial(
-        id=uuid.uuid4(), session_id=session_id, filename=filename,
-        media_type=content_type, download_access=download_access,
-    )
-    try:
-        media.store(material.id, file.file)
-        db.add(material)
-        db.commit()
-    except Exception:
-        media.material_path(material.id).unlink(missing_ok=True)
-        raise
-    return _material_out(material, staff=True, enrolled=True)
+    session, _, _ = _material_session(db, session_id, user, staff_only=True)
+    item = _persist_upload(db, session, user, file, legacy_access=download_access)
+    return _admin_material_out(item)
 
 
 class MaterialAccessUpdate(BaseModel):
@@ -823,23 +1049,25 @@ def delete_material(
 ) -> None:
     material = _get_material(db, material_id)
     _material_session(db, material.session_id, user, staff_only=True)
-    db.delete(material)
-    db.commit()
-    media.material_path(material_id).unlink(missing_ok=True)
+    archive_material(material_id, db, user)
 
 
-def _get_material(db: Session, material_id: uuid.UUID) -> CourseMaterial:
-    material = db.get(CourseMaterial, material_id)
+def _get_material(db: Session, material_id: uuid.UUID, *, lock: bool = False) -> CourseMaterial:
+    material = db.get(CourseMaterial, material_id, with_for_update=lock)
     if material is None:
         raise HTTPException(status_code=404, detail="فایل یافت نشد")
     return material
 
 
 def _check_material(db: Session, material: CourseMaterial, user: User, download: bool) -> None:
-    _, staff, enrolled = _material_session(db, material.session_id, user)
+    session, staff, enrolled = _material_session(db, material.session_id, user)
+    if material.status == "archived" or material.scan_status != "clean":
+        raise HTTPException(404, detail="منبع قابل دریافت نیست")
+    if not staff and not _learner_gate(db, material, session, user, enrolled=enrolled):
+        raise HTTPException(403, detail="این منبع هنوز برای شما باز نشده است")
     if download and _can_download(material, staff, enrolled):
         return
-    if not download and material.media_type.startswith(("audio/", "video/")):
+    if not download and _can_view(material):
         return
     raise HTTPException(status_code=403, detail="دسترسی به فایل مجاز نیست")
 
@@ -854,7 +1082,12 @@ def material_link(
     settings = get_settings()
     mode = "download" if download else "play"
     path = f"{settings.api_prefix}/academy/materials/{material_id}/file/{mode}"
-    lifetime = timedelta(minutes=5) if download else timedelta(hours=2)
+    if material.source_type == "external_link":
+        return {"url": material.external_url}
+    if download:
+        _material_audit(db, material, user, "download_ticket")
+        db.commit()
+    lifetime = timedelta(seconds=settings.academy_ticket_seconds if download else settings.academy_playback_ticket_seconds)
     ticket = jwt.encode({
         "typ": "academy-material", "sub": str(user.id), "ver": user.auth_version,
         "material": str(material_id), "download": download, "exp": _now() + lifetime,
@@ -867,11 +1100,27 @@ def material_link(
     return {"url": path}
 
 
+@router.get("/materials/{material_id}/access")
+def material_access(material_id: uuid.UUID, db: Session = Depends(get_db),
+                    user: User = Depends(get_current_user)) -> dict:
+    item = _get_material(db, material_id)
+    session, staff, enrolled = _material_session(db, item.session_id, user)
+    if item.status == "archived" or item.scan_status != "clean" or (not staff and not _learner_gate(db, item, session, user, enrolled=enrolled)):
+        raise HTTPException(403, detail="منبع قابل دسترس نیست")
+    return _material_out(item, staff=staff, enrolled=enrolled)
+
+
+@router.post("/materials/{material_id}/download-ticket")
+def material_download_ticket(material_id: uuid.UUID, request: Request, response: Response,
+                             db: Session = Depends(get_db), user: User = Depends(get_current_user)) -> dict:
+    return material_link(material_id, request, response, True, db, user)
+
+
 @router.get("/materials/{material_id}/file/{mode}")
 def serve_material(
     material_id: uuid.UUID, mode: Literal["play", "download"], request: Request,
     db: Session = Depends(get_db),
-) -> FileResponse:
+) -> Response:
     download = mode == "download"
     try:
         ticket = request.cookies.get("academy_material_ticket", "")
@@ -886,17 +1135,39 @@ def serve_material(
         raise HTTPException(status_code=401, detail="نشست نامعتبر است")
     material = _get_material(db, material_id)
     _check_material(db, material, user, download)
-    path = media.material_path(material_id)
-    if not path.is_file():
-        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    if material.source_type != "uploaded":
+        raise HTTPException(404, detail="فایل یافت نشد")
     requested_range = request.headers.get("range", "")
-    if "," in requested_range or len(requested_range) > 128:
-        raise HTTPException(status_code=416, detail="فقط یک بازه از فایل در هر درخواست پشتیبانی می‌شود")
-    return FileResponse(
-        path, filename=material.filename, media_type=material.media_type,
-        content_disposition_type="attachment" if download else "inline",
-        headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
-    )
+    if requested_range and (len(requested_range) > 80 or not re.fullmatch(r"bytes=(?:[0-9]+-[0-9]*|-[0-9]+)", requested_range)):
+        raise HTTPException(416, detail="فقط یک بازه معتبر پشتیبانی می‌شود")
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+               "Content-Security-Policy": "sandbox", "Accept-Ranges": "bytes"}
+    disposition = "attachment" if download else "inline"
+    if material.storage_provider == "s3":
+        try:
+            obj = object_storage.open_object(material.storage_key, requested_range or None)
+        except ClientError as exc:
+            code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+            raise HTTPException(416 if code == 416 else 404 if code == 404 else 503, detail="دریافت فایل ناموفق بود") from exc
+        except BotoCoreError as exc:
+            raise HTTPException(503, detail="ذخیره‌ساز در دسترس نیست") from exc
+        headers["Content-Length"] = str(obj["ContentLength"])
+        if obj.get("ContentRange"):
+            headers["Content-Range"] = obj["ContentRange"]
+        headers["Content-Disposition"] = f"{disposition}; filename*=UTF-8''{quote(material.filename, safe='')}"
+        body = obj["Body"]
+        def chunks():
+            try:
+                yield from body.iter_chunks(chunk_size=256 * 1024)
+            finally:
+                body.close()
+        return StreamingResponse(chunks(), headers=headers, media_type=material.media_type,
+                                 status_code=206 if obj.get("ContentRange") else 200)
+    path = Path(file_storage.storage_path(get_settings().upload_dir, material.storage_key))
+    if not path.is_file():
+        raise HTTPException(404, detail="فایل یافت نشد")
+    return FileResponse(path, filename=material.filename, media_type=material.media_type,
+                        content_disposition_type=disposition, headers=headers)
 
 
 # ---------------------------------------------------------------- instructor workspace and exam delivery

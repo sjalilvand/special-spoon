@@ -185,3 +185,32 @@ def ensure_dir(upload_dir: str) -> str:
 
 def local_exists(upload_dir: str, storage_key: str) -> bool:
     return os.path.exists(fs.storage_path(upload_dir, storage_key))
+
+
+def store_stream(key, stream, s: Settings | None = None) -> str:
+    """Store a seekable upload without reading the whole object into memory."""
+    import shutil
+
+    s = s or get_settings()
+    backend, _ = active_backend(s)
+    stream.seek(0)
+    if backend == "s3":
+        # boto3 manages bounded multipart transfers and aborts failed uploads.
+        _s3_client(s).upload_fileobj(stream, s.s3_bucket.strip(), key)
+        return "s3"
+    from pathlib import Path
+    path = Path(fs.storage_path(s.upload_dir, key))
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with path.open("xb") as target:
+            shutil.copyfileobj(stream, target)
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+    return "local"
+
+
+def open_object(key: str, byte_range: str | None = None, s: Settings | None = None) -> dict:
+    s = s or get_settings()
+    params = {"Range": byte_range} if byte_range else {}
+    return _s3_client(s).get_object(Bucket=s.s3_bucket.strip(), Key=key, **params)
