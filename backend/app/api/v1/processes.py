@@ -12,6 +12,7 @@ XML فقط ساختاری اعتبارسنجی می‌شود (well-formed + ری
 """
 import uuid
 import xml.etree.ElementTree as ET
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -133,6 +134,11 @@ class TransitionCreate(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class DueAtUpdate(BaseModel):
+    # فاز ۱۰۰ - PROC-001: تعیین/حذف مهلت انجام؛ None یعنی بدون مهلت
+    due_at: datetime | None = None
+
+
 # ------------------------------------------------------------ serializers
 def _version_out(v: ProcessVersion, with_xml: bool = False) -> dict:
     data = {
@@ -189,6 +195,9 @@ def _instance_out(db: Session, i: ProcessInstance, with_events: bool = False) ->
         "status_label": STATUS_META.get(i.status, i.status),
         "current_element_id": i.current_element_id,
         "current_element_name": i.current_element_name,
+        # فاز ۱۰۰ - PROC-001: مهلت انجام و هشدار تأخیر
+        "due_at": i.due_at.isoformat() if i.due_at else None,
+        "is_overdue": bool(i.due_at is not None and i.status == "running" and i.due_at < datetime.now(timezone.utc)),
         "note": i.note,
         "started_at": i.started_at.isoformat() if i.started_at else None,
         "finished_at": i.finished_at.isoformat() if i.finished_at else None,
@@ -275,6 +284,35 @@ def update_process(
     record_audit(db, action="process.updated", actor_user_id=actor.id,
                  entity_type="process_definition", entity_id=str(d.id))
     return _definition_out(db, d)
+
+
+@router.get("/processes/overdue")
+def list_overdue_processes(
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+):
+    """فاز ۱۰۰ - PROC-001: فرایندهای در جریان که از مهلتشان گذشته است
+    (معیار پذیرش ماژول ۱۶ سند: «تأخیر و توقف فرایند قابل مشاهده باشد»)."""
+    _require_read(actor)
+    rows = db.scalars(
+        select(ProcessInstance)
+        .where(
+            ProcessInstance.status == "running",
+            ProcessInstance.due_at.is_not(None),
+            ProcessInstance.due_at < func.now(),
+        )
+        .order_by(ProcessInstance.due_at)
+        .limit(limit)
+    ).all()
+    now = datetime.now(timezone.utc)
+    items = []
+    for i in rows:
+        data = _instance_out(db, i)
+        if i.due_at:
+            data["days_overdue"] = max(0, int((now - i.due_at).total_seconds() // 86400))
+        items.append(data)
+    return {"items": items, "total": len(items)}
 
 
 @router.get("/processes/{definition_id}")
@@ -762,6 +800,32 @@ def _element_states(events: list, instance: ProcessInstance) -> dict:
         if v["occurred_at"] is not None:
             v["occurred_at"] = v["occurred_at"].isoformat()
     return by_elem
+
+
+# ---------------- فاز ۱۰۰ - PROC-001: تعیین مهلت انجام نمونه فرایند ----------------
+
+@router.patch("/process-instances/{instance_id}/due-at")
+def set_instance_due_at(
+    instance_id: uuid.UUID,
+    payload: DueAtUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+):
+    """تعیین/تغییر/حذف مهلت انجام نمونه فرایند؛ مبنای فهرست /processes/overdue."""
+    i = db.get(ProcessInstance, instance_id)
+    if i is None:
+        raise HTTPException(status_code=404, detail="نمونه فرایند یافت نشد")
+    due = payload.due_at
+    if due is not None and due.tzinfo is None:
+        due = due.replace(tzinfo=timezone.utc)
+    i.due_at = due
+    db.commit()
+    record_audit(
+        db, action="process.instance.due_at_set", actor_user_id=actor.id,
+        entity_type="process_instance", entity_id=str(i.id),
+        detail={"due_at": due.isoformat() if due else None},
+    )
+    return _instance_out(db, i)
 
 
 @router.get("/process-instances/{instance_id}/diagram")

@@ -2,6 +2,16 @@
 
 نمایش خلاصه؛ شرح کامل هر فاز در پیام‌های commit مربوطه.
 
+## فاز ۱۰۰ — موج اول تکمیل سند اجرایی (COUN/BOOK/PROC/BRANCH/FORM)
+- COUN-001: ستون `counselors.contract_end_date` (مایگریشن 0060) + `GET /counselors/expiring-credentials?days=90` + وضعیت `license_state`/`contract_state` در خروجی API مشاوران (هشدار انقضای مجوز/قرارداد، ماژول ۲).
+- COUN-002: `GET /counselors/export.xlsx` با فیلتر جست‌وجو/تخصص/شعبه/وضعیت + ثبت رخداد خروجی در Audit Log (ماژول ۲).
+- BOOK-003: `GET /appointments/reports/counselor-utilization` — آمار نوبت‌ها، نرخ لغو/عدم حضور و ساعت ارائهٔ خدمت به تفکیک مشاور در بازهٔ زمانی (ماژول ۴).
+- PROC-001: ستون `process_instances.due_at` + اندیس (مایگریشن 0061) + `PATCH /process-instances/{id}/due-at` + `GET /processes/overdue` با `days_overdue` و `is_overdue` (ماژول ۱۶).
+- BRANCH-001: `GET /branches/{id}/performance` (عملکرد مستقل شعبه) + `GET /contracts/expiring` (هشدار انقضای قرارداد سازمانی، ماژول ۱۱).
+- FORM-002: کتابخانهٔ ۱۳ فرم استاندارد رز (`app/services/standard_forms.py` + `seed_standard_forms.py` idempotent؛ گام خودکار در rosepsy-server-native.ps1) — ماژول ۵.
+- تست: `tests/test_phase100_wave1.py` (۱۰ تست)؛ کل مجموعه‌تست ۵۱۱ پاس / ۱ اسکیپ.
+- شاخهٔ کاری: `feat/phase100-wave1` → ادغام در `feat/academy-session-materials`.
+
 ## فاز ۹۸ — بازسازی رسمی بانک آزمون‌ها (کامیت c8e2a4b4..e8bf19e)
 - بازسازی ۱۶PF / MCMI-III / MMPI-370 از PDF منبع با کلیدهای «امید مهر» + آزمون جدید HEXACO-PI-R (۱۰۰ گویه).
 - آیکون اختصاصی هر آزمون (ماژول PsychTestIcons) + تصاویر گویه‌های ریون (cpm/rspm).

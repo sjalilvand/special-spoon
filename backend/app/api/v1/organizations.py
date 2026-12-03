@@ -22,7 +22,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 from pydantic import BaseModel, Field
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_user, get_db, require_roles
 from app.models.catalog import Service
@@ -538,6 +538,43 @@ def update_contract(
     db.commit()
     db.refresh(contract)
     return _contract_out(db, contract)
+
+
+# ---------------- فاز ۱۰۰ - BRANCH-001: هشدار انقضای قرارداد سازمانی ----------------
+
+@router.get("/contracts/expiring")
+def expiring_contracts(
+    days: int = Query(default=90, ge=1, le=730),
+    db: Session = Depends(get_db),
+    _actor=Depends(require_roles("SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR")),
+) -> dict:
+    """قراردادهای سازمانی فعال که در N روز آینده منقضی می‌شوند (معیار پذیرش ماژول ۱۱ سند)."""
+    today = date.today()
+    limit = today + timedelta(days=days)
+    rows = db.scalars(
+        select(Contract)
+        .options(joinedload(Contract.organization))
+        .where(
+            Contract.status == "active",
+            Contract.valid_to.is_not(None),
+            Contract.valid_to <= limit,
+        )
+        .order_by(Contract.valid_to)
+    ).all()
+    items = []
+    for c in rows:
+        items.append({
+            "id": str(c.id),
+            "organization_id": str(c.organization_id),
+            "organization_name": c.organization.name if c.organization else None,
+            "title": c.title,
+            "coverage_percent": float(c.coverage_percent),
+            "valid_from": c.valid_from.isoformat(),
+            "valid_to": c.valid_to.isoformat(),
+            "days_left": max(0, (c.valid_to - today).days),
+            "state": "expired" if c.valid_to < today else "expiring_soon",
+        })
+    return {"days": days, "today": today.isoformat(), "total": len(items), "items": items}
 
 
 # ---------------------------------------------------------------- statements (B21-plus، فاز ۳۴)

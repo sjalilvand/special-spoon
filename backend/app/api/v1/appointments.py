@@ -1,8 +1,8 @@
 import uuid
-from datetime import datetime, time, timezone
+from datetime import datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
@@ -262,3 +262,100 @@ def counselor_appointments(db: Session = Depends(get_db), actor=Depends(require_
         "location": a.location,
     } for a, cs, ap in rows]
     return {"items": items}
+
+
+# ---------------- فاز ۱۰۰ - BOOK-003: گزارش بهره‌وری زمانی مشاوران ----------------
+
+@router.get("/appointments/reports/counselor-utilization")
+def counselor_utilization_report(
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
+    counselor_id: uuid.UUID | None = Query(default=None),
+    branch_id: uuid.UUID | None = Query(default=None),
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles("SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR")),
+) -> dict:
+    """آمار نوبت‌ها و زمان ارائهٔ خدمت هر مشاور در بازهٔ زمانی
+    (معیار پذیرش ماژول ۴ سند: «گزارش نوبت‌های روزانه، هفتگی و ماهانه قابل
+    دریافت باشد» + «وضعیت حضور و عدم حضور قابل گزارش‌گیری باشد»).
+    قرارداد زمانی سامانه: ساعت دیواری ایران؛ پارامترهای naive پذیرفته می‌شوند."""
+
+    def _naive(d: datetime) -> datetime:
+        return d.replace(tzinfo=None) if d.tzinfo is not None else d
+
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    start = _naive(date_from) if date_from else today - timedelta(days=29)
+    end = _naive(date_to) if date_to else today + timedelta(days=1)
+    if start >= end:
+        raise HTTPException(status_code=422, detail="بازهٔ زمانی نامعتبر است")
+
+    cq = select(Counselor)
+    if counselor_id:
+        cq = cq.where(Counselor.id == counselor_id)
+    if branch_id:
+        cq = cq.where(Counselor.branch_id == branch_id)
+    counselors = db.scalars(cq.order_by(Counselor.counselor_code)).all()
+
+    stats: dict[uuid.UUID, dict] = {}
+    if counselors:
+        aq = (
+            select(
+                Appointment.counselor_id,
+                func.count().label("total"),
+                func.sum(case((Appointment.status == AppointmentStatus.DONE, 1), else_=0)).label("done"),
+                func.sum(case((Appointment.status == AppointmentStatus.SCHEDULED, 1), else_=0)).label("scheduled"),
+                func.sum(case((Appointment.status == AppointmentStatus.CANCELLED, 1), else_=0)).label("cancelled"),
+                func.sum(case((Appointment.status == AppointmentStatus.NO_SHOW, 1), else_=0)).label("no_show"),
+                func.coalesce(
+                    func.sum(case(
+                        (Appointment.status.in_((AppointmentStatus.DONE, AppointmentStatus.SCHEDULED)), Appointment.duration_minutes),
+                        else_=0,
+                    )),
+                    0,
+                ).label("booked_minutes"),
+            )
+            .where(
+                Appointment.counselor_id.in_([c.id for c in counselors]),
+                Appointment.scheduled_at >= start,
+                Appointment.scheduled_at < end,
+            )
+            .group_by(Appointment.counselor_id)
+        )
+        for r in db.execute(aq).all():
+            stats[r.counselor_id] = {
+                "total": int(r.total or 0),
+                "done": int(r.done or 0),
+                "scheduled": int(r.scheduled or 0),
+                "cancelled": int(r.cancelled or 0),
+                "no_show": int(r.no_show or 0),
+                "booked_minutes": int(r.booked_minutes or 0),
+            }
+
+    items = []
+    for c in counselors:
+        s = stats.get(c.id, {"total": 0, "done": 0, "scheduled": 0, "cancelled": 0, "no_show": 0, "booked_minutes": 0})
+        total = s["total"]
+        items.append({
+            "counselor_id": str(c.id),
+            "counselor_code": c.counselor_code,
+            "name": f"{c.first_name} {c.last_name}".strip(),
+            "specialty": c.specialty,
+            "branch_id": str(c.branch_id) if c.branch_id else None,
+            "status": c.status,
+            "total_appointments": total,
+            "done": s["done"],
+            "scheduled": s["scheduled"],
+            "cancelled": s["cancelled"],
+            "no_show": s["no_show"],
+            "cancellation_rate": round(s["cancelled"] / total * 100, 1) if total else 0.0,
+            "no_show_rate": round(s["no_show"] / total * 100, 1) if total else 0.0,
+            "booked_minutes": s["booked_minutes"],
+            "booked_hours": round(s["booked_minutes"] / 60.0, 1),
+        })
+    items.sort(key=lambda x: (-x["done"], x["counselor_code"]))
+    return {
+        "date_from": start.isoformat(),
+        "date_to": end.isoformat(),
+        "total": len(items),
+        "items": items,
+    }

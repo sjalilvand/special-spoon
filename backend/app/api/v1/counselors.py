@@ -1,9 +1,12 @@
+import io
 import uuid
-from datetime import date, time as dtime
+from datetime import date, time as dtime, timedelta
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
+from openpyxl import Workbook
+from openpyxl.styles import Font
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
@@ -26,6 +29,22 @@ router = APIRouter(prefix="/counselors", tags=["counselors"])
 
 VIEW_ROLES = ("SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR")
 MANAGE_ROLES = ("SYSTEM_ADMIN", "ORG_MANAGER")
+
+
+# فاز ۱۰۰ - COUN-001: وضعیت انقضای مجوز/قرارداد برای هشدار انقضا (ماژول ۲ سند)
+EXPIRY_WINDOW_DAYS = 90
+
+
+def _expiry_state(d: date | None, days: int = EXPIRY_WINDOW_DAYS) -> str:
+    """none/ok/expiring_soon/expired — مبنای نشان هشدار انقضا در پنل."""
+    if d is None:
+        return "none"
+    today = date.today()
+    if d < today:
+        return "expired"
+    if (d - today).days <= days:
+        return "expiring_soon"
+    return "ok"
 
 
 def _out(c: Counselor, db: Session) -> dict:
@@ -79,6 +98,9 @@ def _out(c: Counselor, db: Session) -> dict:
         "branch_title": branch_title,
         "professional_rank": c.professional_rank,
         "contract_number": c.contract_number,
+        "contract_end_date": c.contract_end_date.isoformat() if c.contract_end_date else None,
+        "license_state": _expiry_state(c.license_expiry_date),
+        "contract_state": _expiry_state(c.contract_end_date),
         "sheba_number": c.sheba_number,
         "detailed_code": c.detailed_code,
         "status": c.status,
@@ -140,6 +162,7 @@ def create_counselor(payload: CounselorCreate, db: Session = Depends(get_db), ac
         province_code=payload.province_code or None,
         professional_rank=payload.professional_rank or None,
         contract_number=payload.contract_number or None,
+        contract_end_date=payload.contract_end_date,
         sheba_number=payload.sheba_number or None,
         detailed_code=payload.detailed_code or None,
         status="active",
@@ -199,6 +222,124 @@ async def import_counselors(
     return ci.validate_and_upsert(db, rows, actor, upload_name=file.filename)
 
 
+# ---------------- فاز ۱۰۰ - COUN-001: هشدار انقضای مجوز/قرارداد مشاوران ----------------
+
+@router.get("/expiring-credentials")
+def list_expiring_credentials(
+    days: int = Query(default=EXPIRY_WINDOW_DAYS, ge=1, le=365),
+    db: Session = Depends(get_db),
+    _actor=Depends(require_roles(*VIEW_ROLES)),
+) -> dict:
+    """مشاورانی که مجوز یا قراردادشان در N روز آینده منقضی است/شده (معیار پذیرش ماژول ۲ سند:
+    «انقضای مجوز در سامانه قابل مشاهده و هشداردهی باشد»)."""
+    today = date.today()
+    limit = today + timedelta(days=days)
+    rows = db.scalars(
+        select(Counselor).where(
+            or_(
+                and_(Counselor.license_expiry_date.is_not(None), Counselor.license_expiry_date <= limit),
+                and_(Counselor.contract_end_date.is_not(None), Counselor.contract_end_date <= limit),
+            )
+        )
+    ).all()
+
+    def _nearest(c: Counselor) -> date:
+        candidates = [d for d in (c.license_expiry_date, c.contract_end_date) if d is not None]
+        return min(candidates) if candidates else date.max
+
+    rows.sort(key=_nearest)
+    items = [
+        {
+            "id": str(c.id),
+            "counselor_code": c.counselor_code,
+            "name": f"{c.first_name} {c.last_name}".strip(),
+            "specialty": c.specialty,
+            "status": c.status,
+            "license_expiry_date": c.license_expiry_date.isoformat() if c.license_expiry_date else None,
+            "license_state": _expiry_state(c.license_expiry_date, days),
+            "contract_end_date": c.contract_end_date.isoformat() if c.contract_end_date else None,
+            "contract_state": _expiry_state(c.contract_end_date, days),
+        }
+        for c in rows
+    ]
+    return {"days": days, "today": today.isoformat(), "total": len(items), "items": items}
+
+
+# ---------------- فاز ۱۰۰ - COUN-002: خروجی Excel فهرست مشاوران ----------------
+
+@router.get("/export.xlsx")
+def export_counselors_xlsx(
+    search: str = Query(default="", max_length=100),
+    specialty: str = Query(default="", max_length=100),
+    branch_id: uuid.UUID | None = None,
+    status: str = Query(default="", max_length=30),
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles(*MANAGE_ROLES)),
+):
+    """خروجی Excel فهرست مشاوران بر اساس تخصص/شعبه/وضعیت (معیار پذیرش ماژول ۲ سند).
+    خروجی کنترل‌شده است و در Audit Log ثبت می‌شود (بند ۳-۳ سند ماژول ۳)."""
+    q = select(Counselor)
+    filters: dict = {}
+    if search.strip():
+        like = f"%{search.strip()}%"
+        q = q.where(or_(Counselor.counselor_code.ilike(like), Counselor.first_name.ilike(like), Counselor.last_name.ilike(like)))
+        filters["search"] = search.strip()
+    if specialty.strip():
+        q = q.where(Counselor.specialty.ilike(f"%{specialty.strip()}%"))
+        filters["specialty"] = specialty.strip()
+    if branch_id:
+        q = q.where(Counselor.branch_id == branch_id)
+        filters["branch_id"] = str(branch_id)
+    if status.strip():
+        if status not in ("active", "inactive", "suspended"):
+            raise HTTPException(status_code=422, detail="وضعیت نامعتبر است")
+        q = q.where(Counselor.status == status)
+        filters["status"] = status
+    rows = db.scalars(q.order_by(Counselor.counselor_code)).all()
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Counselors"
+    headers = [
+        "کد مشاور", "نام", "نام خانوادگی", "کد ملی", "تخصص", "مدرک", "شماره مجوز",
+        "انقضای مجوز", "وضعیت مجوز", "شعبه", "استان", "کلینیک", "موبایل", "ایمیل",
+        "وضعیت همکاری", "شماره قرارداد", "انقضای قرارداد", "ظرفیت پذیرش",
+    ]
+    ws.append(headers)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for c in rows:
+        branch_title = None
+        if c.branch_id:
+            branch = db.get(Branch, c.branch_id)
+            branch_title = branch.name if branch else None
+        province_name = None
+        if c.province_code:
+            prov = db.scalar(select(Province).where(Province.code == c.province_code))
+            province_name = prov.name if prov else None
+        ws.append([
+            c.counselor_code, c.first_name, c.last_name, c.national_id, c.specialty, c.degree,
+            c.license_number,
+            c.license_expiry_date.isoformat() if c.license_expiry_date else None,
+            _expiry_state(c.license_expiry_date),
+            branch_title, province_name, c.clinic, c.work_mobile, c.email, c.status,
+            c.contract_number,
+            c.contract_end_date.isoformat() if c.contract_end_date else None,
+            c.capacity,
+        ])
+    buf = io.BytesIO()
+    wb.save(buf)
+    record_audit(
+        db, action="counselor.exported", actor_user_id=actor.id,
+        entity_type="counselor", detail={"count": len(rows), "filters": filters},
+    )
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="rosedoctor-counselors.xlsx"'},
+    )
+
+
 @router.get("/{counselor_id}")
 def get_counselor(counselor_id: uuid.UUID, db: Session = Depends(get_db), _actor=Depends(require_roles(*VIEW_ROLES))) -> dict:
     c = db.get(Counselor, counselor_id)
@@ -222,7 +363,7 @@ def update_counselor(counselor_id: uuid.UUID, payload: CounselorUpdate, db: Sess
     if data.get("province_code") is not None:
         _validate_province(db, data["province_code"])
     for f in ("professional_title", "degree", "specialty", "license_number", "work_mobile", "email", "capacity", "license_expiry_date", "service_location_id",
-              "province_code", "professional_rank", "contract_number", "sheba_number", "detailed_code"):
+              "province_code", "professional_rank", "contract_number", "contract_end_date", "sheba_number", "detailed_code"):
         if f in data and data[f] is not None:
             setattr(c, f, data[f])
             changed.append(f)

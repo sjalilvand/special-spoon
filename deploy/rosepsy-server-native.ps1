@@ -1756,6 +1756,13 @@ function Invoke-Upgrade {
             if ($LASTEXITCODE -ne 0) { Write-Warn2 'درج کلینیک‌ها/مشاوران با خطا مواجه شد؛ کلینیک‌ها (نقشهٔ سایت) به‌روز شده‌اند — جزئیات در خروجی بالای همین گام' }
             else { Write-Ok 'کلینیک‌ها و فهرست مشاوران به‌روز شد (نقشهٔ سایت فعال)' }
         }
+        # فاز ۱۰۰: کتابخانهٔ ۱۳ فرم استاندارد رز (idempotent)
+        if (Test-Path ".\seed_standard_forms.py") {
+            Write-Step 'درج فرم‌های استاندارد رز (seed_standard_forms.py — فاز ۱۰۰)'
+            & $VenvPy .\seed_standard_forms.py
+            if ($LASTEXITCODE -ne 0) { Write-Warn2 'درج فرم‌های استاندارد ناموفق بود؛ جداگانه اجرا کنید: seed_standard_forms.py' }
+            else { Write-Ok 'کتابخانهٔ ۱۳ فرم استاندارد رز درج/همگام شد (فرم‌ساز)' }
+        }
     } finally { Pop-Location }
     Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
     # ۱.۰.۲۱: هم‌راستاسازی Caddyfile با قالب فعلی (خودترمیمی؛ شامل redir /panel)

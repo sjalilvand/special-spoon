@@ -84,6 +84,8 @@ class Counselor(Base):
     clinic: Mapped[str | None] = mapped_column(String(200), nullable=True)
     professional_rank: Mapped[str | None] = mapped_column(String(100), nullable=True)
     contract_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # فاز ۱۰۰ - COUN-001: تاریخ اعتبار قرارداد مشاور برای هشدار انقضا (ماژول ۲ سند)
+    contract_end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     sheba_number: Mapped[str | None] = mapped_column(String(34), nullable=True)
     detailed_code: Mapped[str | None] = mapped_column(String(50), nullable=True)
     # فاز ۶۶ - شعبهٔ کلینیک (برای نمایش مشاوران هر کلینیک روی نقشهٔ سایت)

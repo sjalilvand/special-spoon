@@ -16,6 +16,7 @@
 """
 import re
 import uuid
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -23,8 +24,11 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.api.deps import get_current_user, get_db, require_roles
+from app.models.appointment import Appointment, AppointmentStatus
+from app.models.appointment import Session as CounselingSession
 from app.models.branch import Branch, BranchServiceOffering, BranchStatus, Clinic
 from app.models.catalog import Service
+from app.models.people import Counselor
 from app.models.user import User
 from app.services.maps import active_map_provider, configured_map_providers, haversine_km
 
@@ -314,6 +318,86 @@ def update_offerings(
 
 
 # ---------------------------------------------------------------- public
+@router.get("/branches/{branch_id}/performance")
+def branch_performance(
+    branch_id: uuid.UUID,
+    date_from: datetime | None = Query(default=None),
+    date_to: datetime | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _actor=Depends(require_roles("SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR")),
+) -> dict:
+    """فاز ۱۰۰ - BRANCH-001: گزارش عملکرد مستقل شعبه در بازهٔ زمانی
+    (معیار پذیرش ماژول ۱۱ سند: «اطلاعات هر شعبه مستقل و قابل گزارش‌گیری باشد»).
+    مبنا: مشاوران متصل به شعبه و نوبت/جلسات آنان. قرارداد زمانی: ساعت دیواری ایران."""
+    b = db.get(Branch, branch_id)
+    if b is None:
+        raise HTTPException(status_code=404, detail="شعبه یافت نشد")
+
+    def _naive(d: datetime) -> datetime:
+        return d.replace(tzinfo=None) if d.tzinfo is not None else d
+
+    today = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    start = _naive(date_from) if date_from else today - timedelta(days=29)
+    end = _naive(date_to) if date_to else today + timedelta(days=1)
+    if start >= end:
+        raise HTTPException(status_code=422, detail="بازهٔ زمانی نامعتبر است")
+
+    counselors = db.scalars(
+        select(Counselor).where(Counselor.branch_id == b.id).order_by(Counselor.counselor_code)
+    ).all()
+    cids = [c.id for c in counselors]
+
+    appt_stats = {"total": 0, "scheduled": 0, "done": 0, "cancelled": 0, "no_show": 0, "booked_minutes": 0}
+    if cids:
+        rows = db.execute(
+            select(
+                Appointment.status,
+                func.count().label("cnt"),
+                func.coalesce(func.sum(Appointment.duration_minutes), 0).label("minutes"),
+            )
+            .where(
+                Appointment.counselor_id.in_(cids),
+                Appointment.scheduled_at >= start,
+                Appointment.scheduled_at < end,
+            )
+            .group_by(Appointment.status)
+        ).all()
+        for status, cnt, minutes in rows:
+            appt_stats["total"] += int(cnt)
+            if status in appt_stats:
+                appt_stats[status] = int(cnt)
+            if status in (AppointmentStatus.DONE, AppointmentStatus.SCHEDULED):
+                appt_stats["booked_minutes"] += int(minutes or 0)
+
+    sessions_count = 0
+    if cids:
+        sessions_count = db.scalar(
+            select(func.count())
+            .select_from(CounselingSession)
+            .where(
+                CounselingSession.counselor_id.in_(cids),
+                CounselingSession.occurred_at >= start,
+                CounselingSession.occurred_at < end,
+            )
+        ) or 0
+
+    return {
+        "branch_id": str(b.id),
+        "branch_name": b.name,
+        "date_from": start.isoformat(),
+        "date_to": end.isoformat(),
+        "counselors_total": len(counselors),
+        "counselors_active": sum(1 for c in counselors if c.status == "active"),
+        "appointments": {
+            **appt_stats,
+            "booked_hours": round(appt_stats["booked_minutes"] / 60.0, 1),
+            "cancellation_rate": round(appt_stats["cancelled"] / appt_stats["total"] * 100, 1) if appt_stats["total"] else 0.0,
+            "no_show_rate": round(appt_stats["no_show"] / appt_stats["total"] * 100, 1) if appt_stats["total"] else 0.0,
+        },
+        "sessions_count": int(sessions_count),
+    }
+
+
 @router.get("/public/clinics")
 def public_clinics(db: Session = Depends(get_db)) -> dict:
     clinics = db.scalars(

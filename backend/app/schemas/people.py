@@ -22,6 +22,8 @@ class CounselorCreate(BaseModel):
     province_code: str | None = Field(default=None, max_length=2)
     professional_rank: str | None = Field(default=None, max_length=100)
     contract_number: str | None = Field(default=None, max_length=100)
+    # فاز ۱۰۰ - COUN-001: انقضای قرارداد برای هشدار انقضا
+    contract_end_date: date | None = None
     sheba_number: str | None = Field(default=None, max_length=34)
     detailed_code: str | None = Field(default=None, max_length=50)
     create_account: bool = False
@@ -42,6 +44,8 @@ class CounselorUpdate(BaseModel):
     province_code: str | None = Field(default=None, max_length=2)
     professional_rank: str | None = Field(default=None, max_length=100)
     contract_number: str | None = Field(default=None, max_length=100)
+    # فاز ۱۰۰ - COUN-001: انقضای قرارداد برای هشدار انقضا
+    contract_end_date: date | None = None
     sheba_number: str | None = Field(default=None, max_length=34)
     detailed_code: str | None = Field(default=None, max_length=50)
     status: str | None = Field(default=None, max_length=30)
