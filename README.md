@@ -38,6 +38,16 @@
 پیش از ورود داده واقعی: HTTPS فعال شود و ENVIRONMENT=production قرار گیرد
 (Cookie مربوط به Refresh Token در production فقط Secure ارسال می‌شود).
 
+## مستندات
+
+- `docs/current-state.md` — وضعیت واقعی سامانه در برابر سند اجرایی آذر ۱۴۰۵ (خروجی فاز صفر؛ ماتریس ۱۷ ماژول، فهرست خطاها، نقشهٔ وابستگی)
+- `docs/task-board.md` — تختهٔ وظایف با شناسه‌های قابل پیگیری (AUTH/CASE/BOOK/FORM/TEST/LMS/FIN/CHAT/AI/REP/SEC/INT...)
+- `docs/security.md` — کنترل‌های امنیتی موجود + چک‌لیست استقرار
+- `docs/deployment.md` — استقرار Docker و Windows-native + TLS + پشتیبان/بازیابی + عیب‌یابی‌های شناخته‌شده
+- `docs/testing.md` — راهنمای اجرای ۵۲ مجموعه‌تست + نگاشت سناریوهای پذیرش سند
+- `docs/release-notes.md` — تاریخچهٔ فازها
+- `docs/requirements-compliance.md` — ماتریس تطبیق سند جامع v0.2 (تاریخی)
+
 ## توسعه
 
     docker compose -f compose.dev.yml up -d --build db api
