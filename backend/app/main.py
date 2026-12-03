@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -110,7 +111,40 @@ async def _lifespan(_app: FastAPI):
             _logger.warning("startup phase74 self-heal repaired: %s", ", ".join(repaired))
     except Exception:  # noqa: BLE001
         _logger.exception("startup phase74 self-heal failed (non-fatal)")
+    # فاز ۱۰۰ - BOOK-002: حلقهٔ زمان‌بندی پیامک یادآوری نوبت (زمان‌بندی سند)
+    # هر دوره: اسکن نوبت‌های در پنجرهٔ یادآوری → صف پیامک (B28) → ارسال صف
+    # (فقط وقتی SMS_ENABLED=true؛ وگرنه ردیف‌ها pending می‌مانند تا پنل ارسال کند).
+    # interval_seconds=0 حلقه را خاموش می‌کند (پیش‌فرض ۹۰۰ ثانیه؛ اولین اجرا ۶۰ ثانیه بعد).
+    _reminder_task: asyncio.Task | None = None
+    if settings.appointment_reminder_enabled and settings.appointment_reminder_interval_seconds > 0:
+        interval = max(60, int(settings.appointment_reminder_interval_seconds))
+
+        async def _appointment_reminder_loop() -> None:
+            await asyncio.sleep(min(60, interval))
+            while True:
+                try:
+                    from app.db.session import SessionLocal
+                    from app.services.appointment_reminders import process_appointment_reminders
+                    from app.services.integrations import process_sms_outbox
+
+                    db = SessionLocal()
+                    try:
+                        info = process_appointment_reminders(db)
+                        if info.get("queued"):
+                            _logger.info("appointment reminders queued: %s", info)
+                        if get_settings().sms_enabled:
+                            process_sms_outbox(db, limit=50)
+                    finally:
+                        db.close()
+                except Exception:  # noqa: BLE001
+                    _logger.exception("appointment reminder loop failed (non-fatal)")
+                await asyncio.sleep(interval)
+
+        _reminder_task = asyncio.create_task(_appointment_reminder_loop())
+        _logger.info("appointment reminder scheduler started (interval=%ss)", interval)
     yield
+    if _reminder_task is not None:
+        _reminder_task.cancel()
 
 
 app = FastAPI(

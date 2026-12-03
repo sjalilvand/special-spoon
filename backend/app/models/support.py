@@ -114,6 +114,11 @@ class Ticket(Base):
     status: Mapped[str] = mapped_column(String(20), default=TicketStatus.OPEN)
     priority: Mapped[str] = mapped_column(String(20), default="normal")
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # فاز ۱۰۰ - CHAT-001: صف پشتیبانی — مسئول رسیدگی تیکت
+    assignee_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    assigned_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

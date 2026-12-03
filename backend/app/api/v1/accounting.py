@@ -14,11 +14,14 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db, require_roles
 from app.models.accounting import (
     Account,
+    FinancePeriod,
+    FinancePeriodStatus,
     JournalEntry,
     JournalSource,
     Settlement,
     SettlementStatus,
 )
+from app.services import finance_period as fp
 from app.models.user import User
 from app.services import accounting as acc
 from app.services import settlements as stl
@@ -318,3 +321,113 @@ def get_reconciliation(
     _actor: User = Depends(require_roles(*MANAGE_ROLES)),
 ) -> dict:
     return acc.reconciliation(db)
+
+
+# ---------------- فاز ۱۰۰ - FIN-002: دورهٔ مالی قابل بستن + تطبیق با گزارش درگاه ----------------
+
+@router.get("/finance-periods")
+def list_finance_periods(
+    status: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    q = select(FinancePeriod).order_by(FinancePeriod.period_start.desc())
+    if status:
+        if status not in FinancePeriodStatus.ALL:
+            raise HTTPException(status_code=422, detail="وضعیت دوره نامعتبر است")
+        q = q.where(FinancePeriod.status == status)
+    rows = db.scalars(q).all()
+    return {"items": [fp.period_out(db, p) for p in rows]}
+
+
+class FinancePeriodCreate(BaseModel):
+    period_start: date
+    period_end: date
+    title: str | None = Field(default=None, max_length=200)
+
+
+@router.post("/finance-periods", status_code=201)
+def create_finance_period(
+    payload: FinancePeriodCreate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    try:
+        p = fp.create_period(db, period_start=payload.period_start, period_end=payload.period_end,
+                             actor=actor, title=payload.title)
+    except fp.FinancePeriodError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return fp.period_out(db, p)
+
+
+@router.get("/finance-periods/{period_id}")
+def get_finance_period(
+    period_id: uuid.UUID,
+    with_rows: bool = Query(default=False),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    p = db.get(FinancePeriod, period_id)
+    if p is None:
+        raise HTTPException(status_code=404, detail="دورهٔ مالی یافت نشد")
+    return fp.period_out(db, p, with_rows=with_rows)
+
+
+class StatementRowIn(BaseModel):
+    authority: str = Field(min_length=1, max_length=120)
+    amount: int = Field(ge=0)
+    gateway_ref: str | None = Field(default=None, max_length=120)
+    paid_at: str | None = Field(default=None, max_length=30)
+
+
+class StatementImport(BaseModel):
+    rows: list[StatementRowIn] = Field(min_length=1, max_length=5000)
+
+
+@router.post("/finance-periods/{period_id}/statement")
+def import_period_statement(
+    period_id: uuid.UUID,
+    payload: StatementImport,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    """ورود «گزارش درگاه» به‌صورت JSON و تطبیق با پرداخت‌های دوره.
+
+    برای فایل Excel/CSV، خروجی گزارش درگاه را به فهرست ردیف JSON تبدیل
+    کنید (ستون‌های authority/amount الزامی؛ gateway_ref/paid_at اختیاری).
+    """
+    p = db.get(FinancePeriod, period_id)
+    if p is None:
+        raise HTTPException(status_code=404, detail="دورهٔ مالی یافت نشد")
+    try:
+        result = fp.import_statement(
+            db, p,
+            [r.model_dump() for r in payload.rows],
+            actor=actor,
+        )
+    except fp.FinancePeriodError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return result
+
+
+class FinancePeriodClose(BaseModel):
+    force: bool = False
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/finance-periods/{period_id}/close")
+def close_finance_period(
+    period_id: uuid.UUID,
+    payload: FinancePeriodClose,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    p = db.get(FinancePeriod, period_id)
+    if p is None:
+        raise HTTPException(status_code=404, detail="دورهٔ مالی یافت نشد")
+    try:
+        p = fp.close_period(db, p, actor=actor, force=payload.force, note=payload.note)
+    except fp.FinancePeriodError as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return fp.period_out(db, p)

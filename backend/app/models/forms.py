@@ -21,7 +21,8 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
-    Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text, func,
+    Boolean, CheckConstraint, DateTime, ForeignKey, Index, Integer, String, Text,
+    UniqueConstraint, func,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -133,3 +134,32 @@ class CallSession(Base):
         UUID(as_uuid=True), ForeignKey("form_templates.id", ondelete="SET NULL"), nullable=True
     )
     end_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class FormResponseSignature(Base):
+    """فاز ۱۰۰ - FORM-003: امضای دیجیتال پاسخ فرم (گواه دست‌نخوردگی).
+
+    مکانیزم: hash زنجیره‌ای SHA-256 — امضا روی hash قیدشدهٔ محتوا
+    (template_id + answers + submitted_at + response_id) به‌همراه هویت
+    امضاکننده و لحظهٔ امضا ثبت می‌شود؛ ``verify`` همان محاسبه را تکرار
+    می‌کند. هر تغییری در ``answers`` پس از امضا → امضا نامعتبر می‌شود.
+    این «نشت‌ناشدگی» رمزنگاشتی است، نه جایگزین امضای مُهر قانونی.
+    """
+
+    __tablename__ = "form_response_signatures"
+    __table_args__ = (
+        UniqueConstraint("response_id", name="uq_form_response_signature"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    response_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("form_responses.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    payload_hash: Mapped[str] = mapped_column(String(64))   # hash قیدشدهٔ محتوا در لحظهٔ امضا
+    signature_hash: Mapped[str] = mapped_column(String(64))  # hash امضا (payload + امضاکننده + زمان)
+    signed_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    signer_name: Mapped[str] = mapped_column(String(200))
+    signed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)

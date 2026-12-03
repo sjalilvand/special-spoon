@@ -181,6 +181,22 @@ class Settings(BaseSettings):
     # کپی اعلان‌های درون‌برنامه‌ای به پیامک (فقط گیرنده دارای موبایل)
     notifications_sms_enabled: bool = True
 
+    # فاز ۱۰۰ - BOOK-002: پیامک یادآوری نوبت (زمان‌بندی)
+    # حلقهٔ پس‌زمینه هر appointment_reminder_interval_seconds یک‌بار نوبت‌های
+    # در پنجرهٔ یادآوری را اسکن و به صف پیامک موجود (B28) می‌فرستد؛
+    # 0 = حلقهٔ پس‌زمینه خاموش (اجرای دستی با POST /appointments/reminders/process).
+    # ارسال نهایی پیامک همیشه با process_sms_outbox است؛ در عملیات SMS_ENABLED=true
+    # و SMS_PROVIDER/K را تنظیم کنید (B28).
+    appointment_reminder_enabled: bool = True
+    appointment_reminder_hours_before: int = 24
+    appointment_reminder_interval_seconds: int = 900
+
+    # فاز ۱۰۰ - CHAT-002: سیاست نگهداری پیام‌ها (۰ = نگهداری همیشگی)
+    # حذف فقط با اجرای صریح POST /chat/retention/process انجام می‌شود؛
+    # پیش‌فرض ۰ یعنی هیچ پیامی خودکار حذف نمی‌شود (نگهداری دائمی مطابق نیازمندی).
+    chat_retention_days: int = 0
+    chat_voice_retention_days: int = 0
+
     # MIME های مجاز؛ فایل خارج از فهرست در قرنطینه می‌رود
     allowed_mime_types: str = (
         "application/pdf,image/png,image/jpeg,image/webp,"

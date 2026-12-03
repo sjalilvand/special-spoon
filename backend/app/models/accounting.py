@@ -26,7 +26,7 @@ from sqlalchemy import (
     UniqueConstraint,
     func,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base
@@ -198,4 +198,88 @@ class SettlementItem(Base):
         UUID(as_uuid=True), ForeignKey("payments.id", ondelete="RESTRICT"), nullable=False, unique=True
     )
     amount: Mapped[int] = mapped_column(Numeric(16, 2))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FinancePeriodStatus:
+    OPEN = "open"
+    CLOSED = "closed"
+    ALL = (OPEN, CLOSED)
+
+
+class FinancePeriod(Base):
+    """فاز ۱۰۰ - FIN-002: دورهٔ مالی قابل بستن + تطبیق با گزارش درگاه.
+
+    - دوره بازهٔ تاریخِ paid_at پرداخت‌هاست (تاریخ دیواری)؛ ساخت دورهٔ
+      همپوشان با دورهٔ موجود ممنوع است (بررسی در سرویس + قید یکتا).
+    - در لحظهٔ ساخت و در لحظهٔ بستن، جمع‌های پولی از «دادهٔ اصلی»
+      (payments) snapshot می‌شود؛ تطبیق با گزارش درگاه از طریق ردیف‌های
+      FinanceStatementRow انجام می‌شود.
+    - دورهٔ بسته‌شده فقط خواندنی است (snapshot نهایی تغییرناپذیر).
+    """
+
+    __tablename__ = "finance_periods"
+    __table_args__ = (
+        CheckConstraint("status IN ('open','closed')", name="ck_finance_periods_status"),
+        CheckConstraint("period_end >= period_start", name="ck_finance_periods_range"),
+        UniqueConstraint("period_start", "period_end", name="uq_finance_period_range"),
+        Index("ix_finance_periods_status", "status"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    period_no: Mapped[str] = mapped_column(String(40), unique=True)  # FP-<سال شمسی>-<ترتیب>
+    title: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(20), default=FinancePeriodStatus.OPEN)
+    # snapshot جمع‌های دادهٔ اصلی در لحظهٔ ساخت/بستن (ریال)
+    payments_count: Mapped[int] = mapped_column(Numeric(16, 2), default=0)
+    gross_amount: Mapped[int] = mapped_column(Numeric(16, 2), default=0)
+    refund_amount: Mapped[int] = mapped_column(Numeric(16, 2), default=0)
+    net_amount: Mapped[int] = mapped_column(Numeric(16, 2), default=0)
+    gateway_breakdown: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    close_note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    opened_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    closed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FinanceStatementRow(Base):
+    """فاز ۱۰۰ - FIN-002: یک ردیف «گزارش درگاه» برای تطبیق با پرداخت‌های دوره.
+
+    نتیجهٔ تطبیق در match_status ثبت می‌شود:
+    - matched         : authority پرداخت دوره را یافت و مبلغ برابر بود
+    - amount_mismatch : authority یافت شد ولی مبلغ نابرابر بود
+    - unmatched       : هیچ پرداختی با این authority در دوره نیست
+    """
+
+    __tablename__ = "finance_statement_rows"
+    __table_args__ = (
+        CheckConstraint(
+            "match_status IN ('matched','unmatched','amount_mismatch')",
+            name="ck_finance_statement_match",
+        ),
+        CheckConstraint("amount >= 0", name="ck_finance_statement_amount_nonneg"),
+        Index("ix_finance_statement_rows_period", "period_id"),
+        Index("ix_finance_statement_rows_authority", "authority"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    period_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("finance_periods.id", ondelete="CASCADE"), nullable=False
+    )
+    authority: Mapped[str] = mapped_column(String(120))
+    gateway_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    amount: Mapped[int] = mapped_column(Numeric(16, 2))
+    paid_at_text: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    match_status: Mapped[str] = mapped_column(String(20), default="unmatched")
+    matched_payment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("payments.id", ondelete="SET NULL"), nullable=True
+    )
+    matched_amount: Mapped[int | None] = mapped_column(Numeric(16, 2), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

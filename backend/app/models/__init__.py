@@ -2,6 +2,9 @@ from app.models.ai import AiChatLog
 from app.models.accounting import (
     Account,
     AccountType,
+    FinancePeriod,
+    FinancePeriodStatus,
+    FinanceStatementRow,
     JournalEntry,
     JournalLine,
     JournalSource,
@@ -11,6 +14,7 @@ from app.models.accounting import (
 )
 from app.models.appointment import (
     Appointment,
+    AppointmentReminder,
     AppointmentStatus,
     Session,
     SessionNoteRevision,
@@ -143,7 +147,7 @@ from app.models.chat import (
     VOICE_MAX_BYTES,
 )
 from app.models.public_chat import PublicChatMessage, PublicChatSession
-from app.models.forms import FormTemplate, FormResponse, CallSession, FIELD_TYPES, FORM_KINDS
+from app.models.forms import FormResponseSignature, FormTemplate, FormResponse, CallSession, FIELD_TYPES, FORM_KINDS
 
 __all__ = [
     "Account", "AccountType", "ActivationToken", "Applicant", "Appointment", "AppointmentStatus",

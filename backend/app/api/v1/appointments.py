@@ -2,6 +2,7 @@ import uuid
 from datetime import datetime, time, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from app.models.case import Case, CaseStatus
 from app.models.people import Applicant, Counselor, CounselorAvailability
 from app.schemas.schedule import AppointmentCreate, AppointmentUpdate
 from app.services.audit import record_audit
+from app.services.appointment_reminders import process_appointment_reminders, reminders_status
 
 router = APIRouter(tags=["appointments"])
 
@@ -359,3 +361,36 @@ def counselor_utilization_report(
         "total": len(items),
         "items": items,
     }
+
+
+# ---------------- فاز ۱۰۰ - BOOK-002: پیامک یادآوری نوبت (زمان‌بندی) ----------------
+
+class ReminderProcessRequest(BaseModel):
+    hours_before: int | None = Field(default=None, ge=1, le=168)
+
+
+@router.post("/appointments/reminders/process")
+def process_reminders(
+    payload: ReminderProcessRequest | None = None,
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles("SYSTEM_ADMIN", *STAFF_ROLES)),
+) -> dict:
+    """اسکن نوبت‌های در پنجرهٔ یادآوری و قراردادن پیامک در صف B28.
+
+    Idempotent — اجرای مکرر پیامک تکراری نمی‌سازد. ارسال نهایی با
+    POST /integrations/sms-outbox/process یا حلقهٔ پس‌زمینه انجام می‌شود.
+    """
+    body = payload or ReminderProcessRequest()
+    return process_appointment_reminders(db, hours_before=body.hours_before)
+
+
+@router.get("/appointments/reminders")
+def reminders_status_list(
+    status: str | None = Query(default=None),
+    days: int | None = Query(default=None, ge=0, le=30),
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles("SYSTEM_ADMIN", *VIEW_ROLES)),
+) -> dict:
+    if status and status not in ("pending", "queued", "skipped", "failed"):
+        raise HTTPException(status_code=422, detail="وضعیت یادآوری نامعتبر است")
+    return reminders_status(db, status=status, days=days)

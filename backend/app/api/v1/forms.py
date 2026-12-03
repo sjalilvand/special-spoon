@@ -7,7 +7,10 @@
 
 اعتبارسنجی پاسخ‌ها بر اساس تعریف فیلدها انجام می‌شود (فیلد اجباری خالی → 422).
 """
+import hashlib
+import json
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -16,7 +19,8 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_perm
 from app.db.session import get_db
-from app.models.forms import FIELD_TYPES, FORM_KINDS, CallSession, FormResponse, FormTemplate
+from app.models.forms import (FIELD_TYPES, FORM_KINDS, CallSession, FormResponse,
+                              FormResponseSignature, FormTemplate)
 from app.models.user import User
 from app.services.audit import record_audit
 
@@ -458,3 +462,117 @@ def submit_response(
     )
     db.commit()
     return {"ok": True, "id": str(r.id), "template_title": t.title}
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۰ - FORM-003: امضای دیجیتال پاسخ فرم (گواه دست‌نخوردگی)
+# ---------------------------------------------------------------------------
+
+def _payload_hash(r: FormResponse) -> str:
+    """hash قیدشدهٔ محتوای پاسخ — ورودی: شناسه‌ها + پاسخ‌های قیدشده."""
+    canon = json.dumps({
+        "response_id": str(r.id),
+        "template_id": str(r.template_id),
+        "answers": r.answers or {},
+        "submitted_at": r.submitted_at.isoformat() if r.submitted_at else None,
+    }, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return hashlib.sha256(canon.encode("utf-8")).hexdigest()
+
+
+class SignRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.post("/admin/responses/{response_id}/sign", status_code=201)
+def sign_response(
+    response_id: uuid.UUID,
+    payload: SignRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_perm("forms.manage")),
+) -> dict:
+    """امضای دیجیتال پاسخ — هر پاسخ حداکثر یک امضا (گواه دست‌نخوردگی).
+
+    signature = SHA-256(payload_hash | signed_by | signed_at | signer_name)؛
+    هر تغییر در ``answers`` پس از امضا، verify را نامعتبر می‌کند.
+    """
+    r = db.get(FormResponse, response_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="پاسخ یافت نشد")
+    existing = db.scalar(select(FormResponseSignature).where(FormResponseSignature.response_id == r.id))
+    if existing is not None:
+        raise HTTPException(status_code=409, detail="این پاسخ قبلاً امضا شده است؛ پاسخ امضاشده قابل امضای مجدد نیست")
+    ph = _payload_hash(r)
+    signed_at = datetime.now(timezone.utc)
+    sig = hashlib.sha256(
+        f"{ph}|{actor.id}|{signed_at.isoformat()}|{actor.display_name}".encode("utf-8")
+    ).hexdigest()
+    row = FormResponseSignature(
+        response_id=r.id,
+        payload_hash=ph,
+        signature_hash=sig,
+        signed_by_user_id=actor.id,
+        signer_name=(actor.display_name or actor.username)[:200],
+        signed_at=signed_at,
+        note=payload.note,
+    )
+    db.add(row)
+    db.commit()
+    record_audit(db, action="form.response.signed", actor_user_id=actor.id,
+                 entity_type="form_response", entity_id=str(r.id),
+                 detail={"signature": sig[:16], "template": str(r.template_id)})
+    return _signature_out(row, r)
+
+
+@router.get("/admin/responses/{response_id}/verify")
+def verify_response(
+    response_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_perm("forms.manage")),
+) -> dict:
+    """صحت‌سنجی امضا — hash محتوای «اکنون» با hash لحظهٔ امضا مقایسه می‌شود."""
+    r = db.get(FormResponse, response_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="پاسخ یافت نشد")
+    row = db.scalar(select(FormResponseSignature).where(FormResponseSignature.response_id == r.id))
+    if row is None:
+        return {"response_id": str(r.id), "signed": False, "valid": False,
+                "reasons": ["این پاسخ امضا نشده است"]}
+    reasons: list[str] = []
+    current_ph = _payload_hash(r)
+    if current_ph != row.payload_hash:
+        reasons.append("محتوای پاسخ پس از امضا تغییر کرده است")
+    expected = hashlib.sha256(
+        f"{row.payload_hash}|{row.signed_by_user_id}|{row.signed_at.isoformat()}|{row.signer_name}".encode("utf-8")
+    ).hexdigest()
+    if expected != row.signature_hash:
+        reasons.append("رکورد امضا دستکاری شده است")
+    signer = db.get(User, row.signed_by_user_id)
+    if signer is None:
+        reasons.append("امضاکننده دیگر موجود نیست")
+    return {
+        "response_id": str(r.id),
+        "signed": True,
+        "valid": not reasons,
+        "reasons": reasons,
+        "payload_hash": current_ph,
+        "signature_hash": row.signature_hash,
+        "signed_by": row.signer_name,
+        "signed_by_user_id": str(row.signed_by_user_id),
+        "signed_at": row.signed_at.isoformat(),
+        "note": row.note,
+        "answers_now": r.answers or {},
+    }
+
+
+def _signature_out(row: FormResponseSignature, r: FormResponse) -> dict:
+    return {
+        "response_id": str(r.id),
+        "template_id": str(r.template_id),
+        "payload_hash": row.payload_hash,
+        "signature_hash": row.signature_hash,
+        "signed_by": row.signer_name,
+        "signed_by_user_id": str(row.signed_by_user_id),
+        "signed_at": row.signed_at.isoformat(),
+        "note": row.note,
+        "statement": "امضای دیجیتال SHA-256 (گواه دست‌نخوردگی محتوا) — تغییر هر فیلد پاسخ، امضا را نامعتبر می‌کند",
+    }

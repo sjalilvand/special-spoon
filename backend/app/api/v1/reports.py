@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_roles
 from app.db.session import get_db
 from app.services.case_access import counselor_can_access
 from app.models.appointment import Appointment, Session as SessionModel
@@ -873,3 +873,97 @@ def report_query_export(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="rosedoctor-report.csv"'},
     )
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۰ - REP-001: تطبیق گزارش‌ها با دادهٔ اصلی (سازگاری‌سنجی)
+# ---------------------------------------------------------------------------
+
+@router.get("/reports/consistency")
+def report_consistency(
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles("SYSTEM_ADMIN", "ORG_MANAGER")),
+) -> dict:
+    """سازگاری گزارش‌های مالی/عملیاتی با دادهٔ اصلی (ماژول ۱۲ سند).
+
+    هر بررسی: مجموع/شمارش «دادهٔ اصلی» در برابر مجموع/شمارش «لایهٔ
+    گزارش/مشتق» مقایسه می‌شود؛ هرگونه اختلاف، نشانهٔ رخداد جامانده یا
+    مکانیزم backfill فراموش‌شده است.
+    """
+    from app.models.accounting import JournalEntry, JournalSource, JournalLine
+    from app.models.payment import Invoice, InvoiceStatus, Order, OrderStatus, Payment, PaymentStatus
+    from decimal import Decimal
+
+    def _check(name: str, title: str, primary: float, derived: float, hint: str | None = None) -> dict:
+        primary = round(float(primary), 2)
+        derived = round(float(derived), 2)
+        return {
+            "check": name,
+            "title": title,
+            "primary": primary,
+            "derived": derived,
+            "delta": round(primary - derived, 2),
+            "status": "ok" if abs(primary - derived) < 0.01 else "mismatch",
+            "hint": hint,
+        }
+
+    checks: list[dict] = []
+
+    # ۱) پرداخت‌های موفق در برابر اسناد حسابداری منشأ payment
+    pay_total = db.scalar(
+        select(func.coalesce(func.sum(Payment.amount), 0)).where(Payment.status == PaymentStatus.SUCCESS)
+    ) or 0
+    je_payment = db.scalars(
+        select(JournalEntry.id).where(JournalEntry.source_type == JournalSource.PAYMENT,
+                                      JournalEntry.is_reversal.is_(False))
+    ).all()
+    je_total = 0.0
+    if je_payment:
+        je_total = float(db.scalar(
+            select(func.coalesce(func.sum(JournalLine.debit), 0))
+            .where(JournalLine.entry_id.in_(je_payment))
+        ) or 0)
+    checks.append(_check(
+        "payments_vs_journal", "پرداخت موفق در برابر اسناد حسابداری",
+        Decimal(pay_total), je_total,
+        "برای اسناد جامانده: POST /journal-entries/backfill",
+    ))
+
+    # ۲) سفارش‌های پرداخت‌شده در برابر فاکتورهای صادرشده
+    orders_paid = db.scalar(
+        select(func.count()).select_from(Order).where(Order.status == OrderStatus.PAID)
+    ) or 0
+    orders_paid_amount = db.scalar(
+        select(func.coalesce(func.sum(Order.payable_amount), 0)).where(Order.status == OrderStatus.PAID)
+    ) or 0
+    inv_count = db.scalar(
+        select(func.count()).select_from(Invoice).where(Invoice.status == InvoiceStatus.ISSUED)
+    ) or 0
+    inv_amount = db.scalar(
+        select(func.coalesce(func.sum(Invoice.total_amount), 0)).where(Invoice.status == InvoiceStatus.ISSUED)
+    ) or 0
+    checks.append(_check(
+        "orders_vs_invoices_count", "شمارش سفارش پرداخت‌شده در برابر فاکتور",
+        orders_paid, inv_count, "هر سفارش پرداخت‌شده باید دقیقاً یک فاکتور داشته باشد (B11)",
+    ))
+    checks.append(_check(
+        "orders_vs_invoices_amount", "مبلغ سفارش‌های پرداخت‌شده در برابر فاکتورها",
+        Decimal(orders_paid_amount), Decimal(inv_amount),
+    ))
+
+    # ۳) نوبت‌های انجام‌شده در برابر جلسات ثبت‌شده (اطلاعی — جلسه می‌تواند بدون نوبت باشد)
+    appt_done = db.scalar(
+        select(func.count()).select_from(Appointment).where(Appointment.status == "done")
+    ) or 0
+    sessions_count = db.scalar(select(func.count()).select_from(SessionModel)) or 0
+    checks.append(_check(
+        "appointments_done_vs_sessions", "نوبت‌های انجام‌شده در برابر جلسات ثبت‌شده",
+        appt_done, sessions_count,
+        "اطلاعی: جلسه بدون نوبت مجاز است؛ اختلاف فقط هشدار پایش است",
+    ))
+
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "all_ok": all(c["status"] == "ok" for c in checks),
+        "items": checks,
+    }

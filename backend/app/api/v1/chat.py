@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user
+from app.api.deps import get_current_user, require_roles
 from app.core.security import decode_access_token
 from app.db.session import SessionLocal, get_db
 from app.models.chat import (
@@ -40,6 +40,7 @@ from app.models.chat import (
 )
 from app.models.user import User, UserStatus
 from app.services.audit import record_audit
+from app.services.chat_retention import apply_retention, effective_policy
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -600,3 +601,45 @@ async def chat_ws(ws: WebSocket) -> None:
             pass
     finally:
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۰ - CHAT-002: سیاست نگهداری و حذف پیام‌ها
+# ---------------------------------------------------------------------------
+
+class RetentionRequest(BaseModel):
+    days: int | None = Field(default=None, ge=0, le=3650)
+    voice_days: int | None = Field(default=None, ge=0, le=3650)
+    dry_run: bool = False
+    limit: int = Field(default=1000, ge=1, le=5000)
+
+
+@router.get("/retention/policy")
+def retention_policy(actor: User = Depends(require_roles("SYSTEM_ADMIN"))) -> dict:
+    """سیاست جاری نگهداری پیام‌ها (فقط مدیر سامانه)."""
+    return effective_policy()
+
+
+@router.post("/retention/process")
+def retention_process(
+    payload: RetentionRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles("SYSTEM_ADMIN")),
+) -> dict:
+    """حذف پیام‌های قدیمی‌تر از سیاست نگهداری (dry_run=true = فقط شمارش).
+
+    پیش‌فرض از پیکربندی CHAT_RETENTION_DAYS / CHAT_VOICE_RETENTION_DAYS
+    خوانده می‌شود؛ مقدار صریح در بدنه اولویت دارد. محتوای حذف‌شده هرگز
+    در پاسخ/لاگ نمی‌آید — فقط شمارنده‌ها.
+    """
+    try:
+        return apply_retention(
+            db,
+            days=payload.days,
+            voice_days=payload.voice_days,
+            dry_run=payload.dry_run,
+            limit=payload.limit,
+            actor=actor,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
