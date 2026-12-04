@@ -1594,7 +1594,10 @@ foreach (`$ln in Get-Content 'C:\rosepsy\app\backend\.env' -Encoding UTF8) {
 if (`$LASTEXITCODE -ne 0) { throw 'pg_dump ناموفق' }
 Get-ChildItem 'C:\rosepsy\backups\rosepsy-*.dump' | Where-Object { `$_.LastWriteTime -lt (Get-Date).AddDays(-14) } | Remove-Item -Force
 "@
-    [System.IO.File]::WriteAllText("$BaseDir\scripts\pg-backup.ps1", $bk, (New-Object System.Text.UTF8Encoding($false)))
+    # BOM‌دار بنویس: powershell.exe 5.1 (تسک ۰۲:۳۰ و backup دستی) فایل BOM-less UTF-8 را
+    # ANSI می‌خواند و متن فارسی به نقل‌قول‌های ساختگی تبدیل می‌شود → ParserError
+    # («The string is missing the terminator»). BOM هر دو موتور 5.1/7 را سازگار می‌کند.
+    [System.IO.File]::WriteAllText("$BaseDir\scripts\pg-backup.ps1", $bk, (New-Object System.Text.UTF8Encoding($true)))
     schtasks /Create /TN 'Rosepsy Backup' /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\rosepsy\scripts\pg-backup.ps1" /SC DAILY /ST 02:30 /RU SYSTEM /F | Out-Null
     if ($LASTEXITCODE -ne 0) { throw ("ثبت schtasks ناموفق بود (کد {0})" -f $LASTEXITCODE) }
     Write-Ok 'وظیفهٔ زمان‌بندی‌شدهٔ «Rosepsy Backup» ثبت شد'
