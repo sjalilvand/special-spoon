@@ -18,8 +18,8 @@
 
 | طبقه‌بندی | تعداد بند | توضیح |
 |---|---|---|
-| انجام‌شده (کد + تست سبز در مخزن) | ۴۷ | آمادهٔ سناریوی پذیرش در محیط کارفرما |
-| ناقص — نیازمند تکمیل | ۲۵ | کد پایه موجود؛ تکمیل/تأیید باقی است (فهرست در دفتر شواهد) |
+| انجام‌شده (کد + تست سبز در مخزن) | ۴۸ | آمادهٔ سناریوی پذیرش در محیط کارفرما |
+| ناقص — نیازمند تکمیل | ۲۴ | کد پایه موجود؛ تکمیل/تأیید باقی است (فهرست در دفتر شواهد) |
 | عملیاتی — در انتظار شواهد محیط واقعی | ۸ | اسکریپت/مستند آماده؛ اجرا روی rosedoctor.ir لازم است (P0/P1) |
 | نیازمند تصمیم کارفرما | ۳ | FORM-04، MOB-05، TEST-04 |
 | انجام‌نشده — نیازمند توسعه | ۵ | موبایل (۴ بند) + یکپارچگی بیرونی INT-03 |
@@ -151,7 +151,7 @@
 | WEB-01 | صفحات عمومی خدمات، شعب، مشاوران و دوره‌ها | 1b7d6e5, f675c43, 452d65a | `index.html`، ``، `public.py`، `site_content.py`، `academy.py` | GET /api/v1/public/counselors \| GET /public/services \| GET /public/clinics-map \| GET /academy/courses (عمومی) | `test_phase89.py`؛ `test_phase90.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | WEB-02 | فرم درخواست/ثبت‌نام و اعتبارسنجی | 1b7d6e5, 591510c, dcebbed, ccb327f, c9d1e58 | `farakhan.py`، `farakhan_validation.py`، `` | GET /api/v1/farakhan/meta \| GET /farakhan/captcha \| POST /farakhan/submissions \| GET /farakhan/check-national-code | `test_phase91.py`؛ `test_phase92.py`؛ `test_phase93.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | WEB-03 | گردش تأیید/رد درخواست‌ها | 1b7d6e5, 591510c | `farakhan.py`، `` | GET /api/v1/farakhan/submissions (پنل) \| تغییر وضعیت تأیید/رد | `test_phase94.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
-| WEB-04 | SEO فنی: Canonical، Open Graph، robots و sitemap | 1b7d6e5, 452d65a | `robots.txt`، `sitemap.xml`، `index.html`، `rosecenter.html` | GET /robots.txt \| GET /sitemap.xml (استاتیک) | — | در انتظار شواهد محیط پذیرش | ناقص |
+| WEB-04 | SEO فنی: Canonical، Open Graph، robots و sitemap | 1b7d6e5, 452d65a, 3dbcdd8 | `robots.txt`، `sitemap.xml`، `index.html`، `seo.ts`، `gen_sitemap.mjs`، `rosepsy-server-native.ps1` | GET /robots.txt \| GET /sitemap.xml (پویا: مشاوران + دوره‌ها) \| هدر X-Robots-Tag روی /panel و /api | — | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | WEB-05 | CMS و کنترل انتشار محتوا | 1b7d6e5 | `site_content.py`، `site_content.py` | GET /api/v1/site-content/public \| GET /site-content/admin \| PUT /site-content/admin/{page_key} | `test_phase89.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | WEB-06 | بررسی ایندکس و خطاهای صفحات | — | `` | ندارد | — | در انتظار شواهد محیط پذیرش | در انتظار شواهد محیط |
 
@@ -218,7 +218,7 @@
 | اولویت | بندهای باز | اقدام |
 |---|---|---|
 | P0 ـ بحرانی | SEC-05 (TLS)، SEC-06 (سرویس Redis)، SEC-07 (Restore)، SEC-09 (حساب‌های اولیه)، SEC-08 (Firewall) + یافتهٔ دسترسی RPT-04/phase33 | اجرای عملیاتی روی سرور + صورت‌جلسه؛ پیش از امضای پذیرش |
-| P1 ـ اصلی | سناریوهای انتهابه‌انتها APPT/CASE/ACAD-06؛ تکمیل APPT-04، FORM-03، TEST-03/05، FIN-04، WF-03، RPT-02/03، WEB-04، ORG-03، MSG-05 | تکمیل توسعه و اجرای سناریو با دادهٔ آزمایشی |
+| P1 ـ اصلی | سناریوهای انتهابه‌انتها APPT/CASE/ACAD-06؛ تکمیل APPT-04، FORM-03، TEST-03/05، FIN-04، WF-03، RPT-02/03، ORG-03، MSG-05 | تکمیل توسعه و اجرای سناریو با دادهٔ آزمایشی (WEB-04 در فاز ۱۰۱ تکمیل شد) |
 | P2 ـ مدیریتی | تأیید KPIها، خروجی Excel/PDF همهٔ گزارش‌ها، CMS سه‌نقشی (WEB-05) | تطبیق با داده مبنا و تأیید مسئول مالی/عملیاتی |
 | P3 ـ توسعه‌ای | MOB-01..05، INT-02..05، AI-01..06، FORM-04 | تعیین دامنه/هزینه؛ بدون شواهد، تکمیل‌شده تلقی نمی‌شود |
 

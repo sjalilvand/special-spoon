@@ -763,13 +763,13 @@
 
 ### WEB-04 — SEO فنی: Canonical، Open Graph، robots و sitemap
 
-- **وضعیت اعلامی:** ناقص — بخش کد موجود، تکمیل باقی است
-- **Commit:** [`1b7d6e5`](https://github.com/sjalilvand/special-spoon/commit/1b7d6e5bf174cbe77295242e80fb3a9c2ce75d8d) — کامیت پایهٔ مخزن — اسکواش تاریخچهٔ فازهای ۱ تا ۶۶<br>[`452d65a`](https://github.com/sjalilvand/special-spoon/commit/452d65a559233ba6cabf70d8253b94f238be6403) — feat(phase94): جدول ثبت‌نام‌شدگان + هم‌راستایی rosedoctor.ir
-- **فایل‌های تغییرکرده/مربوطه:** `site/public/robots.txt`، `site/public/sitemap.xml`، `site/index.html`، `site/rosecenter.html`
-- **API:** GET /robots.txt | GET /sitemap.xml (استاتیک)
-- **تست خودکار:** ندارد
-- **تصویر/ویدئوی خروجی:** در انتظار شواهد — پس از اجرای سناریو در محیط پذیرش (تصویر کد به‌عنوان مدرک پذیرفته نیست)
-- **ملاحظات/محدودیت:** robots و sitemap موجود؛ canonical/OG فقط در index و rosecenter — تعمیم به همهٔ صفحات و گزارش ابزار باقی است (تختهٔ وظایف SITE-001).
+- **وضعیت اعلامی:** انجام‌شده (کد فاز ۱۰۱) — پذیرش نهایی پس از سناریوی محیط پذیرش و فعال‌سازی TLS
+- **Commit:** [`1b7d6e5`](https://github.com/sjalilvand/special-spoon/commit/1b7d6e5bf174cbe77295242e80fb3a9c2ce75d8d) — کامیت پایهٔ مخزن — اسکواش تاریخچهٔ فازهای ۱ تا ۶۶<br>[`452d65a`](https://github.com/sjalilvand/special-spoon/commit/452d65a559233ba6cabf70d8253b94f238be6403) — feat(phase94): جدول ثبت‌نام‌شدگان + هم‌راستایی rosedoctor.ir<br>[`3dbcdd8`](https://github.com/sjalilvand/special-spoon/commit/3dbcdd8) — feat(seo): متای صفحه‌به‌صفحه + JSON-LD + sitemap پویا + مبنای https
+- **فایل‌های تغییرکرده/مربوطه:** `site/src/seo.ts` (جدید)، `site/index.html`، `site/public/robots.txt`، `site/public/sitemap.xml`، `site/package.json`، `deploy/gen_sitemap.mjs` (جدید)، `deploy/rosepsy-server-native.ps1` (هدر X-Robots-Tag)، `frontend/index.html`، متای ۹ صفحهٔ عمومی + noindex روی ۴ صفحهٔ خصوصی
+- **API:** GET /robots.txt | GET /sitemap.xml (پویا: /specialist/{id} از GET /api/v1/public/counselors + /academy/c/{slug} از GET /api/v1/academy/courses)
+- **تست خودکار:** ندارد — وارسی بیلد: `tsc --noEmit` سبز + `vite build` + اجرای `gen_sitemap.mjs` (مسیر fail-soft تأیید شد: ۷ نشانی ثابت در نبود API)
+- **تصویر/ویدئوی خروجی:** در انتظار شواهد — پس از فعال‌سازی TLS و ثبت در Search Console (تصویر کد به‌عنوان مدرک پذیرفته نیست)
+- **ملاحظات/محدودیت:** canonical/OG/Twitter روی همهٔ صفحات عمومی تعمیم یافت؛ JSON-LD ثابت (MedicalBusiness/WebSite) در index + پویا (Course/Person) در صفحات داده‌ای؛ sitemap پس از هر build از API تغذیه می‌شود؛ مبنای نشانی‌ها https است — تا فعال‌سازی TLS (SEC-05) ثبت در موتور جست‌وجو آغاز نشود. گزارش ابزار (Search Console/PageSpeed) پس از استقرار این نسخه در WEB-06 ثبت می‌شود.
 - **اظهارنظر کارفرما:** ☐ پذیرفته ☐ پذیرش مشروط ☐ رد ☐ نیازمند بررسی
 
 ### WEB-05 — CMS و کنترل انتشار محتوا
