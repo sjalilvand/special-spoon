@@ -1192,7 +1192,9 @@ function New-CaddyfileContent([string]$siteAddr, [string]$tlsNote) {
         request_body {
                 # فاز ۹۱ — فرم فراخوان تا ۷×۵MB فایل + payload + سربار multipart؛
                 # سقف ۱۵ مگابایتی قبلی، بارگذاری بزرگ را وسط استریم قطع می‌کرد
-                max_size 40MB
+                # فاز ۱۰۳ — آپلود ویدئو/PDF جلسات آکادمی تا ۲۰۰MB + سربار multipart؛
+                # سقف اپلیکیشنی هر endpoint جداگانه در FastAPI اعمال می‌شود
+                max_size 256MB
         }
         header {
                 X-Content-Type-Options "nosniff"

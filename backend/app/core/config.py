@@ -127,6 +127,10 @@ class Settings(BaseSettings):
     # B39 سند جامع - فایل امن (با آداپتور ADR-04: local پیش‌فرض، s3 برای تولید)
     upload_dir: str = "./uploads"
     max_upload_mb: int = 10
+    # فاز ۱۰۳ — آکادمی: سقف مستقل فایل جلسهٔ دوره (ویدئو/PDF/جزوه). سقف عمومی B39
+    # برای اسناد پرونده ۱۰MB می‌ماند؛ ویدئوی درس به سقف بزرگ‌تری نیاز دارد.
+    # (env: ACADEMY_MAX_UPLOAD_MB) — سقف بدنهٔ Caddy هم در قالب به 256MB رسیده است.
+    academy_max_upload_mb: int = 200
     download_ticket_seconds: int = 120
 
     # فاز ۲۹ - B10/B11: سفارش و پرداخت (تصمیم D02: درگاه پلاگین‌پذیر)

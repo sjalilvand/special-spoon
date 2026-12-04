@@ -271,3 +271,68 @@ export async function markWatched(sessionId: string, watched = true): Promise<vo
     body: JSON.stringify({ watched }),
   }).catch(() => undefined);
 }
+
+// ---------------------------------------------------------------- فاز ۱۰۳ — فایل‌های جلسهٔ دوره
+// فهرست فایل‌های هر جلسه (ویدئو/صوت/PDF/جزوه/زیرنویس/تمرین) — آدرس ذخیره‌سازی هرگز
+// در پاسخ نمی‌آید و محتوا فقط از endpoint دانلود کنترل‌شده با توکن سرو می‌شود؛
+// برای همین پخش/دانلود با blob در سمت مرورگر انجام می‌شود.
+export interface SessionFileInfo {
+  id: string;
+  kind: string; // video | audio | pdf | handout | subtitle | exercise | other
+  title: string;
+  original_name: string;
+  mime: string;
+  size_bytes: number;
+  scan_status: string; // clean | quarantined | ...
+  sort_order: number;
+}
+
+export async function fetchSessionFiles(courseId: string, sessionId: string): Promise<SessionFileInfo[]> {
+  const r = await fetch(`/api/v1/academy/courses/${courseId}/sessions/${sessionId}/files`, {
+    headers: { ...authHeaders() },
+  });
+  if (!r.ok) return [];
+  const d = await r.json().catch(() => null);
+  return ((d && d.files) ?? []) as SessionFileInfo[];
+}
+
+async function sessionFileBlob(file: SessionFileInfo): Promise<Blob> {
+  const r = await fetch(`/api/v1/academy/session-files/${file.id}/download`, {
+    headers: { ...authHeaders() },
+  });
+  if (!r.ok) {
+    const d = await r.json().catch(() => null);
+    throw new Error((d && d.detail) || "دریافت فایل ممکن نشد");
+  }
+  return r.blob();
+}
+
+export async function sessionFileBlobUrl(file: SessionFileInfo): Promise<string> {
+  const blob = await sessionFileBlob(file);
+  return URL.createObjectURL(blob);
+}
+
+function triggerDownload(url: string, name: string): void {
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+/** PDF/جزوه در تب جدید باز می‌شود؛ بقیه (ویدئو/صوت/سایر) دانلود می‌شوند. */
+export async function openSessionFile(file: SessionFileInfo): Promise<void> {
+  const url = await sessionFileBlobUrl(file);
+  const isViewable =
+    file.kind === "pdf" || file.kind === "handout" || file.kind === "exercise" ||
+    file.kind === "subtitle" || file.kind === "other";
+  if (isViewable) {
+    const w = window.open(url, "_blank");
+    if (!w) triggerDownload(url, file.original_name);
+  } else {
+    triggerDownload(url, file.original_name);
+  }
+  // revoke با تأخیر: اگر تب جدید به blob وابسته است، بلافاصله revoke نشود
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}

@@ -696,15 +696,19 @@ def upload_session_files(
         raise HTTPException(status_code=422, detail="تعداد sort_orders باید برابر تعداد فایل‌ها باشد")
 
     settings = get_settings()
+    # فاز ۱۰۳ — سقف مستقل آکادمی: ویدئوی درس با سقف ۱۰ مگابایتی اسناد پرونده (B39)
+    # جور نمی‌شود؛ این endpoint سقف خودش را از ACADEMY_MAX_UPLOAD_MB می‌خواند
+    # (پیش‌فرض ۲۰۰MB) و سقف بدنهٔ Caddy قالب هم 256MB است.
+    cap_bytes = settings.academy_max_upload_mb * 1024 * 1024
     created: list[CourseSessionFile] = []
     for i, uf in enumerate(files):
-        data = uf.file.read(settings.max_upload_bytes + 1)
+        data = uf.file.read(cap_bytes + 1)
         if len(data) == 0:
             raise HTTPException(status_code=422, detail=f"فایل «{uf.filename}» خالی است")
-        if len(data) > settings.max_upload_bytes:
+        if len(data) > cap_bytes:
             raise HTTPException(
                 status_code=413,
-                detail=f"حجم فایل «{uf.filename}» بیش از سقف مجاز ({settings.max_upload_mb} مگابایت) است",
+                detail=f"حجم فایل «{uf.filename}» بیش از سقف مجاز ({settings.academy_max_upload_mb} مگابایت) است",
             )
         mime = (uf.content_type or "application/octet-stream").split(";")[0].strip()
         name = (uf.filename or "بدون‌نام")[:255]

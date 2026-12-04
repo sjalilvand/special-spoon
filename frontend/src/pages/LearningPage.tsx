@@ -1,13 +1,17 @@
 // فاز ۳۴ - B33/B34/B35/B36 سند جامع: محتوا، دوره، آزمون و گواهی — روی دسته‌بندی B32
 import {
-  Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem, Paper,
-  Snackbar, Alert, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead,
-  TableRow, TextField, Typography,
+  Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress,
+  MenuItem, Paper, Snackbar, Alert, Stack, Tab, Table, TableBody, TableCell, TableContainer,
+  TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { errDetail } from "../api/client";
 import { fetchTopics, Topic } from "../api/topics";
+import {
+  deleteSessionFile, fetchSessionFiles, uploadSessionFiles,
+  type SessionFileInfo,
+} from "../api/academySessionFiles";
 import {
   AcademySaleOrder, Certificate, ContentItem, Course, CourseSession, Exam,
   Enrollment, ExamQuestion, createContent, createCourse, createCourseSession, createExam,
@@ -565,6 +569,8 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
   const [releaseDays, setReleaseDays] = useState("0");
   const [desc, setDesc] = useState("");
   const [editing, setEditing] = useState<CourseSession | null>(null);
+  // فاز ۱۰۳ — مدیریت فایل‌های هر جلسه (ویدئو/PDF/…)
+  const [filesFor, setFilesFor] = useState<CourseSession | null>(null);
   const qc = useQueryClient();
   const sessionsQuery = useQuery({
     queryKey: ["courses"],
@@ -624,6 +630,7 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
                     <TableCell>{(s.release_after_days ?? 0) > 0 ? `${fa(s.release_after_days)} روز` : "بلافاصله"}</TableCell>
                     <TableCell>
                       <Stack direction="row" spacing={0.5}>
+                        <Button size="small" color="secondary" onClick={() => setFilesFor(s)}>فایل‌ها</Button>
                         <Button size="small" onClick={() => setEditing(s)}>ویرایش</Button>
                         <Button size="small" color="error" onClick={() => onDelete(s.id)}>حذف</Button>
                       </Stack>
@@ -654,6 +661,11 @@ function SessionsDialog({ course, onClose, onAdd, onEdit, onDelete }: {
           <Button type="submit" variant="contained">افزودن جلسه</Button>
         </DialogActions>
       </form>
+
+      {/* فایل‌های جلسه (فاز ۱۰۳) */}
+      {filesFor && (
+        <SessionFilesDialog courseId={course.id} session={filesFor} onClose={() => setFilesFor(null)} />
+      )}
 
       {/* ویرایش جلسه */}
       <Dialog open={!!editing} onClose={() => setEditing(null)} maxWidth="sm" fullWidth>
@@ -895,6 +907,136 @@ function IssueDialog({ open, courses, exams, onClose, onSubmit }: {
           <Button type="submit" variant="contained">صدور</Button>
         </DialogActions>
       </form>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------- فایل‌های جلسه (فاز ۱۰۳ — ویدئو/PDF/جزوه/…)
+// الزام کارفرما: «امکان بارگذاری فایل‌های ویدیو یا PDF و ... در دورهٔ آموزشی».
+// بک‌اند (فاز ۱۰۰) چند فایل مستقل برای هر جلسه با کنترل دسترسی و اسکن AV دارد؛
+// این دیالوگ همان را در پنل فعال می‌کند. نوع فایل سمت سرور از mime حدس زده می‌شود.
+const SF_KIND_LABEL: Record<string, { label: string; color: "success" | "default" | "warning" | "error" | "info" | "secondary" }> = {
+  video: { label: "ویدئو", color: "secondary" },
+  audio: { label: "صوت", color: "info" },
+  pdf: { label: "PDF", color: "error" },
+  handout: { label: "جزوه", color: "success" },
+  subtitle: { label: "زیرنویس", color: "default" },
+  exercise: { label: "تمرین", color: "warning" },
+  other: { label: "سایر", color: "default" },
+};
+
+const sfScanChip = (s: string) => {
+  if (s === "clean") return <Chip size="small" color="success" label="سالم" variant="outlined" />;
+  if (s === "quarantined") return <Chip size="small" color="error" label="قرنطینه" />;
+  return <Chip size="small" label="در انتظار اسکن" variant="outlined" />;
+};
+
+function SessionFilesDialog({ courseId, session, onClose }: {
+  courseId: string;
+  session: CourseSession;
+  onClose: () => void;
+}) {
+  const qc = useQueryClient();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [pct, setPct] = useState<number | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const filesQuery = useQuery({
+    queryKey: ["session-files", courseId, session.id],
+    queryFn: () => fetchSessionFiles(courseId, session.id),
+  });
+  const upload = async (list: FileList | null) => {
+    if (!list || list.length === 0) return;
+    setErr(null); setBusy(true); setPct(0);
+    try {
+      await uploadSessionFiles(courseId, session.id, Array.from(list), (p) => setPct(p));
+      await qc.invalidateQueries({ queryKey: ["session-files", courseId, session.id] });
+    } catch (e) {
+      setErr(errDetail(e));
+    } finally {
+      setBusy(false); setPct(null);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  };
+  const remove = async (id: string) => {
+    setErr(null);
+    try {
+      await deleteSessionFile(id);
+      await qc.invalidateQueries({ queryKey: ["session-files", courseId, session.id] });
+    } catch (e) {
+      setErr(errDetail(e));
+    }
+  };
+  return (
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle>
+        فایل‌های جلسهٔ «{session.title}»{" "}
+        <Chip size="small" label="فقط برای خریدار دوره یا جلسهٔ رایگان سرو می‌شود" variant="outlined" />
+      </DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} mt={1}>
+          <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+            <Button variant="contained" disabled={busy} onClick={() => inputRef.current?.click()}>
+              بارگذاری فایل (ویدئو / صوت / PDF / جزوه / تمرین…)
+            </Button>
+            <input
+              ref={inputRef} type="file" multiple hidden
+              accept="video/*,audio/*,application/pdf,.vtt,.srt,.doc,.docx,.ppt,.pptx,.zip"
+              onChange={(e) => { void upload(e.target.files); }}
+            />
+            {busy && pct !== null && (
+              <>
+                <LinearProgress variant="determinate" value={pct} sx={{ flexGrow: 1, minWidth: 160, borderRadius: 99 }} />
+                <Typography variant="body2">{fa(pct)}٪</Typography>
+              </>
+            )}
+          </Stack>
+          <Typography variant="caption" color="text.secondary">
+            چند فایل را هم‌زمان انتخاب کنید؛ نوع فایل به‌طور خودکار تشخیص داده می‌شود. سقف هر فایل طبق
+            تنظیمات سرور است (متغیر ACADEMY_MAX_UPLOAD_MB، پیش‌فرض ۲۰۰ مگابایت).
+          </Typography>
+          {err && <Alert severity="error">{err}</Alert>}
+          <TableContainer component={Paper} variant="outlined">
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>نوع</TableCell><TableCell>عنوان / نام فایل</TableCell>
+                  <TableCell>حجم</TableCell><TableCell>اسکن AV</TableCell><TableCell> </TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {(filesQuery.data ?? []).map((f: SessionFileInfo) => {
+                  const k = SF_KIND_LABEL[f.kind] ?? SF_KIND_LABEL.other;
+                  return (
+                    <TableRow key={f.id}>
+                      <TableCell><Chip size="small" label={k.label} color={k.color} variant="outlined" /></TableCell>
+                      <TableCell sx={{ maxWidth: 260 }}>
+                        <Typography variant="body2" noWrap title={f.original_name}>{f.title || f.original_name}</Typography>
+                        <Typography variant="caption" color="text.secondary" sx={{ display: "block" }} noWrap>
+                          {f.original_name}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>{fa(Number((f.size_bytes / 1048576).toFixed(1)))} MB</TableCell>
+                      <TableCell>{sfScanChip(f.scan_status)}</TableCell>
+                      <TableCell>
+                        <Button size="small" color="error" disabled={busy} onClick={() => { void remove(f.id); }}>
+                          حذف
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+                {!filesQuery.data?.length && (
+                  <TableRow><TableCell colSpan={5}>هنوز فایلی برای این جلسه بارگذاری نشده است</TableCell></TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>بستن</Button>
+      </DialogActions>
     </Dialog>
   );
 }

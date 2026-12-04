@@ -4,7 +4,7 @@ import {
   Alert, Box, Button, Chip, Container, Divider, LinearProgress, Paper, Snackbar,
   Stack, Typography,
 } from "@mui/material";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { applySeo } from "../seo";
 import Header from "../components/Header";
@@ -12,26 +12,66 @@ import Footer from "../components/Footer";
 import AcademyAuthDialog from "../components/AcademyAuthDialog";
 import {
   addToCart, cartCount, fetchAcademyCourse, fetchAcademyMe, fetchAcademyMyCourse,
-  fetchVideoAccess, getStoredUser, getToken, markWatched,
+  fetchSessionFiles, fetchVideoAccess, getStoredUser, getToken, markWatched,
+  openSessionFile, sessionFileBlobUrl,
   CART_EVENT,
-  type AcademyCourseDetail, type AcademyMyCourse, type MyCourseDetail,
+  type AcademyCourseDetail, type AcademyMyCourse, type MyCourseDetail, type SessionFileInfo,
 } from "../academy";
 
 const fa = (n: number) => n.toLocaleString("fa-IR");
 
 type Episode = AcademyCourseDetail["episodes"][number] & { watched?: boolean; access?: string };
 
-function EpisodePlayer({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
+// فاز ۱۰۳ — برچسب و نشان فایل جلسه بر اساس kind سمت سرور
+function kindLabel(kind: string): string {
+  const map: Record<string, string> = {
+    video: "ویدئو", audio: "صوت", pdf: "PDF", handout: "جزوه",
+    subtitle: "زیرنویس", exercise: "تمرین", other: "فایل",
+  };
+  return map[kind] ?? "فایل";
+}
+
+function kindEmoji(kind: string): string {
+  const map: Record<string, string> = {
+    video: "🎬", audio: "🎧", pdf: "📕", handout: "📄", subtitle: "💬", exercise: "✍️", other: "📎",
+  };
+  return map[kind] ?? "📎";
+}
+
+function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; courseId: string; onClose: () => void }) {
   const [video, setVideo] = useState<{ kind: "mp4" | "embed"; url: string; title: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [watched, setWatched] = useState(false);
+  const [files, setFiles] = useState<SessionFileInfo[]>([]);
+  const [playing, setPlaying] = useState<{ url: string; kind: string; title: string } | null>(null);
+  const [fileErr, setFileErr] = useState<string | null>(null);
+  const blobRef = useRef<string | null>(null);
+
+  const playFile = async (f: SessionFileInfo) => {
+    setFileErr(null);
+    try {
+      const url = await sessionFileBlobUrl(f);
+      if (blobRef.current) URL.revokeObjectURL(blobRef.current);
+      blobRef.current = url;
+      setPlaying({ url, kind: f.kind, title: f.title || f.original_name });
+    } catch (e) {
+      setFileErr(e instanceof Error ? e.message : "خطا");
+    }
+  };
 
   useEffect(() => {
     setVideo(null); setError(null); setWatched(false);
+    setFiles([]); setPlaying(null); setFileErr(null);
     fetchVideoAccess(sessionId)
       .then((v) => setVideo(v))
       .catch((e) => setError(e instanceof Error ? e.message : "خطا"));
-  }, [sessionId]);
+    fetchSessionFiles(courseId, sessionId).then(setFiles).catch(() => undefined);
+  }, [sessionId, courseId]);
+
+  useEffect(() => () => { // پاک‌سازی blob هنگام بستن پخش‌کننده
+    if (blobRef.current) URL.revokeObjectURL(blobRef.current);
+    blobRef.current = null;
+  }, []);
 
   return (
     <Paper sx={{ position: "fixed", inset: 0, zIndex: 1300, bgcolor: "rgba(20,10,14,.94)", p: { xs: 1.5, md: 4 }, overflow: "auto" }}>
@@ -60,6 +100,55 @@ function EpisodePlayer({ sessionId, onClose }: { sessionId: string; onClose: () 
               {watched ? "دیده شد ✓" : "علامت‌گذاری «دیده شد»"}
             </Button>
           </Stack>
+        )}
+
+        {/* فاز ۱۰۳ — فایل‌های جلسه: پخش ویدئو/صوت داخل همین صفحه، مشاهده/دانلود بقیه */}
+        {files.length > 0 && (
+          <Box mt={2} sx={{ bgcolor: "rgba(255,255,255,.07)", borderRadius: 2, p: 1.5 }}>
+            <Typography variant="subtitle2" sx={{ color: "#F1F5F9", mb: 1 }}>
+              فایل‌های جلسه ({fa(files.length)})
+            </Typography>
+            <Stack spacing={0.75}>
+              {files.map((f) => (
+                <Stack key={f.id} direction="row" alignItems="center" spacing={1} useFlexGap flexWrap="wrap">
+                  <Box component="span" sx={{ fontSize: 16 }}>{kindEmoji(f.kind)}</Box>
+                  <Typography variant="body2" sx={{ color: "#E2E8F0", flexGrow: 1, minWidth: 180 }}>
+                    {f.title || f.original_name}
+                    <Box component="span" sx={{ color: "#94A3B8" }}>
+                      {" "}— {kindLabel(f.kind)} • {fa(Number((f.size_bytes / 1048576).toFixed(1)))} مگابایت
+                    </Box>
+                  </Typography>
+                  {f.scan_status === "quarantined" ? (
+                    <Chip size="small" label="در قرنطینه" color="error" />
+                  ) : f.kind === "video" || f.kind === "audio" ? (
+                    <Button size="small" variant="contained" color="secondary"
+                      onClick={() => { void playFile(f); }}>
+                      پخش
+                    </Button>
+                  ) : (
+                    <Button size="small" variant="outlined" color="secondary"
+                      onClick={() => { void openSessionFile(f).catch((e) => setFileErr(e instanceof Error ? e.message : "خطا")); }}>
+                      مشاهده/دانلود
+                    </Button>
+                  )}
+                </Stack>
+              ))}
+            </Stack>
+            {fileErr && <Alert severity="error" sx={{ mt: 1 }}>{fileErr}</Alert>}
+          </Box>
+        )}
+
+        {playing && playing.kind === "video" && (
+          <Box component="video" controls src={playing.url}
+            sx={{ width: "100%", borderRadius: 3, bgcolor: "#000", maxHeight: "60vh", mt: 2 }} />
+        )}
+        {playing && playing.kind === "audio" && (
+          <Box component="audio" controls src={playing.url} sx={{ width: "100%", mt: 2 }} />
+        )}
+        {playing && (playing.kind === "video" || playing.kind === "audio") && (
+          <Typography variant="caption" sx={{ color: "#94A3B8", display: "block", mt: 0.5, textAlign: "center" }}>
+            در حال پخش: {playing.title}
+          </Typography>
         )}
       </Container>
     </Paper>
@@ -347,7 +436,10 @@ export default function AcademyCoursePage() {
         </Box>
       )}
 
-      {playSession && <EpisodePlayer sessionId={playSession} onClose={() => { setPlaySession(null); void load(); }} />}
+      {playSession && course && (
+        <EpisodePlayer sessionId={playSession} courseId={course.id}
+          onClose={() => { setPlaySession(null); void load(); }} />
+      )}
 
       {trailerOpen && course?.trailer_url && (
         <Paper sx={{ position: "fixed", inset: 0, zIndex: 1300, bgcolor: "rgba(20,10,14,.94)", p: { xs: 1.5, md: 4 }, overflow: "auto" }}>
