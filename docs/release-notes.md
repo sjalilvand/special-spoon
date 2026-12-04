@@ -2,6 +2,14 @@
 
 نمایش خلاصه؛ شرح کامل هر فاز در پیام‌های commit مربوطه.
 
+## فاز ۱۰۰ — موج پنجم تکمیل سند اجرایی (REP-002 / AI-003 / FORM-004 — موج پایانی کد)
+- REP-002: خروجی Excel/PDF همهٔ گزارش‌های مدیریتی (ماژول ۱۲) — ``GET /reports/query/export.xlsx`` (گزارش‌ساز) + ``GET /reports/summary/export.xlsx`` و ``GET /reports/summary/export.pdf`` (گزارش مدیریتی فارسی RTL با فونت Vazirmatn — الگوی certificate_pdf) + ``GET /reports/admin-dashboard/export.xlsx`` (داشبورد مدیر)؛ CSV قبلی دست‌نخورده ماند؛ هر خروجی در Audit با رخداد ``report.exported`` ثبت می‌شود؛ سرویس جدید ``app/services/report_export.py`` (openpyxl + reportlab + arabic_reshaper + python-bidi).
+- AI-003: نسخه‌بندی Prompt + ارزیابی پاسخ دستیار (ماژول ۱۰) — جدول‌های ``ai_prompt_versions`` و ``ai_response_feedback`` و ستون ``ai_usage_logs.prompt_version_id`` (مایگریشن 0071)؛ نسخهٔ ۱ پیش‌فرض در نخستین مصرف به‌صورت idempotent ساخته می‌شود؛ ``GET/POST /ai/admin/prompts`` + ``POST /ai/admin/prompts/{id}/activate`` (غیرفعال‌سازی بقیهٔ نسخه‌های همان کلید — بازگشت‌پذیر) + ``POST /ai/feedback`` (امتیاز ۱..۵ + یادداشت، فقط صاحب تعامل یا مدیر) + ``GET /ai/admin/feedback`` (میانگین/توزیع/روند روزانه/آخرین یادداشت‌ها)؛ هر تعامل chat/agent به نسخهٔ فعال Prompt پیوند می‌خورد؛ Audit: ``ai.prompt_created/activated`` و ``ai.feedback_recorded``.
+- FORM-004: مقایسهٔ نتایج فرم در طول زمان (ماژول ۵) — ``GET /cases/{id}/assessments/compare``: ارسال‌های نهایی‌شده/تأییدشدهٔ هر فرم به ترتیب زمان + فیلدهای عددی مشترک دو ارسال متوالی با دلتا و جهت (up/down/flat) + شمار پاسخ‌ها؛ همان کنترل دسترسی بالینی (مشاور تخصیص‌یافته/ناظر فنی) و Audit ``assessment.compare_viewed``.
+- SEC-004 پشتیبانی: اسکریپت ``set_counselor_mobile.py`` — ثبت/نرمال‌سازی موبایل مشاور (با --national-id یا --username) + بازنشانی رمز تصادفی قوی/مشخص با ابطال نشست‌ها (برای ۴ مشاور بدون شمارهٔ هشدار seed).
+- تست‌ها: ``test_phase100_wave5.py`` (۶ تست) — مجموعهٔ کامل **۵۳۹ پاس، ۱ skip**؛ مایگریشن جدید: ``0071_ai_prompts_feedback``.
+- شاخهٔ کاری: ``feat/phase100-wave5``.
+
 ## فاز ۱۰۰ — موج چهارم تکمیل سند اجرایی (MOB-001 — اپ موبایل)
 - ورود پیامکی (MOB-001): ``LoginScreen`` دو حالته — رمز عبور یا کد یک‌بارمصرف (``/auth/otp/request`` + ``/auth/otp/verify`` با ``purpose=login``)؛ حساب‌های متصل به موبایل (از جمله حساب خودکار رزرو فاز ۶۹) بدون رمز وارد می‌شوند (ماژول ۱۴).
 - رزرو کامل نوبت در اپ: جریان ۴گامی ``BookingFlowScreen`` — خدمات فعال با تعرفه (``/public/services``) → مشاوران قابل رزرو با امتیاز و جست‌وجو (``/public/counselors``) → اسلات‌های آزاد روزانه (``/public/booking/slots``) → نگهداشت موقت با شمارش معکوس (``/public/booking-holds``) → فرم اطلاعات + تأیید موبایل با OTP (``purpose=booking``) → ثبت (``/public/consultation-requests``). رفت‌وبرگشت گام‌ها نگهداشت را آزاد می‌کند (DELETE best-effort) (ماژول ۱۴).

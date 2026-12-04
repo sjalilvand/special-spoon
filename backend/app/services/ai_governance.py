@@ -168,8 +168,13 @@ def record_usage(
     response_text: str = "",
     latency_ms: int | None = None,
     usage: dict | None = None,
+    prompt_version_id: uuid.UUID | None = None,
 ) -> AiUsageLog:
-    """ثبت مصرف یک تعامل — توکن واقعی مدل (usage) در اولویت، وگرنه تخمین."""
+    """ثبت مصرف یک تعامل — توکن واقعی مدل (usage) در اولویت، وگرنه تخمین.
+
+    فاز ۱۰۰ موج ۵ (AI-003): ``prompt_version_id`` نسخهٔ Prompt فعالِ زمان
+    تعامل را ثبت می‌کند تا پاسخ‌ها به نسخهٔ خودشان قابل‌ردیابی باشند.
+    """
     s = get_settings()
     feature = (feature or "chat").lower()
     if feature not in FEATURES:
@@ -193,6 +198,7 @@ def record_usage(
         total_tokens=total_tokens,
         cost_irr=cost,
         latency_ms=latency_ms,
+        prompt_version_id=prompt_version_id,
     )
     db.add(row)
     db.commit()

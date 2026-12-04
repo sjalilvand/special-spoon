@@ -967,3 +967,107 @@ def report_consistency(
         "all_ok": all(c["status"] == "ok" for c in checks),
         "items": checks,
     }
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۰ موج ۵ - REP-002: خروجی Excel/PDF همهٔ گزارش‌های مدیریتی
+# ---------------------------------------------------------------------------
+
+def _export_response(db: Session, content: bytes, filename: str, media_type: str, actor, meta: str) -> Response:
+    """پاسخ فایل + ثبت رخداد خروجی در Audit Log (بند ۳-۳ سند ماژول ۳)."""
+    record_audit(
+        db=db,
+        action="report.exported",
+        actor_user_id=actor.id,
+        entity_type="report",
+        entity_id=meta,
+    )
+    return Response(
+        content=content,
+        media_type=media_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.get("/reports/query/export.xlsx")
+def report_query_export_xlsx(
+    dataset: str,
+    group_by: str = "status",
+    metric: str = "count",
+    days: int = Query(default=30, ge=1, le=3650),
+    date_from: str | None = Query(default=None, max_length=10),
+    date_to: str | None = Query(default=None, max_length=10),
+    status: str | None = Query(default=None, max_length=400),
+    counselor_id: str | None = Query(default=None, max_length=64),
+    test_id: str | None = Query(default=None, max_length=64),
+    limit: int = Query(default=200, ge=1, le=500),
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> Response:
+    """خروجی Excel همان گزارش گزارش‌ساز (REP-002) — Audit report.exported."""
+    from app.services import report_export
+
+    _require_report_access(actor)
+    data = _run_report(db, dataset, group_by, metric, days, date_from, date_to,
+                       status, counselor_id, test_id, limit)
+    content = report_export.result_to_xlsx(data)
+    return _export_response(
+        db, content, "rosedoctor-report.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        actor, f"query:{dataset}:{group_by}:{metric}",
+    )
+
+
+@router.get("/reports/summary/export.xlsx")
+def report_summary_export_xlsx(
+    days: int = Query(default=30, ge=1, le=365),
+    counselor_id: uuid.UUID | None = Query(default=None),
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> Response:
+    """خروجی Excel داشبورد خلاصهٔ بند ۱۵ — بدون دادهٔ بالینی فردی."""
+    from app.services import report_export
+
+    data = report_summary(days=days, counselor_id=counselor_id, db=db, actor=actor)
+    content = report_export.sections_to_xlsx("خلاصهٔ گزارش مدیریتی", data)
+    return _export_response(
+        db, content, "rosedoctor-summary.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        actor, f"summary:{days}",
+    )
+
+
+@router.get("/reports/summary/export.pdf")
+def report_summary_export_pdf(
+    days: int = Query(default=30, ge=1, le=365),
+    counselor_id: uuid.UUID | None = Query(default=None),
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> Response:
+    """گزارش مدیریتی PDF (REP-002) — فارسی RTL با فونت Vazirmatn."""
+    from app.services import report_export
+
+    data = report_summary(days=days, counselor_id=counselor_id, db=db, actor=actor)
+    content = report_export.summary_to_pdf(
+        "گزارش خلاصهٔ مدیریتی مرکز مشاوره رز", data,
+        meta={"پنجره": f"{days} روز", "کاربر": actor.display_name},
+    )
+    return _export_response(db, content, "rosedoctor-summary.pdf", "application/pdf", actor, f"summary-pdf:{days}")
+
+
+@router.get("/reports/admin-dashboard/export.xlsx")
+def admin_dashboard_export_xlsx(
+    days: int = Query(default=30, ge=1, le=365),
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> Response:
+    """خروجی Excel داشبورد مدیر (B24) — تجمیعی و بی‌نام."""
+    from app.services import report_export
+
+    data = admin_dashboard(days=days, db=db, actor=actor)
+    content = report_export.sections_to_xlsx("داشبورد مدیر", data)
+    return _export_response(
+        db, content, "rosedoctor-admin-dashboard.xlsx",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        actor, f"admin-dashboard:{days}",
+    )

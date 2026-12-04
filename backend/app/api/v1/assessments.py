@@ -519,3 +519,122 @@ def counselor_worklist(db: Session = Depends(get_db), actor=Depends(require_role
             "updated_at": a.updated_at.isoformat() if a.updated_at else None,
         })
     return {"items": items}
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۰ موج ۵ - FORM-004: مقایسهٔ نتایج فرم در طول زمان
+# ---------------------------------------------------------------------------
+
+def _numeric_answers(answers: dict | None) -> dict[str, float]:
+    """استخراج مقادیر عددی پاسخ‌ها (کلید → عدد) برای مقایسهٔ بین دو نوبت پر کردن."""
+    out: dict[str, float] = {}
+    for k, v in (answers or {}).items():
+        if isinstance(v, bool):
+            out[k] = 1.0 if v else 0.0
+        elif isinstance(v, (int, float)):
+            out[k] = float(v)
+        elif isinstance(v, str):
+            s = v.replace(",", "").replace("،", "").strip()
+            try:
+                out[k] = float(s)
+            except ValueError:
+                continue
+    return out
+
+
+@router.get("/cases/{case_id}/assessments/compare")
+def case_assessments_compare(
+    case_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles(*CLINICAL_ROLES)),
+) -> dict:
+    """مقایسهٔ نتایج هر فرم در طول زمان برای یک پرونده (گزارش شکاف ماژول ۵).
+
+    برای هر فرم، ارسال‌های نهایی‌شده/تأییدشده به ترتیب زمان مرتب می‌شود؛
+    فیلدهای عددی مشترک بین دو ارسال متوالی، دلتا می‌گیرند (روند صعود/نزول)؛
+    فقط مشاور تخصیص‌یافته یا ناظر فنی (همان کنترل _clinical_access).
+    """
+    case = db.get(Case, case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="پرونده یافت نشد")
+    _clinical_access(db, actor, case)
+
+    rows = db.scalars(
+        select(Assessment)
+        .where(
+            Assessment.case_id == case.id,
+            Assessment.status.in_((AssessmentStatus.FINALIZED, AssessmentStatus.PENDING_REVIEW, AssessmentStatus.APPROVED)),
+        )
+        .order_by(Assessment.created_at, Assessment.version_no)
+        .limit(200)
+    ).all()
+    by_form: dict[str, list[Assessment]] = {}
+    form_meta: dict[str, tuple[str | None, int | None]] = {}
+    for a in rows:
+        fv = db.get(FormVersion, a.form_version_id)
+        code = fv.form_code if fv else "—"
+        by_form.setdefault(code, []).append(a)
+        meta = FORM_REGISTRY.get(code)
+        form_meta[code] = (meta.title if meta else None, fv.version if fv else None)
+
+    series: list[dict] = []
+    for code, items in by_form.items():
+        title, max_form_version = form_meta.get(code, (None, None))
+        subs: list[dict] = []
+        numeric_series: dict[str, list[float]] = {}
+        for a in items:
+            nums = _numeric_answers(a.answers)
+            for k, v in nums.items():
+                numeric_series.setdefault(k, []).append(v)
+            subs.append({
+                "assessment_id": str(a.id),
+                "status": a.status,
+                "version_no": a.version_no,
+                "form_version": (db.get(FormVersion, a.form_version_id).version if a.form_version_id else None),
+                "finalized_at": a.finalized_at.isoformat() if a.finalized_at else None,
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+                "answered_count": len((a.answers or {})),
+                "numeric_values": nums,
+            })
+        # دلتای مقادیر عددی مشترک بین ارسال متوالی
+        deltas: list[dict] = []
+        for i in range(1, len(subs)):
+            prev, cur = subs[i - 1]["numeric_values"], subs[i]["numeric_values"]
+            common = sorted(set(prev) & set(cur))
+            if not common:
+                continue
+            deltas.append({
+                "from_finalized_at": subs[i - 1]["finalized_at"],
+                "to_finalized_at": subs[i]["finalized_at"],
+                "fields": [
+                    {
+                        "key": k,
+                        "from": prev[k],
+                        "to": cur[k],
+                        "delta": round(cur[k] - prev[k], 2),
+                        "direction": "up" if cur[k] > prev[k] else "down" if cur[k] < prev[k] else "flat",
+                    }
+                    for k in common
+                ],
+            })
+        series.append({
+            "form_code": code,
+            "form_title": title,
+            "max_form_version": max_form_version,
+            "submissions_count": len(subs),
+            "submissions": subs,
+            "numeric_deltas": deltas,
+            "trend_note": (
+                "حداقل دو ارسال نهایی‌شده برای مقایسه لازم است" if len(subs) < 2
+                else "مقایسهٔ آخرین دو ارسال در numeric_deltas انجام شد"
+            ),
+        })
+    record_audit(db, action="assessment.compare_viewed", actor_user_id=actor.id,
+                 entity_type="case", entity_id=str(case.id))
+    db.commit()
+    return {
+        "case_id": str(case.id),
+        "case_number": case.case_number,
+        "forms_count": len(series),
+        "forms": series,
+    }

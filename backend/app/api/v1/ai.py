@@ -27,9 +27,11 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_db, require_roles
 from app.models.agent import AgentMessage, AgentSession
+from app.models.ai import AiUsageLog
 from app.models.user import User
 from app.services import ai_assistant as ai
 from app.services import ai_governance as gov
+from app.services import ai_prompts as prompts
 from app.services.agent import engine as agent_engine
 from app.services.agent import provider as agent_provider
 from app.services.agent.tools import build_registry
@@ -75,8 +77,10 @@ def ai_chat(
     if not ai.check_rate_limit(actor.id):
         raise HTTPException(status_code=429, detail="سقف پیام‌های دستیار پر شد؛ کمی بعد تلاش کنید")
     _ensure_ai_usage(db, actor)
+    # فاز ۱۰۰ موج ۵ - AI-003: نسخهٔ فعال Prompt برای این تعامل ردیابی می‌شود
+    pv = prompts.ensure_active_prompt(db, prompts.PROMPT_KEY)
     result = ai.chat(db, actor.id, payload.message)
-    gov.record_usage(
+    usage_row = gov.record_usage(
         db,
         user_id=actor.id,
         feature="chat",
@@ -84,12 +88,15 @@ def ai_chat(
         prompt_text=payload.message,
         response_text=result.response,
         latency_ms=result.latency_ms,
+        prompt_version_id=pv.id,
     )
     return {
         "response": result.response,
         "provider": result.provider,
         "disclaimer": result.disclaimer,
         "latency_ms": result.latency_ms,
+        "usage_log_id": str(usage_row.id),
+        "prompt_version": pv.version,
     }
 
 
@@ -170,7 +177,8 @@ def agent_chat(
         db.refresh(session)
 
     result = agent_engine.run_turn(db, actor, session, payload.message)
-    gov.record_usage(
+    pv = prompts.ensure_active_prompt(db, "agent.system")
+    usage_row = gov.record_usage(
         db,
         user_id=actor.id,
         feature="agent",
@@ -178,6 +186,7 @@ def agent_chat(
         prompt_text=payload.message,
         response_text=result.response,
         latency_ms=result.latency_ms,
+        prompt_version_id=pv.id,
     )
     return {
         "session_id": str(session.id),
@@ -326,3 +335,109 @@ def ai_admin_usage(
     for u in summary["top_users"]:
         u["display_name"] = names.get(u["user_id"])
     return summary
+
+
+# ============================================================================
+# فاز ۱۰۰ موج ۵ - AI-003: ارزیابی پاسخ + نسخه‌بندی Prompt
+# ============================================================================
+
+
+class FeedbackPayload(BaseModel):
+    usage_log_id: uuid.UUID
+    rating: int = Field(ge=1, le=5)
+    note: str | None = Field(default=None, max_length=2000)
+
+
+class PromptCreatePayload(BaseModel):
+    key: str = Field(min_length=1, max_length=100, pattern=r"^[a-z][a-z0-9_.-]*$")
+    prompt_text: str = Field(min_length=5, max_length=20000)
+    title: str | None = Field(default=None, max_length=200)
+    params: dict | None = None
+
+
+@router.post("/ai/feedback", status_code=201)
+def ai_feedback(
+    payload: FeedbackPayload,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """ارزیابی یک تعامل دستیار (امتیاز ۱..۵ + یادداشت اختیاری).
+
+    فقط صاحب تعامل یا مدیر سامانه مجاز است؛ هر ارزیابی در Audit ثبت می‌شود.
+    """
+    row = db.get(AiUsageLog, payload.usage_log_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="تعامل یافت نشد")
+    is_admin = "SYSTEM_ADMIN" in {r.code for r in actor.roles}
+    if row.user_id != actor.id and not is_admin:
+        raise HTTPException(status_code=403, detail="فقط صاحب تعامل یا مدیر سامانه می‌تواند ارزیابی ثبت کند")
+    fb = prompts.add_feedback(
+        db, usage_log_id=row.id, rating=payload.rating, note=payload.note, evaluator=actor
+    )
+    from app.services.audit import record_audit
+
+    record_audit(db, action="ai.feedback_recorded", actor_user_id=actor.id,
+                 entity_type="ai_usage_log", entity_id=str(row.id))
+    db.commit()
+    return {"id": str(fb.id), "rating": fb.rating, "usage_log_id": str(row.id)}
+
+
+@router.get("/ai/admin/prompts")
+def ai_admin_prompts_list(
+    key: str | None = Query(default=None, max_length=100),
+    db: Session = Depends(get_db),
+    _actor: User = Depends(require_roles("SYSTEM_ADMIN")),
+) -> dict:
+    """فهرست نسخه‌های Prompt + نسخهٔ فعال (بدون هیچ کلید سرویس)."""
+    items = [prompts.prompt_out(v) for v in prompts.list_versions(db, key)]
+    return {"items": items}
+
+
+@router.post("/ai/admin/prompts", status_code=201)
+def ai_admin_prompts_create(
+    payload: PromptCreatePayload,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles("SYSTEM_ADMIN")),
+) -> dict:
+    """ثبت نسخهٔ جدید Prompt (draft) — فعال‌سازی جداگانه است (بازگشت‌پذیری)."""
+    if payload.key not in prompts.ALLOWED_KEYS:
+        raise HTTPException(status_code=422, detail="کلید Prompt مجاز نیست")
+    row = prompts.create_version(
+        db, actor=actor, key=payload.key, prompt_text=payload.prompt_text,
+        title=payload.title, params=payload.params,
+    )
+    from app.services.audit import record_audit
+
+    record_audit(db, action="ai.prompt_created", actor_user_id=actor.id,
+                 entity_type="ai_prompt_version", entity_id=str(row.id))
+    db.commit()
+    return prompts.prompt_out(row)
+
+
+@router.post("/ai/admin/prompts/{version_id}/activate")
+def ai_admin_prompts_activate(
+    version_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles("SYSTEM_ADMIN")),
+) -> dict:
+    """فعال‌سازی نسخهٔ Prompt (غیرفعال‌سازی بقیهٔ نسخه‌های همان کلید — بازگشت آسان)."""
+    try:
+        row = prompts.activate_version(db, actor=actor, version_id=version_id)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    from app.services.audit import record_audit
+
+    record_audit(db, action="ai.prompt_activated", actor_user_id=actor.id,
+                 entity_type="ai_prompt_version", entity_id=str(row.id))
+    db.commit()
+    return prompts.prompt_out(row)
+
+
+@router.get("/ai/admin/feedback")
+def ai_admin_feedback(
+    days: int = Query(default=30, ge=1, le=365),
+    db: Session = Depends(get_db),
+    _actor: User = Depends(require_roles("SYSTEM_ADMIN")),
+) -> dict:
+    """گزارش ارزیابی پاسخ دستیار: میانگین، توزیع، روند روزانه و آخرین یادداشت‌ها."""
+    return prompts.feedback_summary(db, days=days)
