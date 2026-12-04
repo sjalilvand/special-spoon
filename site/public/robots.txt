@@ -6,4 +6,4 @@ Allow: /
 Disallow: /panel/
 Disallow: /api/
 
-Sitemap: http://rosedoctor.ir/sitemap.xml
+Sitemap: https://rosedoctor.ir/sitemap.xml

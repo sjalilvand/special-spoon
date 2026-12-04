@@ -3,6 +3,7 @@ import {
   Alert, Box, Button, Chip, Container, LinearProgress, Paper, Stack, Typography,
 } from "@mui/material";
 import { useEffect, useState } from "react";
+import { applySeo } from "../seo";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -52,7 +53,8 @@ export default function AcademyMyPage() {
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    document.title = "دوره‌های من | آکادمی رز دکتر";
+    // فاز ۱۰۱ — سئو: صفحهٔ شخصی کاربر؛ ایندکس نشود
+    applySeo({ title: "دوره‌های من | آکادمی رز دکتر", path: "/academy/my", noindex: true });
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

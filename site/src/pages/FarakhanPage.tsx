@@ -12,6 +12,7 @@ import {
   Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { applySeo } from "../seo";
 import {
   FarakhanServerError, fetchFarakhanCaptcha, fetchFarakhanCounties, fetchFarakhanMeta,
   fetchFarakhanProvinces, FarakhanValidationError,
@@ -242,6 +243,15 @@ function FilePicker({
 }
 
 export default function FarakhanPage() {
+  // فاز ۱۰۱ — سئو: صفحهٔ عمومی فراخوان همکاری (بند WEB-04)
+  useEffect(() => {
+    applySeo({
+      title: "فراخوان همکاری مشاوران | رز دکتر",
+      description:
+        "فرم ثبت‌نام همکاری با کلینیک‌های رز دکتر برای مشاوران و روان‌شناسان؛ بدون نیاز به ورود، با اعتبارسنجی کامل مدارک.",
+      path: "/farakhan",
+    });
+  }, []);
   const [meta, setMeta] = useState<FarakhanMeta | null>(null);
   const [provinces, setProvinces] = useState<FarakhanLocationOption[]>([]);
   const [counties, setCounties] = useState<FarakhanLocationOption[]>([]);

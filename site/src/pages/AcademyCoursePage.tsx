@@ -6,6 +6,7 @@ import {
 } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
+import { applySeo } from "../seo";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import AcademyAuthDialog from "../components/AcademyAuthDialog";
@@ -126,7 +127,25 @@ export default function AcademyCoursePage() {
     try {
       const c = await fetchAcademyCourse(slug);
       setCourse(c);
-      document.title = `${c.title} | آکادمی رز دکتر`;
+      // فاز ۱۰۱ — سئو: متای دوره + اسکیمای Course (بند WEB-04)
+      applySeo({
+        title: `${c.title} | آکادمی رز دکتر`,
+        description: c.summary ?? undefined,
+        path: `/academy/c/${c.slug}`,
+        jsonLd: {
+          "@context": "https://schema.org",
+          "@type": "Course",
+          name: c.title,
+          description: c.summary ?? undefined,
+          url: `https://rosedoctor.ir/academy/c/${c.slug}`,
+          inLanguage: "fa",
+          provider: {
+            "@type": "Organization",
+            name: "آکادمی رز دکتر",
+            url: "https://rosedoctor.ir/",
+          },
+        },
+      });
       if (getToken()) {
         try {
           const m = await fetchAcademyMyCourse(c.id);

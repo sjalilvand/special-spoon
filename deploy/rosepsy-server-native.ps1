@@ -1209,6 +1209,9 @@ function New-CaddyfileContent([string]$siteAddr, [string]$tlsNote) {
                 }
                 @apinostore path /api/*
                 header @apinostore Cache-Control "no-store"
+                # فاز ۱۰۱ — بند WEB-04: پاسخ‌های API ایندکس نشوند (حتی برای ربات‌های
+                # نادیده‌گیرندهٔ robots.txt — هدر X-Robots-Tag برای همهٔ کراولرها ارسال می‌شود)
+                header X-Robots-Tag "noindex"
         }
 
         # رفع ۱.۰.۲۳: در نحو Caddyfile اولین آرگومانِ آغازشده با «/» در redir یک
@@ -1237,6 +1240,8 @@ function New-CaddyfileContent([string]$siteAddr, [string]$tlsNote) {
                 header X-Content-Type-Options "nosniff"
                 header X-Frame-Options "DENY"
                 header Referrer-Policy "strict-origin-when-cross-origin"
+                # فاز ۱۰۱ — بند WEB-04: پنل مدیریت در موتور جست‌وجو ایندکس نشود
+                header X-Robots-Tag "noindex, nofollow"
                 file_server
         }
 

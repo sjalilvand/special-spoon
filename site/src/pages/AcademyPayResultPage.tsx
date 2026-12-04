@@ -4,6 +4,7 @@ import {
   Alert, Box, Button, Container, Paper, Stack, Typography,
 } from "@mui/material";
 import { useEffect, useState } from "react";
+import { applySeo } from "../seo";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -20,7 +21,8 @@ export default function AcademyPayResultPage() {
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    document.title = "نتیجهٔ پرداخت | آکادمی رز دکتر";
+    // فاز ۱۰۱ — سئو: نتیجهٔ پرداخت خصوصی است؛ ایندکس نشود
+    applySeo({ title: "نتیجهٔ پرداخت | آکادمی رز دکتر", path: "/academy/pay/result", noindex: true });
     if (orderId && getToken()) {
       academyOrderStatus(orderId)
         .then(setOrder)

@@ -11,6 +11,7 @@ import {
 } from "@mui/material";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { applySeo } from "../seo";
 import {
   createBookingHold, fetchBookingSlots, fetchCounselorReviews, fetchPublicCounselor,
   fetchPublicServices, postConsultation, postCounselorReview, releaseBookingHold,
@@ -152,7 +153,26 @@ export default function SpecialistPage() {
   useEffect(() => {
     if (!id) { setNotFound(true); return; }
     fetchPublicCounselor(id)
-      .then((p) => { setProfile(p); loadSlots(p.id); loadReviews(p.id); })
+      .then((p) => {
+        setProfile(p); loadSlots(p.id); loadReviews(p.id);
+        // فاز ۱۰۱ — سئو: متای پروفایل متخصص + اسکیمای Person (بند WEB-04)
+        applySeo({
+          title: `${p.name} | متخصص مشاوره و روان‌درمانی در رز دکتر`,
+          description:
+            [p.professional_title, p.specialty, p.branch_name ? `شعبهٔ ${p.branch_name}` : ""]
+              .filter(Boolean)
+              .join(" — ") || undefined,
+          path: `/specialist/${id}`,
+          jsonLd: {
+            "@context": "https://schema.org",
+            "@type": "Person",
+            name: p.name,
+            jobTitle: p.specialty ?? undefined,
+            worksFor: { "@type": "Organization", name: "رز دکتر" },
+            url: `https://rosedoctor.ir/specialist/${id}`,
+          },
+        });
+      })
       .catch(() => setNotFound(true));
     fetchPublicServices().then(setServices).catch(() => setServices([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps

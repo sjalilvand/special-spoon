@@ -11,6 +11,7 @@ import {
   Stack, Typography, Button,
 } from "@mui/material";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { applySeo } from "../seo";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { fetchClinicsMap } from "../api";
@@ -130,6 +131,16 @@ export default function ClinicsPage() {
   // بارگذاری داده
   useEffect(() => {
     fetchClinicsMap().then((xs) => setItems(xs)).catch(() => setError(clinics.errorText));
+  }, []);
+
+  // فاز ۱۰۱ — سئو: عنوان/توضیح/canonical صفحهٔ نقشهٔ کلینیک‌ها (بند WEB-04)
+  useEffect(() => {
+    applySeo({
+      title: "کلینیک‌ها و شعب رز دکتر | نقشهٔ شعب سراسر کشور",
+      description:
+        "نشانی، تلفن و ساعات کاری کلینیک‌های رز دکتر در استان‌ها؛ روی نقشه شعبهٔ نزدیک خود را پیدا کنید و نوبت مشاوره بگیرید.",
+      path: "/clinics",
+    });
   }, []);
 
   // ساخت نقشه + نشانگرها (به‌محض در دست بودن داده — div نقشه شرطی است)

@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
 import { fetchPublicCounselors } from "../api";
 import type { PublicCounselor } from "../api";
+import { applySeo } from "../seo";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 
@@ -54,6 +55,16 @@ export default function BookingPage() {
       })
       .catch(() => setCounselors([]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // فاز ۱۰۱ — سئو: صفحهٔ فهرست متخصصان و رزرو نوبت (بند WEB-04)
+  useEffect(() => {
+    applySeo({
+      title: "رزرو نوبت آنلاین مشاوره و روان‌درمانی | رز دکتر",
+      description:
+        "فهرست متخصصان قابل رزرو رز دکتر بر اساس استان؛ نوبت روان‌درمانی و مشاوره فردی را آنلاین رزرو کنید.",
+      path: "/booking",
+    });
   }, []);
 
   const provinces = useMemo(() => {

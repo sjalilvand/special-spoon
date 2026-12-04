@@ -11,6 +11,8 @@ import {
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { payRules } from "../content/payRules";
+import { useEffect } from "react";
+import { applySeo } from "../seo";
 
 interface RuleSection {
   icon: string;
@@ -21,6 +23,14 @@ interface RuleSection {
 const SECTIONS: RuleSection[] = payRules.sections as RuleSection[];
 
 export default function PaymentRulesPage() {
+  useEffect(() => {
+    applySeo({
+      title: "قوانین پرداخت و استرداد وجه | رز دکتر",
+      description:
+        "قوانین رسمی پرداخت، نوبت‌دهی و استرداد وجه در کلینیک رز دکتر؛ شفافیت مالی پیش از رزرو نوبت مشاوره.",
+      path: "/payment-rules",
+    });
+  }, []);
   return (
     <Box>
       <Header />

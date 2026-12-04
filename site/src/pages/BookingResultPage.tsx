@@ -10,6 +10,7 @@ import {
 import { FormEvent, useEffect, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
 import { postCounselorReview } from "../api";
+import { applySeo } from "../seo";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 
@@ -24,6 +25,11 @@ export default function BookingResultPage() {
   const req = sp.get("req");
   const token = sp.get("token") ?? "";
   const success = state === "success";
+
+  // فاز ۱۰۱ — سئو: نتیجهٔ پرداخت/رزرو دادهٔ شخصی دارد؛ ایندکس نشود (بند WEB-04)
+  useEffect(() => {
+    applySeo({ title: "نتیجهٔ رزرو | رز دکتر", path: "/booking/result", noindex: true });
+  }, []);
 
   // فرم ثبت نظر (توکن از URL)
   const [counselorId, setCounselorId] = useState<string>("");

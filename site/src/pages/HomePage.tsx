@@ -15,8 +15,18 @@ import Hero from "../components/Hero";
 import Services from "../components/Services";
 import Stats from "../components/Stats";
 import Testimonials from "../components/Testimonials";
+import { useEffect } from "react";
+import { applySeo } from "../seo";
 
 export default function HomePage() {
+  useEffect(() => {
+    applySeo({
+      title: "رز دکتر | کلینیک مشاوره و روان‌درمانی؛ نوبت‌دهی آنلاین",
+      description:
+        "رزرو نوبت آنلاین روان‌درمانی و مشاوره در کلینیک رز دکتر با تیمی از مشاوران متخصص در شعب سراسر کشور؛ محیطی امن و محرمانه.",
+      path: "/",
+    });
+  }, []);
   return (
     <Box>
       <Header />

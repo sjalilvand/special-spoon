@@ -2,6 +2,7 @@
 import { Box, Card, CardContent, CardMedia, Chip, Container, Paper, Skeleton, Stack, Typography, Button } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
+import { applySeo } from "../seo";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { CART_EVENT, addToCart, cartCount, fetchAcademyCourses, getStoredUser, type AcademyCourseSummary } from "../academy";
@@ -21,7 +22,12 @@ export default function AcademyPage() {
   const [user, setUser] = useState(getStoredUser());
 
   useEffect(() => {
-    document.title = "آکادمی رز دکتر | آموزش روان‌شناسی";
+    applySeo({
+      title: "آکادمی رز دکتر | آموزش روان‌شناسی و دوره‌های آنلاین",
+      description:
+        "دوره‌های آنلاین روان‌شناسی آکادمی رز دکتر با ویدئو، جزوه و آزمون؛ ثبت‌نام ساده و گواهی پس از قبولی.",
+      path: "/academy",
+    });
     fetchAcademyCourses()
       .then(setCourses)
       .catch((e) => setError(e instanceof Error ? e.message : "خطا"));

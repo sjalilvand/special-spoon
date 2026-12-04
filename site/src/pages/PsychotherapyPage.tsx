@@ -2,8 +2,18 @@ import { Box, Button, Container, Paper, Stack, Typography } from "@mui/material"
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { psycho } from "../content/psycho";
+import { useEffect } from "react";
+import { applySeo } from "../seo";
 
 export default function PsychotherapyPage() {
+  useEffect(() => {
+    applySeo({
+      title: "روان‌درمانی در رز دکتر | رویکردها و خدمات درمانی",
+      description:
+        "خدمات روان‌درمانی رز دکتر؛ رویکردهای درمانی تخصصی برای اضطراب، افسردگی و مسائل بین‌فردی با جلسات حضوری و آنلاین.",
+      path: "/services/psychotherapy",
+    });
+  }, []);
   return (
     <Box>
       <Header />

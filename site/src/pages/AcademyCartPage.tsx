@@ -3,6 +3,7 @@ import {
   Alert, Box, Button, Chip, Container, Divider, Paper, Stack, Typography,
 } from "@mui/material";
 import { useCallback, useEffect, useState } from "react";
+import { applySeo } from "../seo";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
@@ -37,7 +38,8 @@ export default function AcademyCartPage() {
 
   useEffect(() => {
     window.scrollTo(0, 0);
-    document.title = "سبد خرید | آکادمی رز دکتر";
+    // فاز ۱۰۱ — سئو: سبد خرید خصوصی است؛ ایندکس نشود (applySeo عنوان را هم تنظیم می‌کند)
+    applySeo({ title: "سبد خرید | آکادمی رز دکتر", path: "/academy/cart", noindex: true });
     reload();
     fetchAcademyCourses().then(setCourses).catch(() => setCourses([]));
     const onCart = () => reload();
