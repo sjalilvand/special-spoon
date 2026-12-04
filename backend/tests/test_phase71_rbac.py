@@ -52,7 +52,9 @@ def test_default_seed_replicates_current_menus(client: TestClient, env):
     cou = _menus_of(client, login(client, "t_counsa"))
     assert cou.get("worklist") == "edit"
     assert cou.get("cases") == "edit"
-    assert cou.get("psych-attempts") == "read"
+    # فاز ۱۰۰ موج ۳ - TEST-003: مشاور/ناظر علمی نتیجهٔ آزمون را تأیید/رد می‌کند
+    # → سطح پیش‌فرض منو به «ویرایش» ارتقا یافت
+    assert cou.get("psych-attempts") == "edit"
     assert "applicants" not in cou
 
     sup = _menus_of(client, login(client, "t_super"))

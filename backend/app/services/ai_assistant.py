@@ -34,6 +34,8 @@ from app.models.appointment import Appointment, AppointmentStatus
 from app.models.catalog import Service, ServiceStatus
 from app.models.payment import Order
 from app.models.topics import ServiceTopic
+# فاز ۱۰۰ موج ۳ - AI-001: ماسک دادهٔ حساس در پاسخ/لاگ دستیار (مرز پرونده)
+from app.services.ai_governance import redact_sensitive
 
 RATE_LIMIT_PER_MINUTE = 30
 
@@ -142,6 +144,8 @@ def chat(db: Session, user_id: uuid.UUID | None, message: str) -> ChatResult:
     if answer is None:
         answer = _rule_answer(message)
     latency = int((time.monotonic() - started) * 1000)
+    # فاز ۱۰۰ موج ۳ - AI-001: ماسک دادهٔ حساس در پاسخ و لاگ (مرز پرونده)
+    answer = redact_sensitive(answer)
     db.add(
         AiChatLog(
             user_id=user_id,

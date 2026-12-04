@@ -80,6 +80,9 @@ def integrations_config_out(db: Session | None = None) -> dict:
     )
     map_ready = bool(s.map_provider == "osm" or getattr(s, f"{s.map_provider}_api_key", ""))
     smtp_ready = bool(s.smtp_enabled and s.smtp_host)
+    # فاز ۱۰۰ موج ۳ - INT-001: وضعیت SSO خروجی (بدون هیچ secret)
+    from app.services import sso_outbound as sso_svc
+
     out = {
         "payment_gateway": {
             "configured": s.payment_gateway,
@@ -105,6 +108,10 @@ def integrations_config_out(db: Session | None = None) -> dict:
         # فاز ۳۷ - ADR-04: ذخیره‌سازی فایل (local پیش‌فرض | s3/MinIO)
         # همیشه ready: پیش‌فرض local بدون کلید کار می‌کند؛ S3 ناقص → fallback شفاف
         "storage": {**storage_status(s), "ready": True, "decision": "ADR-04"},
+        "sso_outbound": {
+            "configured": sso_svc.sso_status_out(None, s),
+            "decision": "INT-001",
+        },
     }
     if db is not None:
         # فاز ۴۱ - گام ۴ طرح ADR-04: دید عملیاتی تسویه volume محلی (بدون کلید)

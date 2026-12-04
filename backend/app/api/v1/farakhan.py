@@ -59,6 +59,7 @@ from app.services.farakhan_validation import (
     normalize_phone,
     normalize_postal_code,
 )
+from app.services.audit import record_audit
 from app.services.image_sanitizer import strip_image_metadata
 
 router = APIRouter(prefix="/farakhan", tags=["farakhan"])
@@ -725,6 +726,8 @@ def _submission_out(s: FarakhanSubmission, file_count: int = 0) -> dict:
         "status_label": STATUS_TITLES.get(s.status, s.status),
         "review_note": s.review_note,
         "reviewed_at": s.reviewed_at.isoformat() if s.reviewed_at else None,
+        # فاز ۱۰۰ موج ۳ - SITE-002: پروندهٔ مشاور ساخته‌شده از تأیید (گردش کار کامل)
+        "counselor_id": str(s.counselor_id) if s.counselor_id else None,
         "submit_ip": s.submit_ip,
         "file_count": file_count,
         "created_at": s.created_at.isoformat() if s.created_at else None,
@@ -1206,8 +1209,45 @@ def set_farakhan_submission_status(
     submission.review_note = note
     submission.reviewed_by = actor.id
     submission.reviewed_at = datetime.now(timezone.utc)
+
+    # فاز ۱۰۰ موج ۳ - SITE-002: گردش کار کامل تأیید/رد درخواست همکاری مشاور —
+    # تأیید (accepted) → ساخت خودکار پروندهٔ مشاور از دادهٔ تأییدشدهٔ فراخوان
+    # (idempotent: ثبت‌نام تأییدشده دوباره، پروندهٔ تکراری نمی‌سازد)
+    counselor_created = False
+    if status == "accepted":
+        from app.models.people import Counselor
+
+        counselor = db.scalar(
+            select(Counselor).where(Counselor.national_id == submission.national_code)
+        )
+        if counselor is None:
+            counselor = Counselor(
+                counselor_code=f"C-{submission.national_code}",
+                first_name=submission.first_name[:100],
+                last_name=submission.last_name[:100],
+                national_id=submission.national_code,
+                specialty=submission.education_field[:100] if submission.education_field else None,
+                work_mobile=submission.mobile_number or submission.phone,
+                status="active",
+                license_verified=submission.license_status == "valid",
+            )
+            db.add(counselor)
+            db.flush()
+            counselor_created = True
+        submission.counselor_id = counselor.id
+        record_audit(
+            db,
+            action="farakhan.counselor_created" if counselor_created else "farakhan.counselor_linked",
+            actor_user_id=actor.id,
+            entity_type="counselor",
+            entity_id=str(counselor.id),
+            detail={"submission_id": str(submission.id), "tracking_code": submission.tracking_code},
+        )
+
     db.commit()
-    return _submission_out(submission)
+    out = _submission_out(submission)
+    out["counselor_created"] = counselor_created
+    return out
 
 
 @router.post("/admin/files/{file_id}/download-ticket")

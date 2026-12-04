@@ -29,6 +29,7 @@ from app.api.deps import get_current_user, get_db, require_roles
 from app.models.agent import AgentMessage, AgentSession
 from app.models.user import User
 from app.services import ai_assistant as ai
+from app.services import ai_governance as gov
 from app.services.agent import engine as agent_engine
 from app.services.agent import provider as agent_provider
 from app.services.agent.tools import build_registry
@@ -38,6 +39,24 @@ router = APIRouter(tags=["ai"])
 
 class ChatPayload(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
+
+
+def _ensure_ai_access(db: Session, actor: User) -> None:
+    """AI-001 — سیاست دسترسی ابزارهای هوش مصنوعی (۴۰۳ با دلیل + Audit)."""
+    ok, reason = gov.ai_access_allowed(actor)
+    if not ok:
+        from app.services.audit import record_audit
+
+        record_audit(db, action="ai.access_denied", actor_user_id=actor.id, result="denied")
+        db.commit()
+        raise HTTPException(status_code=403, detail=reason)
+
+
+def _ensure_ai_usage(db: Session, actor: User) -> None:
+    """AI-002 — سقف درخواست/توکن/هزینه (۴۲۹ با دلیل)."""
+    ok, reason = gov.check_usage_limits(db, actor.id)
+    if not ok:
+        raise HTTPException(status_code=429, detail=reason)
 
 
 @router.get("/ai/config")
@@ -52,9 +71,20 @@ def ai_chat(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ) -> dict:
+    _ensure_ai_access(db, actor)
     if not ai.check_rate_limit(actor.id):
         raise HTTPException(status_code=429, detail="سقف پیام‌های دستیار پر شد؛ کمی بعد تلاش کنید")
+    _ensure_ai_usage(db, actor)
     result = ai.chat(db, actor.id, payload.message)
+    gov.record_usage(
+        db,
+        user_id=actor.id,
+        feature="chat",
+        provider=result.provider,
+        prompt_text=payload.message,
+        response_text=result.response,
+        latency_ms=result.latency_ms,
+    )
     return {
         "response": result.response,
         "provider": result.provider,
@@ -117,8 +147,10 @@ def agent_chat(
     actor: User = Depends(get_current_user),
 ) -> dict:
     """یک Turn حلقهٔ عامل؛ نشست تازه در صورت نبود session_id ساخته می‌شود."""
+    _ensure_ai_access(db, actor)
     if not ai.check_rate_limit(actor.id):
         raise HTTPException(status_code=429, detail="سقف پیام‌های دستیار پر شد؛ کمی بعد تلاش کنید")
+    _ensure_ai_usage(db, actor)
     if payload.session_id is not None:
         session = db.scalar(
             select(AgentSession).where(
@@ -138,6 +170,15 @@ def agent_chat(
         db.refresh(session)
 
     result = agent_engine.run_turn(db, actor, session, payload.message)
+    gov.record_usage(
+        db,
+        user_id=actor.id,
+        feature="agent",
+        provider=result.provider,
+        prompt_text=payload.message,
+        response_text=result.response,
+        latency_ms=result.latency_ms,
+    )
     return {
         "session_id": str(session.id),
         "response": result.response,
@@ -243,3 +284,45 @@ def agent_session_delete(
         raise HTTPException(status_code=404, detail="نشست یافت نشد")
     db.delete(session)
     db.commit()
+
+
+# ============================================================================
+# فاز ۱۰۰ موج ۳ - AI-001/AI-002: پنل حاکمیت AI (فقط مدیر سامانه)
+# ============================================================================
+
+
+@router.get("/ai/admin/policy")
+def ai_admin_policy(
+    db: Session = Depends(get_db),
+    _actor: User = Depends(require_roles("SYSTEM_ADMIN")),
+) -> dict:
+    """سیاست مؤثر دسترسی AI + شمار رد شدن‌های ثبت‌شده — بدون هیچ کلید."""
+    from app.models.audit import AuditEvent
+
+    denied = int(
+        db.scalar(
+            select(func.count())
+            .select_from(AuditEvent)
+            .where(AuditEvent.action == "ai.access_denied")
+        )
+        or 0
+    )
+    return {"policy": gov.policy_out(), "denied_total": denied}
+
+
+@router.get("/ai/admin/usage")
+def ai_admin_usage(
+    days: int = Query(default=30, ge=1, le=365),
+    db: Session = Depends(get_db),
+    _actor: User = Depends(require_roles("SYSTEM_ADMIN")),
+) -> dict:
+    """گزارش مصرف توکن/هزینهٔ دستیار (AI-002) — برترین کاربران با نام."""
+    summary = gov.usage_summary(db, days=days)
+    ids = [u["user_id"] for u in summary["top_users"]]
+    names: dict[str, str | None] = {}
+    if ids:
+        rows = db.scalars(select(User).where(User.id.in_([uuid.UUID(i) for i in ids]))).all()
+        names = {str(u.id): u.display_name for u in rows}
+    for u in summary["top_users"]:
+        u["display_name"] = names.get(u["user_id"])
+    return summary

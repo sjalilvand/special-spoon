@@ -124,6 +124,10 @@ class FarakhanSubmission(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # فاز ۱۰۰ موج ۳ - SITE-002: پروندهٔ مشاور ساخته‌شده از روی تأیید این ثبت‌نام
+    counselor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("counselors.id", ondelete="SET NULL"), nullable=True
+    )
 
     # IP متقاضی (فقط عملیاتی؛ در خروجی اکسل هم می‌آید)
     submit_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)

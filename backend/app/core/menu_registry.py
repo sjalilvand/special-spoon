@@ -188,7 +188,13 @@ MENU_GROUPS: list[dict] = [
             MenuEntry(key="assistant", title="دستیار هوشمند", path="/assistant",
                       self_service=True),
             MenuEntry(key="integrations", title="یکپارچه‌سازی‌ها", path="/integrations",
-                      prefixes=["/integrations", "/sms-outbox"]),
+                      prefixes=["/integrations", "/sms-outbox"],
+                      # فاز ۱۰۰ موج ۳ - INT-001: SSO خروجی رز — launch هر کاربر
+                      # واردشده (احراز هویت داخل endpoint)؛ verify بدون احراز
+                      # برای سامانهٔ مقصد (توکن خودش اعتبارنامه است)؛ status/
+                      # launches داخل endpoint فقط مدیر. گیت ماتریس این بخش
+                      # اعمال نمی‌شود؛ امنیت در خود endpointها تضمین شده است.
+                      public_prefixes=["/integrations/sso"]),
             MenuEntry(key="users", title="کاربران", path="/users", prefixes=["/users"]),
             MenuEntry(key="roles-permissions", title="نقش‌ها و دسترسی‌ها",
                       path="/roles-permissions", prefixes=["/rbac"],
@@ -364,8 +370,11 @@ MENU_SEED: list[tuple[str, str, str]] = [
     _seed("APPLICANT", "psych-attempts", "view"),
     _seed("ORG_MANAGER", "psych-attempts", "edit"),
     _seed("RECEPTION", "psych-attempts", "edit"),
-    _seed("TECHNICAL_SUPERVISOR", "psych-attempts", "read"),
-    _seed("COUNSELOR", "psych-attempts", "read"),
+    # فاز ۱۰۰ موج ۳ - TEST-003: تأیید متخصص نتیجهٔ آزمون — مشاور/ناظر علمی
+    # باید بتوانند نتیجه را تأیید/رد کنند (سطح «ویرایش» روی همین منو؛
+    # همگام‌سازی بانک موجود: ensure_phase100_wave3)
+    _seed("TECHNICAL_SUPERVISOR", "psych-attempts", "edit"),
+    _seed("COUNSELOR", "psych-attempts", "edit"),
     _seed("ORG_MANAGER", "counseling-files", "edit"),
     _seed("RECEPTION", "counseling-files", "edit"),
     _seed("TECHNICAL_SUPERVISOR", "counseling-files", "read"),

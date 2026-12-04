@@ -27,6 +27,7 @@ from app.models.user import User
 from app.services.agent import provider
 from app.services.agent.tools import ToolRegistry, build_registry, staff_allowed
 from app.services.ai_assistant import _DISCLAIMER, _rule_answer  # بازاستفاده از هستهٔ فاز ۳۵
+from app.services.ai_governance import redact_sensitive  # فاز ۱۰۰ موج ۳ - AI-001
 
 SYSTEM_PROMPT = (
     "تو «دستیار هوشمند رز دکتر» هستی؛ دستیار سامانهٔ مدیریت مراکز مشاوره و آزمون‌های روان‌شناسی. "
@@ -96,6 +97,20 @@ def _history_messages(db: Session, session_id: uuid.UUID, limit: int = 20) -> li
     return msgs
 
 
+def _redact_result(result: dict) -> dict:
+    """فاز ۱۰۰ موج ۳ - AI-001: ماسک دادهٔ حساس در خروجی ابزار (مرز پرونده).
+
+    متن JSON خروجی با همان ماسک‌های حاکمیت AI پاک می‌شود تا کارت بانکی/
+    شبا/کد ملی برچسب‌دار/ایمیل نه به UI برود نه در نشست ذخیره شود.
+    """
+    try:
+        import json as _json
+
+        return _json.loads(redact_sensitive(_json.dumps(result, ensure_ascii=False)))
+    except (TypeError, ValueError):
+        return result
+
+
 def _run_tool(db: Session, actor: User, reg: ToolRegistry, name: str, raw_args: str) -> tuple[dict, StepTrace | None]:
     """اجرای امن یک ابزار؛ خطا → دیکشنری خطا (هیچ استثنایی به بیرون نمی‌رود)."""
     tool = reg.get(name)
@@ -113,6 +128,7 @@ def _run_tool(db: Session, actor: User, reg: ToolRegistry, name: str, raw_args: 
         result = tool.func(db, actor, args)
     except Exception:  # noqa: BLE001 — خطای ابزار هرگز Turn را نمی‌شکند
         result = {"error": "اجرای ابزار ناموفق بود"}
+    result = _redact_result(result)
     trace = StepTrace(tool_name=tool.name, tool_title=tool.title, args=args, result=result)
     return result, trace
 
@@ -381,6 +397,9 @@ def run_turn(
                 tool_args=trace.args,
                 tool_result=trace.result,
             ))
+
+    # فاز ۱۰۰ موج ۳ - AI-001: ماسک دادهٔ حساس روی پاسخ نهایی (مرز پرونده)
+    final_answer = redact_sensitive(final_answer)
 
     latency = int((time.monotonic() - started) * 1000)
     db.add(AgentMessage(

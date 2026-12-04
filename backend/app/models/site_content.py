@@ -9,6 +9,10 @@ page_key دارد و دو سند جدا:
 خودش (site/src/content/texts.ts و psycho.ts و payRules.ts و clinics.ts و
 specialist.ts) برمی‌گردد — یعنی بدون این جدول هم سایت کامل است و ویرایش ادمین
 فقط «بازنویسیِ روی پیش‌فرض» است.
+
+فاز ۱۰۰ موج ۳ - SITE-001: فرادادهٔ SEO هر صفحه (meta_title/meta_description/
+keywords/og_image/robots) به‌صورت دو سند جدا draft_seo و published_seo —
+همان چرخهٔ «هیچ تغییری تا انتشار».
 """
 import uuid
 from datetime import datetime
@@ -33,6 +37,33 @@ SITE_PAGE_TITLES = {
     "clients": "مشتریان ما",
 }
 
+# فاز ۱۰۰ موج ۳ - SITE-001: کلیدهای مجاز بلوک SEO + سقف طول هر فیلد
+SEO_FIELDS = {
+    "meta_title": 70,
+    "meta_description": 160,
+    "keywords": 200,
+    "og_image": 300,
+    "robots": 40,
+}
+
+
+def clean_seo_block(data: dict | None) -> dict | None:
+    """پاک‌سازی/اعتبارسنجی بلوک SEO — فقط کلیدهای مجاز، سقف طول، حذف خالی‌ها."""
+    if not isinstance(data, dict):
+        return None
+    out: dict[str, str] = {}
+    for key, max_len in SEO_FIELDS.items():
+        v = data.get(key)
+        if v is None:
+            continue
+        v = str(v).strip()
+        if not v:
+            continue
+        if len(v) > max_len:
+            raise ValueError(f"فیلد SEO «{key}» حداکثر {max_len} نویسه است")
+        out[key] = v
+    return out or None
+
 
 class SitePageContent(Base):
     """محتوای ویرایش‌پذیر یک صفحهٔ عمومی — پیش‌نویس و نسخهٔ منتشرشده.
@@ -47,6 +78,9 @@ class SitePageContent(Base):
     page_key: Mapped[str] = mapped_column(String(64), primary_key=True)
     draft_content: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     published_content: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # فاز ۱۰۰ موج ۳ - SITE-001: بلوک SEO پیش‌نویس/منتشرشده (همان چرخهٔ انتشار)
+    draft_seo: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    published_seo: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     # هویت آخرین ویرایشگر/ناشر — بدون FK تا حذف حساب کاربری محتوا را نسوزاند
     updated_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(

@@ -41,7 +41,12 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_roles
 from app.core.config import get_settings
-from app.models.site_content import SITE_PAGE_KEYS, SITE_PAGE_TITLES, SitePageContent
+from app.models.site_content import (
+    SITE_PAGE_KEYS,
+    SITE_PAGE_TITLES,
+    SitePageContent,
+    clean_seo_block,
+)
 from app.models.user import User
 from app.services import av_scan
 from app.services import file_storage as fs
@@ -143,6 +148,8 @@ def _detail(db: Session, row: SitePageContent | None, page_key: str) -> dict:
             "page_key": page_key,
             "draft": None,
             "published": None,
+            "draft_seo": None,
+            "published_seo": None,
             "defaults": defaults,
             "updated_at": None,
             "updated_by_name": None,
@@ -153,6 +160,9 @@ def _detail(db: Session, row: SitePageContent | None, page_key: str) -> dict:
         "page_key": page_key,
         "draft": row.draft_content,
         "published": row.published_content,
+        # فاز ۱۰۰ موج ۳ - SITE-001: بلوک SEO پیش‌نویس/منتشرشده
+        "draft_seo": row.draft_seo,
+        "published_seo": row.published_seo,
         "defaults": defaults,
         "updated_at": row.updated_at.isoformat() if row.updated_at else None,
         "updated_by_name": _display_name(db, row.updated_by),
@@ -172,6 +182,20 @@ def public_site_content(db: Session = Depends(get_db)) -> dict:
     for row in db.scalars(select(SitePageContent)).all():
         if row.page_key in out and row.published_content:
             out[row.page_key] = row.published_content
+    return out
+
+
+@router.get("/site-content/public/seo")
+def public_site_seo(db: Session = Depends(get_db)) -> dict:
+    """فاز ۱۰۰ موج ۳ - SITE-001: فرادادهٔ SEO منتشرشدهٔ هر صفحه (بدون احراز).
+
+    مصرف‌کننده: اپ site برای رندر meta title/description/keywords/og_image —
+    فقط صفحاتی که بلوک SEO منتشرشده دارند در خروجی می‌آیند.
+    """
+    out: dict[str, dict] = {}
+    for row in db.scalars(select(SitePageContent)).all():
+        if row.page_key in SITE_PAGE_KEYS and row.published_seo:
+            out[row.page_key] = row.published_seo
     return out
 
 
@@ -211,6 +235,8 @@ def admin_page_detail(
 
 class SaveDraftIn(BaseModel):
     content: dict
+    # فاز ۱۰۰ موج ۳ - SITE-001: بلوک SEO اختیاری در همان PUT پیش‌نویس
+    seo: dict | None = Field(default=None, description="فرادادهٔ SEO صفحه")
 
 
 @router.put("/site-content/admin/{page_key}")
@@ -229,6 +255,11 @@ def save_draft(
     if row is None:
         row = SitePageContent(page_key=page_key)
     row.draft_content = content
+    if payload.seo is not None:
+        try:
+            row.draft_seo = clean_seo_block(payload.seo)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc))
     row.updated_by = user.id
     row.updated_at = datetime.now(timezone.utc)
     db.add(row)
@@ -257,6 +288,8 @@ def publish_draft(
     if row is None or not row.draft_content:
         raise HTTPException(status_code=404, detail="پیش‌نویسی برای انتشار وجود ندارد")
     row.published_content = _validate_clients(row.draft_content) if page_key == "clients" else row.draft_content
+    # فاز ۱۰۰ موج ۳ - SITE-001: انتشار بلوک SEO هم با همان قاعدهٔ draft→published
+    row.published_seo = dict(row.draft_seo) if row.draft_seo else None
     row.published_at = datetime.now(timezone.utc)
     row.published_by = user.id
     db.add(row)
@@ -284,6 +317,7 @@ def revert_draft(
     if row is None:
         raise HTTPException(status_code=404, detail="پیش‌نویسی برای بازگردانی وجود ندارد")
     row.draft_content = dict(row.published_content) if row.published_content else None
+    row.draft_seo = dict(row.published_seo) if row.published_seo else None
     row.updated_by = user.id
     row.updated_at = datetime.now(timezone.utc)
     db.add(row)
@@ -447,3 +481,78 @@ def get_site_image(fname: str):
         except Exception:
             raise HTTPException(status_code=502, detail="خواندن از سرویس ذخیره‌سازی ممکن نشد")
     raise HTTPException(status_code=404, detail="تصویر یافت نشد")
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۰ موج ۳ - SITE-001: sitemap.xml و robots.txt پویا
+# ---------------------------------------------------------------------------
+
+# مسیرهای عمومی اپ site که در sitemap می‌روند (هماهنگ با routerهای اپ site)
+_SITEMAP_ROUTES: list[tuple[str, str]] = [
+    ("/", "1.0"),
+    ("/psycho", "0.9"),
+    ("/clinics", "0.9"),
+    ("/specialist", "0.9"),
+    ("/booking", "0.8"),
+    ("/payment-rules", "0.4"),
+    ("/clients", "0.4"),
+]
+
+
+@router.get("/public/sitemap.xml", include_in_schema=False)
+def public_sitemap(db: Session = Depends(get_db)) -> Response:
+    """نقشهٔ سایت پویا — مسیرهای ثابت + صفحات دارای SEO منتشرشده.
+
+    روی Caddy فعلی مسیر /api/v1/public/sitemap.xml است؛ پس از فعال‌شدن TLS
+    می‌توان در Caddyfile یک rewrite از /sitemap.xml به این مسیر اضافه کرد.
+    """
+    from xml.sax.saxutils import escape
+
+    base = (get_settings().public_base_url or "").strip().rstrip("/")
+    if not base or base.startswith("http://localhost"):
+        base = ""  # بدون پایهٔ عمومی، مسیر نسبی تولید می‌شود (برای آزمون)
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    rows: list[tuple[str, str]] = []
+    published = {}
+    for row in db.scalars(select(SitePageContent)).all():
+        if row.page_key in SITE_PAGE_KEYS and row.published_content:
+            published[row.page_key] = row.published_at
+    for path, priority in _SITEMAP_ROUTES:
+        lastmod = today
+        key = {"": "home", "/psycho": "psycho", "/clinics": "clinics",
+               "/specialist": "specialist", "/payment-rules": "payment-rules",
+               "/clients": "clients"}.get(path)
+        at = published.get(key)
+        if at:
+            lastmod = at.strftime("%Y-%m-%d")
+        rows.append((path, lastmod))
+        if path == "/" and "clinics" in published:
+            pass
+    items = []
+    for path, lastmod in rows:
+        loc = f"{base}{path}" if base else path
+        items.append(
+            f"    <url><loc>{escape(loc)}</loc><lastmod>{lastmod}</lastmod></url>"
+        )
+    # برگه‌های فراخوان/تأیید گواهی هم مسیر عمومی هستند (اگر اپ site داشت)
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+        + "\n".join(items)
+        + "\n</urlset>\n"
+    )
+    return Response(content=xml, media_type="application/xml")
+
+
+@router.get("/public/robots.txt", include_in_schema=False)
+def public_robots() -> Response:
+    """robots.txt — پنل و API ایندکس نمی‌شوند؛ نقشهٔ سایت معرفی می‌شود."""
+    base = (get_settings().public_base_url or "").strip().rstrip("/")
+    sitemap_line = f"Sitemap: {base}/api/v1/public/sitemap.xml\n" if base and not base.startswith("http://localhost") else ""
+    body = (
+        "User-agent: *\n"
+        "Disallow: /panel\n"
+        "Disallow: /api\n"
+        + sitemap_line
+    )
+    return Response(content=body, media_type="text/plain; charset=utf-8")

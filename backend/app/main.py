@@ -111,6 +111,16 @@ async def _lifespan(_app: FastAPI):
             _logger.warning("startup phase74 self-heal repaired: %s", ", ".join(repaired))
     except Exception:  # noqa: BLE001
         _logger.exception("startup phase74 self-heal failed (non-fatal)")
+    # فاز ۱۰۰ موج ۳ — همگام‌سازی ماتریس منو برای تأیید متخصص نتیجهٔ آزمون
+    try:
+        from app.db.ensure_phase100_wave3 import ensure_phase100_wave3_schema
+        from app.db.session import engine
+
+        repaired = ensure_phase100_wave3_schema(engine)
+        if repaired:
+            _logger.warning("startup phase100-wave3 matrix sync: %s", ", ".join(repaired))
+    except Exception:  # noqa: BLE001
+        _logger.exception("startup phase100-wave3 sync failed (non-fatal)")
     # فاز ۱۰۰ - BOOK-002: حلقهٔ زمان‌بندی پیامک یادآوری نوبت (زمان‌بندی سند)
     # هر دوره: اسکن نوبت‌های در پنجرهٔ یادآوری → صف پیامک (B28) → ارسال صف
     # (فقط وقتی SMS_ENABLED=true؛ وگرنه ردیف‌ها pending می‌مانند تا پنل ارسال کند).

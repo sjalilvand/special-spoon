@@ -14,8 +14,8 @@
 | روترهای API (backend/app/api/v1) | ۵۶ فایل | auth، rbac، cases، appointments، forms، psych_tests، academy، accounting، chat، ai، org_programs و… |
 | مدل‌های دیتابیس (backend/app/models) | ۴۷ فایل | پوشش کامل موجودیت‌های ۱۷ ماژول سند |
 | سرویس‌های دامنه (backend/app/services) | ۳۴ فایل | av_scan، rate_limit، idempotency، audit، case_access، settlements، otp، ai_assistant، psych_report و… |
-| مایگریشن‌های alembic | ۵۵ نسخه | تا `0055_farakhan_unique_national_code` |
-| مجموعه‌تست‌های pytest (backend/tests) | ۵۲ فایل | شامل test_access_matrix، test_rbac، test_security، test_phase90..93 |
+| مایگریشن‌های alembic | ۶۰ نسخه | تا `0070_sso_launch_tokens` (فاز ۱۰۰ موج ۳) |
+| مجموعه‌تست‌های pytest (backend/tests) | ۵۳ فایل | شامل test_access_matrix، test_rbac، test_security، test_phase90..94، test_phase100_wave1/2/3 |
 | فرانت‌اند پنل (frontend) | ~۹۰ صفحه | ساخت فاز ۹۸: ۱۱,۸۸۰ ماژول، شامل مرکز آزمون/سازندهٔ آزمون/آیکون‌ها |
 | وب‌سایت عمومی (site) | کامل | شامل فراخوان همکاری (FarakhanPage) با اعتبارسنجی کد ملی/سن/کپچا |
 | موبایل | پوشه‌های mobile/ و android/ | ساختار اولیه |
@@ -33,18 +33,18 @@
 | ۳ | مراجعان و پرونده | applicants.py، cases.py، intake.py، referrals.py، consents.py، counseling.py؛ test_intake_access.py، test_phase27..29 | موجود و تأییدشده | انتقال پرونده بین شعب با تاریخچه = نیازمند تأیید سناریوی واقعی |
 | ۴ | نوبت‌دهی و جلسات | appointments.py، booking_hold.py، sessions.py، catalog.py؛ test_booking_holds.py | موجود و تأییدشده | گزارش بهره‌وری + یادآوری پیامکی زمان‌بندی‌شده (فاز ۱۰۰ موج ۲) تحویل شد؛ آماده تست عملی |
 | ۵ | فرم‌های تخصصی و فرم‌ساز | forms.py، FormBuilder/FormRenderer/FormKit؛ test_form_rules_v24.py، test_multi_forms.py؛ docs/multi-forms-and-bpmn.md | موجود و تأییدشده | امضای دیجیتال SHA-256 پاسخ فرم (فاز ۱۰۰ موج ۲) تحویل شد؛ مقایسهٔ نتایج در طول زمان باقی است |
-| ۶ | آزمون‌ها و نمره‌گذاری | psych_tests.py، assessments.py، backend/psych_seed (۱۲ part + scales.json + تصاویر ریون cpm/rspm)؛ test_phase65_result_report.py؛ فاز ۹۸ | موجود و تأییدشده (فاز ۹۸ مستقر روی سرور) | تأیید علمی/حقوقی کلیدها و هنجارها توسط متخصص واجد صلاحیت (شرط تحویل سند) |
+| ۶ | آزمون‌ها و نمره‌گذاری | psych_tests.py، assessments.py، backend/psych_seed (۱۲ part + scales.json + تصاویر ریون cpm/rspm)؛ test_phase65_result_report.py؛ فاز ۹۸ + فاز ۱۰۰ موج ۳ (نسخه‌بندی ابزار + تفکیک نمرهٔ خام/استاندارد + تأیید متخصص) | موجود و تأییدشده (فاز ۹۸ مستقر روی سرور) | تأیید علمی/حقوقی کلیدها و هنجارها توسط متخصص واجد صلاحیت (شرط تحویل سند)؛ فاز ۱۰۰ موج ۳ آماده تست عملی |
 | ۷ | آموزش و فروش دوره‌ها | academy.py، learning.py، صفحات Academy*، orders/payments/discounts؛ test_phase50_bank.py | موجود ولی تأییدنشده | بارگذاری چندفایلی مستقل برای هر جلسه (الزام اصلی سند) باید تأیید و در صورت نیاز تکمیل شود |
 | ۸ | مالی، پرداخت، تسویه | accounting.py، payments.py، wallet.py، refunds.py، discounts.py، settlements.py؛ test_phase42_idempotency.py | موجود و تأییدشده | بستن دورهٔ مالی + تطبیق با گزارش درگاه (فاز ۱۰۰ موج ۲) تحویل شد؛ آماده تست عملی |
 | ۹ | چت و پیام‌رسانی | chat.py، public_chat.py، notifications.py، calls.py، support.py، email_outbox.py | موجود ولی تأییدنشده | صف پشتیبانی، زمان پاسخ، بازگشایی + سیاست نگهداری/حذف پیام (فاز ۱۰۰ موج ۲) تحویل شد؛ آماده تست عملی |
-| ۱۰ | هوش مصنوعی | ai.py، services/ai_assistant.py، services/agent/ | موجود ولی تأییدنشده | سقف مصرف/هزینه، نسخه‌بندی Prompt، ارزیابی پاسخ = نیازمند تکمیل |
+| ۱۰ | هوش مصنوعی | ai.py، services/ai_assistant.py، services/ai_governance.py، services/agent/ | موجود ولی تأییدنشده | کنترل دسترسی + مرز پرونده + سقف مصرف/هزینه (فاز ۱۰۰ موج ۳) تحویل شد؛ آماده تست عملی؛ نسخه‌بندی Prompt و ارزیابی پاسخ باقی است |
 | ۱۱ | شعب و سازمان‌ها | branches.py، organizations.py، org.py، org_programs.py، org_exam_results.py، provinces.py | موجود و تأییدشده | هشدار انقضای قرارداد سازمانی = نیازمند تکمیل |
 | ۱۲ | گزارش‌ها و داشبورد | reports.py، Dashboard/ReportBuilder/AdminDashboard | موجود ولی تأییدنشده | سازگاری‌سنجی گزارش با دادهٔ اصلی (فاز ۱۰۰ موج ۲) تحویل شد؛ خروجی Excel/PDF همهٔ گزارش‌ها باقی است |
-| ۱۳ | وب‌سایت عمومی و فراخوان | site/، site_content.py، farakhan.py؛ test_phase89..94 | موجود و تأییدشده | SEO و گردش‌کار تأیید/رد درخواست همکاری = نیازمند تکمیل |
+| ۱۳ | وب‌سایت عمومی و فراخوان | site/، site_content.py، farakhan.py؛ test_phase89..94 + فاز ۱۰۰ موج ۳ (SEO + گردش کار کامل تأیید همکاری) | موجود و تأییدشده | SEO و گردش کار تأیید/رد همکاری (فاز ۱۰۰ موج ۳) تحویل شد؛ آماده تست عملی |
 | ۱۴ | اپلیکیشن موبایل Flutter | mobile/، android/ | نیازمند توسعه | اتصال کامل به API، Push، انتشار نسخه — فاز ۷ سند |
 | ۱۵ | امنیت و زیرساخت | av_scan (رفع NUL در منبع)، rate_limit، idempotency، image_sanitizer، object_storage، file_storage، docs/security.md جدید | موجود و تأییدشده (کد) | عملیاتی: TLS فعال‌نشده روی rosedoctor.ir، سرویس Redis ویندوزی، تست بازیابی پشتیبان |
 | ۱۶ | گردش کارها و فرایندها | processes.py، cartable.py، ProcessMonitoringPage؛ test_phase49_processes.py | موجود و تأییدشده | تعیین مهلت و هشدار تأخیر هر مرحله = نیازمند تکمیل |
-| ۱۷ | یکپارچه‌سازی | rose_sso.py، integrations.py؛ test_phase72_sso_entry.py | نیازمند توسعه | SSO رز پایه‌گذاری شده؛ تکنورز، RoseCenter، حضور و غیاب، تست، حسابداری = نیازمند توسعه |
+| ۱۷ | یکپارچه‌سازی | rose_sso.py، integrations.py، services/sso_outbound.py؛ test_phase72_sso_entry.py + فاز ۱۰۰ موج ۳ (SSO خروجی رز برای ۴ سامانهٔ خواهر) | موجود ولی تأییدنشده | SSO رز دوطرفه شد (ورودی Rose Hub + خروجی تکنورز/رز سنتر/حضور و غیاب/حسابداری) — آماده تست عملی؛ اتصال واقعی هر سامانه نیازمند base_url و secret در .env |
 
 ## ۲) فهرست خطاها و اقلام عملیاتی باز (ملاحظات استقرار واقعی — rosedoctor.ir)
 
@@ -75,10 +75,10 @@
 | فاز صفر — شناخت | **این سند** | تأیید کارفرما |
 | فاز یک — امنیت و زیرساخت | کد موجود؛ عملیات باز | TLS، ثبت سرویس Redis، تست بازیابی پشتیبان، تست دسترسی همهٔ نقش‌ها |
 | فاز دو — هسته مشاوره | موجود و تأییدشده | سناریوهای ۱ و ۲ سند روی دادهٔ واقعی |
-| فاز سه — فرم‌ها و آزمون‌ها | موجود؛ فاز ۹۸ مستقر | تأیید علمی کلیدها؛ سناریوی ۳ سند؛ نسخه‌بندی هنجار |
+| فاز سه — فرم‌ها و آزمون‌ها | موجود؛ فاز ۹۸ مستقر + نسخه‌بندی/تأیید متخصص (فاز ۱۰۰ موج ۳) تحویل شد | تأیید علمی کلیدها؛ سناریوی ۳ سند؛ تست عملی نسخه‌ها و بازبینی متخصص |
 | فاز چهار — آموزش | موجود ولی تأییدنشده | تأیید بارگذاری چندفایلی جلسات؛ سناریوی ۴ سند |
 | فاز پنج — مالی و گزارش | موجود ولی تأییدنشده | سناریوهای ۵ و تطبیق گزارش‌ها |
-| فاز شش — AI و یکپارچه‌سازی | پایه موجود | کنترل مصرف/دسترسی AI؛ اتصال SSO کامل |
+| فاز شش — AI و یکپارچه‌سازی | حاکمیت AI + SSO دوطرفه (فاز ۱۰۰ موج ۳) تحویل شد | تست عملی سیاست/سقف‌های AI؛ ثبت base_url/secret سامانه‌های خواهر در .env و تست واقعی SSO |
 | فاز هفت — موبایل و استقرار | نیازمند توسعه | طبق سند |
 
 > قاعدهٔ سند رعایت شده: قابلیت‌های موجود و سالم دوباره‌نویسی نشده‌اند؛ این تحویل فقط مستندسازی،

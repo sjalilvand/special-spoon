@@ -312,7 +312,8 @@ def test_b28_integrations_config_never_exposes_keys(st, client, admin_headers):
     try:
         cfg = integrations_config_out()
         # فاز ۳۷: یکپارچه‌سازی ششم (storage - ADR-04) به قرارداد اضافه شد
-        assert set(cfg.keys()) == {"payment_gateway", "maps", "email", "ai", "sms", "storage"}
+        # فاز ۱۰۰ موج ۳ - INT-001: یکپارچه‌سازی هفتم (sso_outbound) به قرارداد اضافه شد
+        assert set(cfg.keys()) == {"payment_gateway", "maps", "email", "ai", "sms", "storage", "sso_outbound"}
         r = client.get("/api/v1/integrations/config", headers=admin_headers)
         assert r.status_code == 200
         text = r.text

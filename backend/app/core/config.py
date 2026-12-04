@@ -168,6 +168,34 @@ class Settings(BaseSettings):
     # سقف گام حلقهٔ عامل (ابزار→مدل→ابزار...) برای جلوگیری از حلقهٔ بی‌پایان
     ai_agent_max_steps: int = 4
 
+    # فاز ۱۰۰ موج ۳ - AI-001: سیاست دسترسی ابزارهای هوش مصنوعی + مرز پرونده
+    # ai_enabled=False → همهٔ نقش‌ها ۴۰۳ می‌گیرند (تعطیلی کامل ابزار AI)؛
+    # ai_blocked_roles = کدهای نقش جداشده با کاما که اجازهٔ استفاده از AI ندارند
+    # (مثال: "APPLICANT,COUNSELOR")؛ خالی = هیچ نقشی مسدود نیست.
+    ai_enabled: bool = True
+    ai_blocked_roles: str = ""
+
+    # فاز ۱۰۰ موج ۳ - AI-002: مدیریت مصرف توکن/هزینه + سقف درخواست
+    # سقف‌ها per user هستند؛ 0 = بی‌سقف (پیش‌فرض برای سازگاری رفتار قبلی
+    # فقط سقف پیام روزانه فعال است؛ در عملیات مقداردهی شود).
+    ai_daily_message_limit: int = 100
+    ai_monthly_token_limit: int = 200000
+    ai_monthly_cost_limit_irr: float = 0
+    ai_cost_per_1k_tokens_irr: float = 0
+
+    # فاز ۱۰۰ موج ۳ - INT-001: SSO خروجی رز (ورود یکتا به سامانه‌های خواهر)
+    # هر سامانه با base_url + secret فعال می‌شود؛ secret خالی = سامانه
+    # «پیکربندی‌نشده» (۴۰۹) — کلید هرگز به کلاینت/لاگ/خروجی config نمی‌رود.
+    sso_outbound_token_ttl_seconds: int = 300
+    sso_outbound_teknurz_base_url: str = ""
+    sso_outbound_teknurz_secret: str = ""
+    sso_outbound_rose_center_base_url: str = ""
+    sso_outbound_rose_center_secret: str = ""
+    sso_outbound_attendance_base_url: str = ""
+    sso_outbound_attendance_secret: str = ""
+    sso_outbound_accounting_base_url: str = ""
+    sso_outbound_accounting_secret: str = ""
+
     # فاز ۳۶ - B28: یکپارچه‌سازی‌های بیرونی — سرویس پیامک پلاگین‌پذیر
     # همان الگوی D02/D03/D07:
     # sms_provider = "log" (پیش‌فرض: توسعه/آزمون، بدون کلید، قطعی) | "kavenegar" | "smsir"

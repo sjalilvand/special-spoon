@@ -34,6 +34,7 @@ from app.models.psych_test import (
     PsychScale,
     PsychStatus,
     PsychTest,
+    PsychTestVersion,
 )
 from app.models.topics import Topic
 from app.models.user import User
@@ -139,6 +140,10 @@ def _subscale_maxes(db: Session, test_id: uuid.UUID) -> dict[str, int]:
 
 
 def _attempt_out(a: PsychAttempt, db: Session | None = None) -> dict:
+    reviewer_name = None
+    if db is not None and a.specialist_reviewed_by:
+        ru = db.get(User, a.specialist_reviewed_by)
+        reviewer_name = ru.display_name if ru else None
     out: dict = {
         "id": str(a.id),
         "test_id": str(a.test_id),
@@ -155,6 +160,15 @@ def _attempt_out(a: PsychAttempt, db: Session | None = None) -> dict:
         # فاز ۷۰ - نتیجهٔ دیده‌شده + پروندهٔ متصل
         "viewed_at": a.viewed_at.isoformat() if a.viewed_at else None,
         "case_id": str(a.case_id) if a.case_id else None,
+        # فاز ۱۰۰ موج ۳ - TEST-002: نسخهٔ ابزار هنگام اجرا
+        "test_version_id": str(a.test_version_id) if a.test_version_id else None,
+        # فاز ۱۰۰ موج ۳ - TEST-003: تفکیک نمرهٔ خام/استاندارد/تفسیر + تأیید متخصص
+        "raw_score": float(a.raw_score) if a.raw_score is not None else None,
+        "standard_score": float(a.standard_score) if a.standard_score is not None else None,
+        "specialist_review_status": a.specialist_review_status or "pending",
+        "specialist_note": a.specialist_note,
+        "specialist_reviewed_by_name": reviewer_name,
+        "specialist_reviewed_at": a.specialist_reviewed_at.isoformat() if a.specialist_reviewed_at else None,
         "created_at": a.created_at.isoformat() if a.created_at else None,
     }
     return out
@@ -1038,11 +1052,26 @@ def take_test(
         demographics=payload.demographics or None,
     )
     # فاز ۶۳ - گزارش تحلیلی چندلایه (مقیاس‌ها/سطح‌ها) — snapshot
+    total_max = sum(
+        max((int(o.get("score", 0)) for o in (q.options or [{}])), default=0)
+        for q in questions
+    )
     a.result_payload = build_report_payload(
         db, t, questions, answers, total_score=score,
-        total_max=sum(max(int(o.get("score", 0)) for o in (q.options or [{}])) for q in questions),
+        total_max=total_max,
         total_label=interp.label, total_guidance=interp.guidance,
     )
+    # فاز ۱۰۰ موج ۳ - TEST-002: ارجاع به نسخهٔ فعال ابزار (کلید/هنجار همان لحظه)
+    active_version = db.scalars(
+        select(PsychTestVersion)
+        .where(PsychTestVersion.test_id == t.id, PsychTestVersion.is_active.is_(True))
+        .limit(1)
+    ).first()
+    if active_version is not None:
+        a.test_version_id = active_version.id
+    # فاز ۱۰۰ موج ۳ - TEST-003: تفکیک نمرهٔ خام/استاندارد (درصد معیار ۰..۱۰۰)
+    a.raw_score = float(score)
+    a.standard_score = _compute_standard_score(float(score), total_max)
     db.add(a)
     # فاز ۷۰ - پروندهٔ مشاورهٔ کاربر خودکار ساخته/به‌روز می‌شود (تاریخچه با زمان)
     from app.services import counseling_file as cf
@@ -1305,3 +1334,303 @@ def case_psych_attempts(
         })
         items.append(item)
     return {"items": items}
+
+
+# ============================================================================
+# فاز ۱۰۰ موج ۳ - TEST-002: نسخه‌بندی سؤالات/کلیدها/هنجارها + ثبت منبع ابزار
+# ============================================================================
+
+
+def _compute_standard_score(raw: float, max_score: int) -> float | None:
+    """نمرهٔ استاندارد درصدی (۰..۱۰۰) از نمرهٔ خام — بدون هنجار بیرونی."""
+    if max_score is None or max_score <= 0:
+        return None
+    return round(max(0.0, min(100.0, (float(raw) / max_score) * 100.0)), 1)
+
+
+def _test_snapshot(db: Session, t: PsychTest) -> tuple[dict, int, int]:
+    """snapshot کامل وضعیت علمی ابزار: سؤال‌ها + کلید + بازه‌های تفسیر + مقیاس‌ها."""
+    questions = db.scalars(
+        select(PsychQuestion)
+        .where(PsychQuestion.test_id == t.id)
+        .order_by(PsychQuestion.sort_order, PsychQuestion.created_at)
+    ).all()
+    interps = db.scalars(
+        select(PsychInterpretation)
+        .where(PsychInterpretation.test_id == t.id)
+        .order_by(PsychInterpretation.sort_order, PsychInterpretation.score_min)
+    ).all()
+    scales = db.scalars(
+        select(PsychScale)
+        .where(PsychScale.test_id == t.id)
+        .order_by(PsychScale.sort_order, PsychScale.created_at)
+    ).all()
+    snap = {
+        "test": {
+            "slug": t.slug,
+            "title": t.title,
+            "description": t.description,
+            "code": t.code,
+            "age_range": t.age_range,
+            "estimated_minutes": t.estimated_minutes,
+        },
+        "questions": [_question_out(q) for q in questions],
+        "interpretations": [_interp_out(i) for i in interps],
+        "scales": [
+            {
+                "id": str(s.id),
+                "key": s.key,
+                "title": s.title,
+                "parent_id": str(s.parent_id) if s.parent_id else None,
+                "match_names": s.match_names,
+                "levels": s.levels,
+                "direction": s.direction,
+                "color": s.color,
+                "sort_order": s.sort_order,
+            }
+            for s in scales
+        ],
+    }
+    max_score = sum(
+        max((int(o.get("score", 0)) for o in (q.options or [])), default=0)
+        for q in questions
+    )
+    return snap, len(questions), max_score
+
+
+def _version_out(v: PsychTestVersion, *, with_snapshot: bool = False) -> dict:
+    out = {
+        "id": str(v.id),
+        "test_id": str(v.test_id),
+        "version": int(v.version),
+        "source_name": v.source_name,
+        "source_detail": v.source_detail,
+        "has_source": bool((v.source_name or "").strip()),
+        "question_count": int(v.question_count),
+        "max_score": int(v.max_score),
+        "is_active": bool(v.is_active),
+        "note": v.note,
+        "created_at": v.created_at.isoformat() if v.created_at else None,
+    }
+    if with_snapshot:
+        out["snapshot"] = v.snapshot
+    return out
+
+
+class VersionCreate(BaseModel):
+    source_name: str | None = Field(default=None, max_length=300)
+    source_detail: str | None = Field(default=None, max_length=5000)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.post("/psych-tests/{test_id}/versions", status_code=201)
+def create_test_version(
+    test_id: uuid.UUID,
+    payload: VersionCreate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    """انجماد نسخهٔ جدید از سؤالات/کلیدها/هنجارها + ثبت منبع — نسخهٔ جدید فعال می‌شود."""
+    from app.services.audit import record_audit
+
+    t = db.get(PsychTest, test_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="ابزار یافت نشد")
+    snap, qcount, maxs = _test_snapshot(db, t)
+    if qcount == 0:
+        raise HTTPException(status_code=422, detail="ابزار بدون سؤال قابل نسخه‌برداری نیست")
+    last_no = int(
+        db.scalar(
+            select(func.max(PsychTestVersion.version)).where(PsychTestVersion.test_id == t.id)
+        )
+        or 0
+    )
+    for v in db.scalars(
+        select(PsychTestVersion).where(
+            PsychTestVersion.test_id == t.id, PsychTestVersion.is_active.is_(True)
+        )
+    ).all():
+        v.is_active = False
+    row = PsychTestVersion(
+        test_id=t.id,
+        version=last_no + 1,
+        source_name=(payload.source_name or "").strip() or None,
+        source_detail=(payload.source_detail or "").strip() or None,
+        snapshot=snap,
+        question_count=qcount,
+        max_score=maxs,
+        is_active=True,
+        note=(payload.note or "").strip() or None,
+        created_by=actor.id,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    record_audit(
+        db, action="psych.version_created", actor_user_id=actor.id,
+        entity_type="psych_test_version", entity_id=str(row.id),
+        detail={"test_id": str(t.id), "version": row.version, "questions": qcount},
+    )
+    return _version_out(row)
+
+
+@router.get("/psych-tests/{test_id}/versions")
+def list_test_versions(
+    test_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _actor: User = Depends(require_roles(*VIEW_ROLES)),
+) -> dict:
+    t = db.get(PsychTest, test_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="ابزار یافت نشد")
+    rows = db.scalars(
+        select(PsychTestVersion)
+        .where(PsychTestVersion.test_id == t.id)
+        .order_by(PsychTestVersion.version.desc())
+    ).all()
+    return {"items": [_version_out(v) for v in rows]}
+
+
+@router.get("/psych-tests/{test_id}/versions/{version_id}")
+def get_test_version(
+    test_id: uuid.UUID,
+    version_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _actor: User = Depends(require_roles(*VIEW_ROLES)),
+) -> dict:
+    v = db.get(PsychTestVersion, version_id)
+    if v is None or v.test_id != test_id:
+        raise HTTPException(status_code=404, detail="نسخهٔ ابزار یافت نشد")
+    return _version_out(v, with_snapshot=True)
+
+
+@router.post("/psych-tests/{test_id}/versions/{version_id}/activate")
+def activate_test_version(
+    test_id: uuid.UUID,
+    version_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    """فعال‌سازی یک نسخه — اجرای جدید آزمون به همین نسخه ارجاع می‌شود."""
+    from app.services.audit import record_audit
+
+    v = db.get(PsychTestVersion, version_id)
+    if v is None or v.test_id != test_id:
+        raise HTTPException(status_code=404, detail="نسخهٔ ابزار یافت نشد")
+    for other in db.scalars(
+        select(PsychTestVersion).where(
+            PsychTestVersion.test_id == test_id, PsychTestVersion.is_active.is_(True)
+        )
+    ).all():
+        other.is_active = False
+    v.is_active = True
+    db.commit()
+    record_audit(
+        db, action="psych.version_activated", actor_user_id=actor.id,
+        entity_type="psych_test_version", entity_id=str(v.id),
+        detail={"test_id": str(test_id), "version": v.version},
+    )
+    return _version_out(v)
+
+
+# ============================================================================
+# فاز ۱۰۰ موج ۳ - TEST-003: تفکیک نمرهٔ خام/استاندارد/تفسیر + تأیید متخصص نتیجه
+# ============================================================================
+
+
+@router.post("/psych-attempts/{attempt_id}/standardize")
+def standardize_attempt(
+    attempt_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    """بازمحاسبهٔ نمرهٔ خام/استاندارد از پاسخ‌های ثبت‌شده (ترمیم ردیف‌های قدیمی)."""
+    from app.services.audit import record_audit
+
+    a = db.get(PsychAttempt, attempt_id)
+    if a is None:
+        raise HTTPException(status_code=404, detail="نتیجهٔ آزمون یافت نشد")
+    if not a.answers:
+        raise HTTPException(status_code=422, detail="پاسخ‌های ثبت‌شده برای بازمحاسبه موجود نیست")
+    questions = db.scalars(
+        select(PsychQuestion).where(PsychQuestion.test_id == a.test_id).order_by(PsychQuestion.sort_order)
+    ).all()
+    raw = 0
+    for idx, q in enumerate(questions):
+        if idx < len(a.answers):
+            opts = q.options or []
+            try:
+                raw += int(opts[int(a.answers[idx])].get("score", 0))
+            except (IndexError, TypeError, ValueError):
+                pass
+    total_max = sum(
+        max((int(o.get("score", 0)) for o in (q.options or [])), default=0)
+        for q in questions
+    )
+    a.raw_score = float(raw)
+    a.standard_score = _compute_standard_score(float(raw), total_max)
+    a.score = raw
+    db.commit()
+    record_audit(
+        db, action="psych_attempt.standardized", actor_user_id=actor.id,
+        entity_type="psych_attempt", entity_id=str(a.id),
+        detail={"raw_score": float(a.raw_score), "standard_score": float(a.standard_score) if a.standard_score else None},
+    )
+    return _attempt_out(a, db)
+
+
+class SpecialistReviewIn(BaseModel):
+    approve: bool
+    note: str | None = Field(default=None, max_length=1000)
+
+
+SPECIALIST_REVIEW_ROLES = ("COUNSELOR", "TECHNICAL_SUPERVISOR", "SYSTEM_ADMIN", "ORG_MANAGER")
+
+
+@router.post("/psych-attempts/{attempt_id}/specialist-review")
+def specialist_review_attempt(
+    attempt_id: uuid.UUID,
+    payload: SpecialistReviewIn,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*SPECIALIST_REVIEW_ROLES)),
+) -> dict:
+    """تأیید/رد نتیجهٔ آزمون توسط متخصص (TEST-003) — با یادداشت و Audit."""
+    from app.services.audit import record_audit
+
+    a = db.get(PsychAttempt, attempt_id)
+    if a is None:
+        raise HTTPException(status_code=404, detail="نتیجهٔ آزمون یافت نشد")
+    a.specialist_review_status = "approved" if payload.approve else "rejected"
+    a.specialist_note = (payload.note or "").strip() or None
+    a.specialist_reviewed_by = actor.id
+    a.specialist_reviewed_at = datetime.now(timezone.utc)
+    db.commit()
+    record_audit(
+        db, action="psych_attempt.specialist_review", actor_user_id=actor.id,
+        entity_type="psych_attempt", entity_id=str(a.id),
+        detail={"status": a.specialist_review_status},
+    )
+    return _attempt_out(a, db)
+
+
+@router.get("/psych-attempts/pending-review")
+def pending_review_attempts(
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _actor: User = Depends(require_roles(*VIEW_ROLES)),
+) -> dict:
+    """نتیجه‌های در انتظار تأیید متخصص (TEST-003) — صف بازبینی پنل."""
+    rows = db.execute(
+        select(PsychAttempt, PsychTest, User)
+        .join(PsychTest, PsychAttempt.test_id == PsychTest.id)
+        .join(User, PsychAttempt.user_id == User.id)
+        .where(PsychAttempt.specialist_review_status == "pending")
+        .order_by(PsychAttempt.created_at.desc())
+        .limit(limit)
+    ).all()
+    items = []
+    for a, t, u in rows:
+        item = _attempt_out(a)
+        item.update({"test_title": t.title, "user_display_name": u.display_name})
+        items.append(item)
+    return {"items": items, "total": len(items)}

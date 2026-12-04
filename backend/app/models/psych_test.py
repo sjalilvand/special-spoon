@@ -16,6 +16,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -144,7 +145,6 @@ class PsychScale(Base):
     - ``direction``: رنگ‌بندی گزارش (higher_worse: بالینی؛ higher_better: توانمندی؛
       balanced: صفات شخصیتی که بالا/پایین هر دو معنا دارند).
     """
-
     __tablename__ = "psych_scales"
     __table_args__ = (
         UniqueConstraint("test_id", "key", name="uq_psych_scale_key"),
@@ -167,6 +167,43 @@ class PsychScale(Base):
     color: Mapped[str | None] = mapped_column(String(20), nullable=True)
     direction: Mapped[str] = mapped_column(String(20), default="balanced", server_default="balanced")
     sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class PsychTestVersion(Base):
+    """فاز ۱۰۰ موج ۳ - TEST-002: نسخه‌بندی سؤالات/کلیدها/هنجارها + منبع ابزار.
+
+    هر «نسخه» یک snapshot کامل و بازپخش‌پذیر از وضعیت علمی ابزار در لحظهٔ
+    انجماد است (سؤال‌ها + گزینه‌ها + کلید نمره + بازه‌های تفسیر/هنجارها +
+    مقیاس‌ها) به‌همراه ثبت منبع ابزار (نام مرجع، نویسنده/انتشارات، جزئیات
+    حق نشر). اجرای آزمون به نسخهٔ فعال همان ابزار ارجاع می‌شود تا اگر
+    سؤال‌ها بعداً ویرایش شد، نتیجه‌های قبلی با کلید همان زمان تفسیر شوند.
+    """
+
+    __tablename__ = "psych_test_versions"
+    __table_args__ = (
+        UniqueConstraint("test_id", "version", name="uq_psych_version_test_no"),
+        Index("ix_psych_versions_test", "test_id"),
+        Index("ix_psych_versions_active", "test_id", "is_active"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    test_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("psych_tests.id", ondelete="RESTRICT"), nullable=False
+    )
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    # TEST-002: ثبت منبع ابزار (مرجع علمی/حق نشر) — بدون این ثبت، نسخه همچنان
+    # قابل ساخت است ولی «تأییدشده از نظر منبع» شمرده نمی‌شود
+    source_name: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    source_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    snapshot: Mapped[dict] = mapped_column(JSONB, default=dict)
+    question_count: Mapped[int] = mapped_column(Integer, default=0)
+    max_score: Mapped[int] = mapped_column(Integer, default=0)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=False)
+    note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -204,4 +241,19 @@ class PsychAttempt(Base):
     case_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("cases.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    # فاز ۱۰۰ موج ۳ - TEST-002: نسخهٔ ابزار هنگام اجرا (کلید/هنجار همان لحظه)
+    test_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("psych_test_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    # فاز ۱۰۰ موج ۳ - TEST-003: تفکیک نمرهٔ خام/استاندارد/تفسیر + تأیید متخصص
+    raw_score: Mapped[float | None] = mapped_column(Numeric(16, 2), nullable=True)
+    standard_score: Mapped[float | None] = mapped_column(Numeric(8, 2), nullable=True)  # درصد معیار ۰..۱۰۰
+    specialist_review_status: Mapped[str] = mapped_column(
+        String(20), default="pending", server_default="pending"
+    )  # pending | approved | rejected
+    specialist_note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    specialist_reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    specialist_reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
