@@ -21,6 +21,7 @@ import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -386,5 +387,67 @@ class AcademyWatchProgress(Base):
     watched: Mapped[bool] = mapped_column(Boolean, default=True)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SessionFileKind:
+    """فاز ۱۰۰ — انواع فایل مجاز هر جلسه (الزام ACAD-02 سند تحویل:
+    ویدئو/صوت/PDF/جزوه/زیرنویس/تمرین)."""
+
+    VIDEO = "video"
+    AUDIO = "audio"
+    PDF = "pdf"
+    HANDOUT = "handout"
+    SUBTITLE = "subtitle"
+    EXERCISE = "exercise"
+    OTHER = "other"
+    ALL = (VIDEO, AUDIO, PDF, HANDOUT, SUBTITLE, EXERCISE, OTHER)
+
+
+class CourseSessionFile(Base):
+    """فاز ۱۰۰ — ACAD-02/LMS-001: بارگذاری چند فایل مستقل برای هر جلسه.
+
+    الزام کلیدی سند تحویل (بند ACAD-02): «بارگذاری هم‌زمان چند فایل و
+    مشاهده/دانلود همهٔ فایل‌ها». هر جلسه می‌تواند چند فایل (ویدئو، صوت،
+    PDF، جزوه، زیرنویس، تمرین) داشته باشد؛ همان قاعدهٔ ویدیوی فاز ۸۶
+    برقرار است: آدرس/محتوای فایل هرگز در خروجی عمومی نمی‌رود و فقط از
+    endpointهای کنترل‌شدهٔ دسترسی (جلسهٔ رایگان یا ثبت‌نام فعال با
+    احتساب انتشار پلکانی) سرو می‌شود. ذخیره‌سازی با همان خط لولهٔ B39
+    (حذف فراداده تصویر، ذخیره‌ساز پلاگین‌پذیر ADR-04، اسکن AV) انجام
+    می‌شود.
+    """
+
+    __tablename__ = "course_session_files"
+    __table_args__ = (
+        CheckConstraint(
+            "kind IN ('video','audio','pdf','handout','subtitle','exercise','other')",
+            name="ck_course_session_files_kind",
+        ),
+        CheckConstraint("size_bytes >= 0", name="ck_course_session_files_size_nonneg"),
+        CheckConstraint("sort_order >= 0", name="ck_course_session_files_sort_nonneg"),
+        Index("ix_course_session_files_session", "session_id"),
+        Index("ix_course_session_files_course", "course_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    session_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("course_sessions.id", ondelete="CASCADE"), nullable=False
+    )
+    course_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("courses.id", ondelete="CASCADE"), nullable=False
+    )
+    kind: Mapped[str] = mapped_column(String(20), default=SessionFileKind.OTHER)
+    title: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    original_name: Mapped[str] = mapped_column(String(255))
+    mime: Mapped[str] = mapped_column(String(120))
+    size_bytes: Mapped[int] = mapped_column(BigInteger, default=0)
+    sha256: Mapped[str] = mapped_column(String(64))
+    storage_key: Mapped[str] = mapped_column(String(500))
+    storage: Mapped[str] = mapped_column(String(20))
+    scan_status: Mapped[str] = mapped_column(String(20), default="clean")
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    uploaded_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -17,16 +17,20 @@
 """
 
 import time
+import os
 import uuid
 from datetime import datetime, timedelta, timezone
+from urllib.parse import quote as url_quote
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, get_db
+from app.api.deps import get_current_user, get_db, require_roles
+from app.core.config import get_settings
 from app.core.security import create_access_token
 from app.models.learning import (
     AcademyOrderItem,
@@ -34,14 +38,21 @@ from app.models.learning import (
     Course,
     CourseEnrollment,
     CourseSession,
+    CourseSessionFile,
     EnrollmentStatus,
     PublishStatus,
+    SessionFileKind,
 )
 from app.models.payment import Order, OrderStatus, Payment
 from app.models.topics import Topic
 from app.models.user import User, UserStatus
+from app.services import av_scan
+from app.services import file_storage as fs
+from app.services import object_storage as objstore
 from app.services import otp as otp_service
 from app.services import payments as pay
+from app.services.audit import record_audit
+from app.services.image_sanitizer import strip_image_metadata
 
 router = APIRouter(prefix="/academy", tags=["academy"])
 
@@ -592,3 +603,295 @@ def academy_mark_watched(
     row.updated_at = _now()
     db.commit()
     return {"session_id": str(s.id), "watched": row.watched}
+
+
+# ---------------------------------------------------------------- فاز ۱۰۰ — ACAD-02: چند فایل هر جلسه
+# فاز ۱۰۰ — ACAD-02: نقش‌های مدیریت محتوای جلسه (همان MANAGE_ROLES یادگیری در app/api/v1/learning.py)
+SESSION_FILE_MANAGE_ROLES = ("SYSTEM_ADMIN", "ORG_MANAGER")
+
+# فاز ۱۰۰ — ACAD-03: فایل جلسه شامل ویدئو/صوت/زیرنویس هم هست (سند تحویل:
+# «پشتیبانی فایل ویدئو، صوت، PDF، جزوه و تمرین»). Whitelist عمومی B39 برای
+# اسناد پرونده است و ویدئو/صوت را ندارد؛ برای این context واپسِ مجاز گسترده
+# می‌شود تا ویدئوی آموزشی قرنطینه نشود — فایل‌های پرونده (app/api/v1/files.py)
+# دست‌نخورده با همان فهرست محدودتر می‌مانند.
+ACADEMY_SESSION_EXTRA_MIMES = (
+    "video/mp4", "video/webm", "video/quicktime",
+    "audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg", "audio/aac",
+    "text/vtt", "application/x-subrip",
+)
+
+
+def _session_file_out(f: CourseSessionFile) -> dict:
+    """فرادادهٔ فایل — بدون هیچ آدرس ذخیره‌سازی (قاعدهٔ ویدیوی فاز ۸۶)."""
+    return {
+        "id": str(f.id),
+        "session_id": str(f.session_id),
+        "course_id": str(f.course_id),
+        "kind": f.kind,
+        "title": f.title,
+        "original_name": f.original_name,
+        "mime": f.mime,
+        "size_bytes": int(f.size_bytes or 0),
+        "scan_status": f.scan_status,
+        "sort_order": int(f.sort_order or 0),
+        "created_at": f.created_at.isoformat() if f.created_at else None,
+    }
+
+
+def _load_session_or_404(db: Session, course_id: uuid.UUID, session_id: uuid.UUID) -> CourseSession:
+    s = db.get(CourseSession, session_id)
+    if s is None or s.course_id != course_id:
+        raise HTTPException(status_code=404, detail="جلسه یافت نشد")
+    return s
+
+
+def _manager_or_learner_access(db: Session, s: CourseSession, user: User) -> None:
+    """کنترل دسترسی هر بار: مدیر محتوا یا واجد شرطِ جلسه (قاعدهٔ ویدیو).
+
+    جلسهٔ رایگان (is_free) برای همهٔ کاربران واردشده باز است؛ سایر جلسات
+    نیازمند ثبت‌نام فعال/تکمیل‌شده با احتساب انتشار پلکانی
+    (release_after_days روز پس از فعال‌سازی ثبت‌نام).
+    """
+    roles = {r.code for r in user.roles}
+    if roles & set(SESSION_FILE_MANAGE_ROLES):
+        return
+    enr = _my_enrollment(db, s.course_id, user.id)
+    access = _episode_access(enr, s)
+    if access == "locked":
+        raise HTTPException(status_code=403, detail="این جلسه پس از خرید دوره باز می‌شود")
+    if access == "coming_soon":
+        raise HTTPException(status_code=403, detail="این جلسه هنوز آزاد نشده است (انتشار پلکانی)")
+
+
+@router.post(
+    "/courses/{course_id}/sessions/{session_id}/files",
+    status_code=201,
+)
+def upload_session_files(
+    course_id: uuid.UUID,
+    session_id: uuid.UUID,
+    files: list[UploadFile] = File(...),
+    kinds: list[str] | None = Form(default=None),
+    sort_orders: list[int] | None = Form(default=None),
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*SESSION_FILE_MANAGE_ROLES)),
+) -> dict:
+    """بارگذاری هم‌زمان چند فایل برای یک جلسه (الزام کلیدی ACAD-02).
+
+    هر فایل از همان خط لولهٔ B39 می‌گذرد: حذف فرادادهٔ تصویر، ذخیره‌ساز
+    پلاگین‌پذیر ADR-04، اسکن AV (فایل ناسازگار قرنطینه می‌شود اما ردیفش
+    با وضعیت اسکن ثبت می‌شود تا در پنل دیده شود). ``kinds`` و
+    ``sort_orders`` اختیاری‌اند و اگر داده شوند باید هم‌اندازهٔ ``files``
+    باشند؛ ``kind`` نامعلوم از mime حدس زده می‌شود.
+    """
+    course = db.get(Course, course_id)
+    if course is None:
+        raise HTTPException(status_code=404, detail="دوره یافت نشد")
+    s = _load_session_or_404(db, course_id, session_id)
+    if not files:
+        raise HTTPException(status_code=422, detail="حداقل یک فایل الزامی است")
+    if kinds is not None and len(kinds) != len(files):
+        raise HTTPException(status_code=422, detail="تعداد kinds باید برابر تعداد فایل‌ها باشد")
+    if sort_orders is not None and len(sort_orders) != len(files):
+        raise HTTPException(status_code=422, detail="تعداد sort_orders باید برابر تعداد فایل‌ها باشد")
+
+    settings = get_settings()
+    created: list[CourseSessionFile] = []
+    for i, uf in enumerate(files):
+        data = uf.file.read(settings.max_upload_bytes + 1)
+        if len(data) == 0:
+            raise HTTPException(status_code=422, detail=f"فایل «{uf.filename}» خالی است")
+        if len(data) > settings.max_upload_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"حجم فایل «{uf.filename}» بیش از سقف مجاز ({settings.max_upload_mb} مگابایت) است",
+            )
+        mime = (uf.content_type or "application/octet-stream").split(";")[0].strip()
+        name = (uf.filename or "بدون‌نام")[:255]
+
+        kind = kinds[i].strip() if kinds else ""
+        if kind not in SessionFileKind.ALL:
+            kind = _guess_file_kind(name, mime)
+
+        data, _stripped = strip_image_metadata(data, mime)
+        provider, storage_key, sha, _st_fallback = objstore.store(data, settings)
+        allowed = list(settings.allowed_mime_list) + list(ACADEMY_SESSION_EXTRA_MIMES)
+        scan = av_scan.scan_bytes(name, mime, data, allowed)
+
+        base = db.scalars(
+            select(func.max(CourseSessionFile.sort_order)).where(
+                CourseSessionFile.session_id == s.id
+            )
+        ).first()
+        next_order = int(base or 0) + 1 + i
+
+        row = CourseSessionFile(
+            session_id=s.id,
+            course_id=s.course_id,
+            kind=kind,
+            title=name.rsplit(".", 1)[0][:300] if "." in name else name[:300],
+            original_name=name,
+            mime=mime,
+            size_bytes=len(data),
+            sha256=sha,
+            storage_key=storage_key,
+            storage=provider,
+            scan_status=scan.status,
+            sort_order=(sort_orders[i] if sort_orders else next_order),
+            uploaded_by=actor.id,
+        )
+        db.add(row)
+        db.flush()
+        created.append(row)
+        record_audit(
+            db,
+            action="academy.session_file.upload",
+            actor_user_id=actor.id,
+            entity_type="course_session_file",
+            entity_id=str(row.id),
+            detail={
+                "session_id": str(s.id),
+                "course_id": str(s.course_id),
+                "kind": kind,
+                "name": name,
+                "size": len(data),
+                "sha256": sha[:16],
+                "scan_status": scan.status,
+                "storage": provider,
+            },
+        )
+    db.commit()
+    return {"session_id": str(s.id), "files": [_session_file_out(r) for r in created]}
+
+
+def _guess_file_kind(name: str, mime: str) -> str:
+    """حدس نوع فایل از پسوند/mime وقتی kind صریح داده نشده است."""
+    ext = name.lower().rsplit(".", 1)[-1] if "." in name else ""
+    if ext in ("mp4", "webm", "m3u8", "mov") or mime.startswith("video/"):
+        return SessionFileKind.VIDEO
+    if ext in ("mp3", "m4a", "wav", "aac", "ogg") or mime.startswith("audio/"):
+        return SessionFileKind.AUDIO
+    if ext == "pdf" or mime == "application/pdf":
+        return SessionFileKind.PDF
+    if ext in ("vtt", "srt") or mime in ("text/vtt", "application/x-subrip"):
+        return SessionFileKind.SUBTITLE
+    return SessionFileKind.OTHER
+
+
+@router.get("/courses/{course_id}/sessions/{session_id}/files")
+def list_session_files(
+    course_id: uuid.UUID,
+    session_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    """فهرست فایل‌های جلسه — فقط فراداده، با کنترل دسترسی هر بار."""
+    s = _load_session_or_404(db, course_id, session_id)
+    _manager_or_learner_access(db, s, user)
+    rows = db.scalars(
+        select(CourseSessionFile)
+        .where(CourseSessionFile.session_id == s.id)
+        .order_by(CourseSessionFile.sort_order, CourseSessionFile.created_at)
+    ).all()
+    return {"session_id": str(s.id), "files": [_session_file_out(r) for r in rows]}
+
+
+@router.get("/session-files/{file_id}/download")
+def download_session_file(
+    file_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> Response:
+    """دانلود محتوای فایل جلسه — فقط از endpoint کنترل‌شدهٔ دسترسی."""
+    f = db.get(CourseSessionFile, file_id)
+    if f is None:
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    s = db.get(CourseSession, f.session_id)
+    if s is None:
+        raise HTTPException(status_code=404, detail="جلسه یافت نشد")
+    _manager_or_learner_access(db, s, user)
+    if f.scan_status == "quarantined":
+        # بند B39/SEC-03 سند: فایل قرنطینه‌شده دانلود نمی‌شود
+        raise HTTPException(status_code=403, detail="فایل در قرنطینه است و قابل دانلود نیست")
+    settings = get_settings()
+    try:
+        if f.storage == "s3":
+            data = objstore.open_bytes(settings.upload_dir, "s3", f.storage_key, settings)
+            return Response(
+                content=data,
+                media_type=f.mime,
+                headers={
+                    "Content-Disposition": f"attachment; filename*=UTF-8''{url_quote(f.original_name)}",
+                },
+            )
+        path = fs.storage_path(settings.upload_dir, f.storage_key)
+        return FileResponse(path, media_type=f.mime, filename=f.original_name)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="محتوای فایل در فضای ذخیره‌سازی یافت نشد")
+    except Exception:
+        raise HTTPException(status_code=502, detail="خواندن از سرویس ذخیره‌سازی ممکن نشد")
+
+
+class SessionFileUpdate(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    kind: str | None = None
+    sort_order: int | None = Field(default=None, ge=0)
+
+
+@router.patch("/session-files/{file_id}")
+def update_session_file(
+    file_id: uuid.UUID,
+    payload: SessionFileUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*SESSION_FILE_MANAGE_ROLES)),
+) -> dict:
+    f = db.get(CourseSessionFile, file_id)
+    if f is None:
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    if payload.title is not None:
+        f.title = payload.title.strip()[:300]
+    if payload.kind is not None:
+        if payload.kind not in SessionFileKind.ALL:
+            raise HTTPException(status_code=422, detail="نوع فایل نامعتبر است")
+        f.kind = payload.kind
+    if payload.sort_order is not None:
+        f.sort_order = int(payload.sort_order)
+    record_audit(
+        db,
+        action="academy.session_file.update",
+        actor_user_id=actor.id,
+        entity_type="course_session_file",
+        entity_id=str(f.id),
+        detail={"title": f.title, "kind": f.kind, "sort_order": int(f.sort_order or 0)},
+    )
+    db.commit()
+    return _session_file_out(f)
+
+
+@router.delete("/session-files/{file_id}", status_code=204)
+def delete_session_file(
+    file_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*SESSION_FILE_MANAGE_ROLES)),
+) -> Response:
+    f = db.get(CourseSessionFile, file_id)
+    if f is None:
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    detail = {"name": f.original_name, "kind": f.kind, "storage": f.storage}
+    # پاک‌سازی فیزیکی best-effort (فقط ذخیره‌ساز محلی؛ S3 حذف چرخهٔ عمر خود را دارد)
+    if f.storage != "s3":
+        try:
+            os.remove(fs.storage_path(get_settings().upload_dir, f.storage_key))
+        except Exception:
+            pass
+    db.delete(f)
+    record_audit(
+        db,
+        action="academy.session_file.delete",
+        actor_user_id=actor.id,
+        entity_type="course_session_file",
+        entity_id=str(file_id),
+        detail=detail,
+    )
+    db.commit()
+    return Response(status_code=204)

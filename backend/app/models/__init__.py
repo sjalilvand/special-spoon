@@ -83,11 +83,13 @@ from app.models.learning import (
     Course,
     CourseEnrollment,
     CourseSession,
+    CourseSessionFile,
     EnrollmentStatus,
     Exam,
     ExamAttempt,
     ExamQuestion,
     PublishStatus,
+    SessionFileKind,
 )
 # فاز ۸۸: فراخوان همکاری — پورت فرم مرجع farakhan
 from app.models.farakhan import FarakhanFile, FarakhanLocation, FarakhanSubmission
