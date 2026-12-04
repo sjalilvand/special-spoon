@@ -18,7 +18,7 @@
 | مجموعه‌تست‌های pytest (backend/tests) | ۵۳ فایل | شامل test_access_matrix، test_rbac، test_security، test_phase90..94، test_phase100_wave1/2/3 |
 | فرانت‌اند پنل (frontend) | ~۹۰ صفحه | ساخت فاز ۹۸: ۱۱,۸۸۰ ماژول، شامل مرکز آزمون/سازندهٔ آزمون/آیکون‌ها |
 | وب‌سایت عمومی (site) | کامل | شامل فراخوان همکاری (FarakhanPage) با اعتبارسنجی کد ملی/سن/کپچا |
-| موبایل | پوشه‌های mobile/ و android/ | ساختار اولیه |
+| موبایل | پوشه‌های mobile/ و android/ | ۸ صفحهٔ Flutter؛ فرایندهای اصلی (ورود/نوبت/پرداخت/آزمون) از فاز ۱۰۰ موج ۴ کامل است |
 | هوش مصنوعی | backend/app/services/agent + ai.py + ai_assistant.py | معماری Provider/Agent/ابزار |
 
 ## ۱) ماتریس وضعیت ۱۷ ماژول سند
@@ -41,7 +41,7 @@
 | ۱۱ | شعب و سازمان‌ها | branches.py، organizations.py، org.py، org_programs.py، org_exam_results.py، provinces.py | موجود و تأییدشده | هشدار انقضای قرارداد سازمانی = نیازمند تکمیل |
 | ۱۲ | گزارش‌ها و داشبورد | reports.py، Dashboard/ReportBuilder/AdminDashboard | موجود ولی تأییدنشده | سازگاری‌سنجی گزارش با دادهٔ اصلی (فاز ۱۰۰ موج ۲) تحویل شد؛ خروجی Excel/PDF همهٔ گزارش‌ها باقی است |
 | ۱۳ | وب‌سایت عمومی و فراخوان | site/، site_content.py، farakhan.py؛ test_phase89..94 + فاز ۱۰۰ موج ۳ (SEO + گردش کار کامل تأیید همکاری) | موجود و تأییدشده | SEO و گردش کار تأیید/رد همکاری (فاز ۱۰۰ موج ۳) تحویل شد؛ آماده تست عملی |
-| ۱۴ | اپلیکیشن موبایل Flutter | mobile/، android/ | نیازمند توسعه | اتصال کامل به API، Push، انتشار نسخه — فاز ۷ سند |
+| ۱۴ | اپلیکیشن موبایل Flutter | mobile/ (فاز ۱۰۰ موج ۴: ورود پیامکی + جریان رزرو ۴گامی با نگهداشت/OTP + پرداخت با پایش سفارش + مرکز آزمون و نتایج من) | موجود ولی تأییدنشده | فرایندهای اصلی (ورود/نوبت/پرداخت/آزمون) کد کامل است؛ تأیید عملی روی دستگاه واقعی + ساخت/انتشار APK (نیازمند Flutter SDK) + Push باقی است |
 | ۱۵ | امنیت و زیرساخت | av_scan (رفع NUL در منبع)، rate_limit، idempotency، image_sanitizer، object_storage، file_storage، docs/security.md جدید | موجود و تأییدشده (کد) | عملیاتی: TLS فعال‌نشده روی rosedoctor.ir، سرویس Redis ویندوزی، تست بازیابی پشتیبان |
 | ۱۶ | گردش کارها و فرایندها | processes.py، cartable.py، ProcessMonitoringPage؛ test_phase49_processes.py | موجود و تأییدشده | تعیین مهلت و هشدار تأخیر هر مرحله = نیازمند تکمیل |
 | ۱۷ | یکپارچه‌سازی | rose_sso.py، integrations.py، services/sso_outbound.py؛ test_phase72_sso_entry.py + فاز ۱۰۰ موج ۳ (SSO خروجی رز برای ۴ سامانهٔ خواهر) | موجود ولی تأییدنشده | SSO رز دوطرفه شد (ورودی Rose Hub + خروجی تکنورز/رز سنتر/حضور و غیاب/حسابداری) — آماده تست عملی؛ اتصال واقعی هر سامانه نیازمند base_url و secret در .env |

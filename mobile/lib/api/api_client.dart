@@ -75,6 +75,16 @@ class ApiClient {
     return _handle(res);
   }
 
+  /// GET با پارامترهای کوئری (فاز ۱۰۰ موج ۴ — اسلات‌ها/فیلترها).
+  Future<Map<String, dynamic>> getQuery(
+    String path, {
+    Map<String, String>? query,
+  }) async {
+    final uri = Uri.parse('$kApiBase$path').replace(queryParameters: query);
+    final res = await _client.get(uri, headers: _headers);
+    return _handle(res);
+  }
+
   /// POST با بدنه JSON.
   Future<Map<String, dynamic>> post(
     String path, {
@@ -86,6 +96,16 @@ class ApiClient {
       body: jsonEncode(body ?? const {}),
     );
     return _handle(res);
+  }
+
+  /// DELETE بدون بدنه (فاز ۱۰۰ موج ۴ — آزادسازی نگهداشت اسلات).
+  /// پاسخ 204 بدون بدنه است؛ خطاهای ممکن با پیام فارسی سرور پرتاب می‌شوند.
+  Future<void> delete(String path) async {
+    final res = await _client.delete(
+      Uri.parse('$kApiBase$path'),
+      headers: _headers,
+    );
+    _handle(res);
   }
 
   /// نقطه واحد سازگاری با پاکت v2 — همان رویکرد مهاجرت فرانت‌اند (0.39.0).

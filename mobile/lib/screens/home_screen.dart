@@ -6,6 +6,8 @@ import 'package:provider/provider.dart';
 
 import '../api/api_client.dart';
 import '../screens/appointments_screen.dart';
+import '../screens/booking_flow_screen.dart';
+import '../screens/test_center_screen.dart';
 import '../screens/notifications_screen.dart';
 import '../screens/orders_screen.dart';
 import '../screens/profile_screen.dart';
@@ -31,6 +33,18 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
+  void _openBooking(BuildContext context) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => BookingFlowScreen(onError: (e) => _onAuthError(context, e)),
+    ));
+  }
+
+  void _openTests(BuildContext context) {
+    Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => TestCenterScreen(onError: (e) => _onAuthError(context, e)),
+    ));
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthController>();
@@ -46,6 +60,16 @@ class _HomeScreenState extends State<HomeScreen> {
         appBar: AppBar(
           title: const Text('Rosepsy'),
           actions: [
+            IconButton(
+              tooltip: 'رزرو نوبت',
+              icon: const Icon(Icons.event_available_outlined),
+              onPressed: () => _openBooking(context),
+            ),
+            IconButton(
+              tooltip: 'مرکز آزمون',
+              icon: const Icon(Icons.assignment_outlined),
+              onPressed: () => _openTests(context),
+            ),
             IconButton(
               tooltip: 'خروج',
               icon: const Icon(Icons.logout),

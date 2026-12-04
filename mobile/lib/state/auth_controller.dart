@@ -72,6 +72,29 @@ class AuthController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// فاز ۱۰۰ موج ۴ (MOB-001): درخواست کد یک‌بارمصرف برای ورود پیامکی.
+  /// خروجی خام سرور برمی‌گردد (expires_in و در حالت توسعه dev_code/dev_notice).
+  Future<Map<String, dynamic>> requestOtpLogin(String mobile) async {
+    return _client.post('/auth/otp/request',
+        body: {'mobile': mobile, 'purpose': 'login'});
+  }
+
+  /// ورود با کد پیامکی — سرور برای purpose=login نشست کامل صادر می‌کند
+  /// (فاز ۶۴ بک‌اند؛ حساب باید از قبل با همین موبایل وجود داشته باشد).
+  Future<void> loginWithOtp(String mobile, String code) async {
+    final data = await _client.post('/auth/otp/verify',
+        body: {'mobile': mobile, 'code': code, 'purpose': 'login'});
+    final token = data['access_token'] as String?;
+    if (token == null || token.isEmpty) {
+      throw const ApiException(500, 'پاسخ ورود فاقد توکن است');
+    }
+    _client.setToken(token);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_kTokenKey, token);
+    await _loadProfile();
+    notifyListeners();
+  }
+
   Future<void> logout() async {
     try {
       await _client.post('/auth/logout');
