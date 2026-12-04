@@ -69,7 +69,7 @@ const DIRECTION_TITLES: Record<Direction, string> = {
 const emptyScale = (): DraftS => ({
   key: "", title: "", description: "", match_names: "",
   levels: [{ min: 0, max: 0, label: "", text: "", guidance: "" }],
-  direction: "balanced", color: "#b04a5a", children: [],
+  direction: "balanced", color: "#BE185D", children: [],
 });
 
 const fromQRows = (rows: PsychQuestion[]): DraftQ[] =>
@@ -167,7 +167,7 @@ export default function PsychTestBuilderPage() {
   // ---------- draft state (ویرایش محلی تا «ذخیرهٔ تغییرات») ----------
   const [meta, setMeta] = useState({
     title: "", description: "", topic_id: "", code: "", age_range: "",
-    estimated_minutes: "", accent_color: "#8a3342",
+    estimated_minutes: "", accent_color: "#831843",
   });
   const [questions, setQuestions] = useState<DraftQ[]>([]);
   const [interps, setInterps] = useState<DraftI[]>([]);
@@ -184,7 +184,7 @@ export default function PsychTestBuilderPage() {
       topic_id: test.topic_id ?? "", code: test.code ?? "",
       age_range: test.age_range ?? "",
       estimated_minutes: test.estimated_minutes != null ? String(test.estimated_minutes) : "",
-      accent_color: test.accent_color ?? "#8a3342",
+      accent_color: test.accent_color ?? "#831843",
     });
     loadedRef.current = true;
   }, [tests.data, test]);
@@ -493,7 +493,7 @@ export default function PsychTestBuilderPage() {
 
       {/* ---------- تب ۵: پیش‌نمایش زنده ---------- */}
       {tab === 4 && <PreviewRunner title={meta.title || test.title} description={meta.description}
-        code={meta.code} accentColor={meta.accent_color || test.accent_color || "#8a3342"}
+        code={meta.code} accentColor={meta.accent_color || test.accent_color || "#831843"}
         questions={questions} />}
 
       <Snackbar open={!!snack} autoHideDuration={6000} onClose={() => setSnack(null)}
@@ -514,7 +514,7 @@ function ScaleEditor({ node, onChange, onDelete, depth, scaleNames }: {
   const patch = (p: Partial<DraftS>) => onChange({ ...node, ...p });
   return (
     <Paper variant="outlined" sx={{ p: { xs: 1.5, md: 2 }, bgcolor: depth ? "#fdf9fa" : "#fff",
-      borderRight: depth ? "3px solid #d9b8c0" : "3px solid #8a3342" }}>
+      borderRight: depth ? "3px solid #d9b8c0" : "3px solid #831843" }}>
       <Stack direction="row" spacing={1} alignItems="center" mb={1.5}>
         <Chip size="small" sx={{ height: 22, fontSize: 11 }}
           label={depth ? "زیرمقیاس" : "مقیاس اصلی"} color={depth ? "secondary" : "primary"} variant="outlined" />
@@ -542,7 +542,7 @@ function ScaleEditor({ node, onChange, onDelete, depth, scaleNames }: {
         <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
           <TextField size="small" fullWidth multiline minRows={1} label="توضیح مقیاس" value={node.description}
             onChange={(e) => patch({ description: e.target.value })} />
-          <TextField size="small" fullWidth label="رنگ نمودار گزارش" type="color" value={node.color || "#b04a5a"}
+          <TextField size="small" fullWidth label="رنگ نمودار گزارش" type="color" value={node.color || "#BE185D"}
             onChange={(e) => patch({ color: e.target.value })} InputProps={{ sx: { height: 48 } }} />
         </Stack>
         <TextField size="small" fullWidth

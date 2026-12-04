@@ -8,7 +8,7 @@ export default function CtaBand() {
       sx={{
         position: "relative",
         overflow: "hidden",
-        background: "linear-gradient(135deg,#a83a54 0%,#7c2740 55%,#5c4a6e 100%)",
+        background: "linear-gradient(135deg,#BE185D 0%,#831843 55%,#1E40AF 100%)",
         py: { xs: 7, md: 9 },
       }}
     >

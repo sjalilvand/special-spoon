@@ -41,9 +41,9 @@ function Stars({ value, size = 15 }: { value: number | null; size?: number }) {
 
 /** رنگ استان بر اساس تعداد مشاور (طیف رز) */
 function mixRose(t: number): string {
-  // از #f0c9d3 (کم‌رنگ) تا #a83a54 (اشباع)
+  // از #f0c9d3 (کم‌رنگ) تا #BE185D (اشباع)
   const a = [240, 201, 211];
-  const b = [168, 58, 84];
+  const b = [190, 24, 93];
   const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
 }
@@ -68,7 +68,7 @@ function CounselorCard({ c }: { c: PublicCounselor }) {
         flexDirection: "column",
       }}
     >
-      <Box sx={{ height: 5, background: "linear-gradient(90deg,#a83a54,#c99a5b)" }} />
+      <Box sx={{ height: 5, background: "linear-gradient(90deg,#BE185D,#F472B6)" }} />
       <Box sx={{ p: { xs: 2.2, md: 2.6 }, textAlign: "center", display: "flex", flexDirection: "column", flexGrow: 1 }}>
         {c.photo_url ? (
           <Box
@@ -79,7 +79,7 @@ function CounselorCard({ c }: { c: PublicCounselor }) {
             sx={{
               width: 96, height: 96, borderRadius: "50%", objectFit: "cover",
               mx: "auto", mb: 1.5, border: "4px solid #fff",
-              boxShadow: "0 8px 22px rgba(168,58,84,.18)",
+              boxShadow: "0 8px 22px rgba(190,24,93,.18)",
             }}
           />
         ) : (
@@ -87,8 +87,8 @@ function CounselorCard({ c }: { c: PublicCounselor }) {
             className="avatar-pulse"
             sx={{
               width: 96, height: 96, mx: "auto", mb: 1.5, fontSize: 36,
-              background: "linear-gradient(135deg,#b34460,#8a2f47)",
-              border: "4px solid #fff", boxShadow: "0 8px 22px rgba(168,58,84,.18)",
+              background: "linear-gradient(135deg,#BE185D,#831843)",
+              border: "4px solid #fff", boxShadow: "0 8px 22px rgba(190,24,93,.18)",
             }}
           >
             {c.name.charAt(0)}
@@ -164,10 +164,10 @@ function FaPagination({ page, pages, onChange }: { page: number; pages: number; 
             sx={{
               minWidth: 36, height: 36, borderRadius: "12px", cursor: "pointer",
               border: n === page ? "none" : "1px solid #f0d9df",
-              background: n === page ? "linear-gradient(135deg,#b34460,#8a2f47)" : "#fff",
+              background: n === page ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
               color: n === page ? "#fff" : "text.primary",
               fontWeight: 800, fontSize: 14, fontFamily: "inherit",
-              boxShadow: n === page ? "0 8px 18px rgba(168,58,84,.30)" : "none",
+              boxShadow: n === page ? "0 8px 18px rgba(190,24,93,.30)" : "none",
               transition: "all .2s ease",
               "&:hover": { borderColor: "primary.main", transform: "translateY(-2px)" },
             }}
@@ -307,7 +307,7 @@ export default function Counselors() {
                   <Chip
                     size="small"
                     label={`${faNum(items.length)} مشاور`}
-                    sx={{ background: "linear-gradient(135deg,#b34460,#8a2f47)", color: "#fff", fontWeight: 800, fontSize: 12 }}
+                    sx={{ background: "linear-gradient(135deg,#BE185D,#831843)", color: "#fff", fontWeight: 800, fontSize: 12 }}
                   />
                 </Stack>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1, lineHeight: 1.9 }}>
@@ -338,7 +338,7 @@ export default function Counselors() {
                     const isActive = selected === meta.code;
                     const isHover = hover === slug;
                     const t = count === 0 ? 0 : 0.22 + 0.78 * (count / maxCount);
-                    const fill = isActive ? "#7c2740" : count === 0 ? "#ece5e9" : mixRose(t);
+                    const fill = isActive ? "#831843" : count === 0 ? "#ece5e9" : mixRose(t);
                     const center = IRAN_PROVINCE_CENTER[slug] ?? [600, 535];
                     return (
                       <Tooltip
@@ -359,12 +359,12 @@ export default function Counselors() {
                           <path
                             d={d}
                             fill={fill}
-                            stroke={isActive ? "#4d1223" : isHover ? "#7c2740" : "#c9a9b4"}
+                            stroke={isActive ? "#4d1223" : isHover ? "#831843" : "#c9a9b4"}
                             strokeWidth={isActive ? 2.6 : isHover ? 2 : 0.8}
                             onMouseEnter={() => setHover(slug)}
                             onMouseLeave={() => setHover((h) => (h === slug ? null : h))}
                             onClick={() => handleSelect(meta.code)}
-                            style={{ filter: isActive ? "drop-shadow(0 0 14px rgba(168,58,84,.55))" : undefined }}
+                            style={{ filter: isActive ? "drop-shadow(0 0 14px rgba(190,24,93,.55))" : undefined }}
                           />
                           {count > 0 && (
                             <g
@@ -377,7 +377,7 @@ export default function Counselors() {
                                 cx={center[0]} cy={center[1]}
                                 r={isActive || isHover ? 15 : 13}
                                 fill={isActive ? "#fff" : "#fff"}
-                                stroke={isActive ? "#a83a54" : "#d9a9b6"}
+                                stroke={isActive ? "#BE185D" : "#d9a9b6"}
                                 strokeWidth={isActive || isHover ? 2.4 : 1.4}
                                 style={{ transition: "r .2s ease" }}
                               />
@@ -386,7 +386,7 @@ export default function Counselors() {
                                 textAnchor="middle"
                                 fontSize={12.5}
                                 fontWeight={800}
-                                fill={isActive ? "#a83a54" : "#7c2740"}
+                                fill={isActive ? "#BE185D" : "#831843"}
                                 style={{ pointerEvents: "none", userSelect: "none" }}
                               >
                                 {faNum(count)}
@@ -458,7 +458,7 @@ export default function Counselors() {
                     onClick={() => setSelected(ALL)}
                     sx={{
                       fontWeight: 800, flexShrink: 0, cursor: "pointer", fontSize: 13,
-                      background: selected === ALL ? "linear-gradient(135deg,#b34460,#8a2f47)" : "#fff",
+                      background: selected === ALL ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
                       color: selected === ALL ? "#fff" : "text.primary",
                       border: "1px solid #f0d9df",
                       "&:hover": { bgcolor: selected === ALL ? undefined : "#faf0f3" },
@@ -477,7 +477,7 @@ export default function Counselors() {
                           onClick={() => setSelected(on ? ALL : code)}
                           sx={{
                             fontWeight: 700, flexShrink: 0, cursor: "pointer", fontSize: 13,
-                            background: on ? "linear-gradient(135deg,#b34460,#8a2f47)" : "#fff",
+                            background: on ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
                             color: on ? "#fff" : "text.primary",
                             border: "1px solid #f0d9df",
                             "&:hover": { bgcolor: on ? undefined : "#faf0f3" },
@@ -491,7 +491,7 @@ export default function Counselors() {
                       onClick={() => setSelected(selected === "none" ? ALL : "none")}
                       sx={{
                         fontWeight: 700, flexShrink: 0, cursor: "pointer", fontSize: 13,
-                        background: selected === "none" ? "linear-gradient(135deg,#b34460,#8a2f47)" : "#fff",
+                        background: selected === "none" ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
                         color: selected === "none" ? "#fff" : "text.primary",
                         border: "1px solid #f0d9df",
                       }}

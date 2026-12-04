@@ -14,7 +14,7 @@ const fa = (n: number | string) => Number(n).toLocaleString("fa-IR");
 export function levelColor(direction: string, percent: number, scaleColor?: string | null): string {
   if (direction === "higher_worse") return percent < 34 ? "#2e7d32" : percent < 67 ? "#ed8c37" : "#c62828";
   if (direction === "higher_better") return percent < 34 ? "#c62828" : percent < 67 ? "#ed8c37" : "#2e7d32";
-  return scaleColor || "#7a5c8a";
+  return scaleColor || "#1E40AF";
 }
 
 /** گیج نمره نیم‌دایره — از صفحهٔ اجرا منتقل شد (فاز ۶۳) */
@@ -83,7 +83,7 @@ function RadarChart({ scales }: { scales: ReportScale[] }) {
           </g>
         );
       })}
-      <polygon points={dataPoly} fill="#b04a5a" fillOpacity={0.18} stroke="#b04a5a" strokeWidth={2} />
+      <polygon points={dataPoly} fill="#BE185D" fillOpacity={0.18} stroke="#BE185D" strokeWidth={2} />
       {scales.map((s, i) => {
         const p = pt(i, (R * Math.max(4, s.percent)) / 100);
         return <circle key={s.key} cx={p.x} cy={p.y} r={3.5} fill={levelColor(s.direction, s.percent, s.color)} stroke="#fff" strokeWidth={1} />;

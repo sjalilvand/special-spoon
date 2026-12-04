@@ -15,7 +15,7 @@ function faDay(iso: string): string {
 }
 
 export function TrendChart({
-  data, color = "#b04a5a", height = 190, secondary,
+  data, color = "#BE185D", height = 190, secondary,
 }: {
   data: TrendPoint[];
   color?: string;
@@ -182,11 +182,11 @@ export function ChartCard({ title, desc, children, accent }: {
 
 // ---------------- فاز ۷۶ - گزارش‌ساز: نمودار میله‌ای عمودی ----------------
 
-const BAR_PALETTE = ["#b04a5a", "#7a5c8a", "#2e7d32", "#1565c0", "#ed8c37", "#c62828", "#00838f", "#6d4c41", "#5c6bc0", "#c99a5b"];
+const BAR_PALETTE = ["#BE185D", "#1E40AF", "#2e7d32", "#1565c0", "#ed8c37", "#c62828", "#00838f", "#6d4c41", "#5c6bc0", "#c99a5b"];
 
 /** نمودار میله‌ای عمودی با برچسب ارزش - برای نتایج گزارش‌ساز (توزیع‌ها) */
 export function BarChart({
-  items, height = 230, color = "#b04a5a",
+  items, height = 230, color = "#BE185D",
 }: {
   items: { label: string; value: number }[];
   height?: number;

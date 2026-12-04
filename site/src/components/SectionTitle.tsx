@@ -19,7 +19,7 @@ export default function SectionTitle({
             color: light ? "#fff" : "primary.main",
             px: 2.5, py: 0.6, borderRadius: 99, fontWeight: 700,
             border: light ? "none" : "1px solid #f6d7de",
-            boxShadow: light ? "none" : "0 4px 14px rgba(168,58,84,.08)",
+            boxShadow: light ? "none" : "0 4px 14px rgba(190,24,93,.08)",
           }}
         >
           {label}
@@ -33,7 +33,7 @@ export default function SectionTitle({
         >
           {title}
         </Typography>
-        <Box className="title-rule" sx={light ? { background: "linear-gradient(90deg,#f2cdd5,#c99a5b)" } : undefined} />
+        <Box className="title-rule" sx={light ? { background: "linear-gradient(90deg,#f2cdd5,#F472B6)" } : undefined} />
         {sub && (
           <Typography
             variant="body1"

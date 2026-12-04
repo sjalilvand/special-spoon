@@ -422,7 +422,7 @@ export default function Layout({ children }: { children: ReactNode }) {
               <Box key={g.label}>
                 <ListItemButton
                   onClick={() => setOpenMobileGroup(expanded ? null : g.label)}
-                  sx={{ bgcolor: active && !expanded ? "rgba(176,74,90,.07)" : "transparent" }}
+                  sx={{ bgcolor: active && !expanded ? "rgba(190,24,93,.07)" : "transparent" }}
                 >
                   <ListItemIcon sx={{ minWidth: 38, color: active ? "primary.main" : "text.secondary" }}>{g.icon}</ListItemIcon>
                   <ListItemText primary={g.label} primaryTypographyProps={{ fontWeight: 800 }} />

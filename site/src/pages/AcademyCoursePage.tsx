@@ -79,7 +79,7 @@ function EpisodeRow({ ep, onPlay }: { ep: Episode; onPlay: (id: string) => void 
       <Box sx={{
         width: 38, height: 38, borderRadius: "50%", flexShrink: 0, display: "flex",
         alignItems: "center", justifyContent: "center", fontSize: 17,
-        bgcolor: playable ? "rgba(168,58,84,.1)" : "#f1e7ea", color: playable ? "primary.main" : "#b9a7ae",
+        bgcolor: playable ? "rgba(190,24,93,.1)" : "#f1e7ea", color: playable ? "primary.main" : "#b9a7ae",
       }}>
         {playable ? "▶" : lockedByDrip ? "⏳" : "🔒"}
       </Box>
@@ -257,7 +257,7 @@ export default function AcademyCoursePage() {
                 ) : (
                   <Box sx={{
                     height: 220, borderRadius: "20px", display: "flex", alignItems: "center", justifyContent: "center",
-                    background: "linear-gradient(150deg,#7c2740,#a83a54 60%,#5c4a6e)", color: "#fff", fontSize: 56,
+                    background: "linear-gradient(150deg,#831843,#BE185D 60%,#1E40AF)", color: "#fff", fontSize: 56,
                   }}>✦</Box>
                 )}
                 <Paper elevation={0} sx={{ mt: 2, p: 2.4, borderRadius: 4, border: "1px solid #f3dce2" }}>

@@ -400,14 +400,14 @@ export default function SpecialistPage() {
                   sx={{
                     width: { xs: 96, md: 128 }, height: { xs: 96, md: 128 }, borderRadius: "50%",
                     objectFit: "cover", border: "5px solid #fff",
-                    boxShadow: "0 10px 26px rgba(168,58,84,.20)", flexShrink: 0,
+                    boxShadow: "0 10px 26px rgba(190,24,93,.20)", flexShrink: 0,
                   }}
                 />
               ) : (
                 <Avatar sx={{
                   width: { xs: 96, md: 128 }, height: { xs: 96, md: 128 }, fontSize: 52,
-                  background: "linear-gradient(135deg,#b34460,#8a2f47)", border: "5px solid #fff",
-                  boxShadow: "0 10px 26px rgba(168,58,84,.20)", flexShrink: 0,
+                  background: "linear-gradient(135deg,#BE185D,#831843)", border: "5px solid #fff",
+                  boxShadow: "0 10px 26px rgba(190,24,93,.20)", flexShrink: 0,
                 }}>
                   {profile.name.charAt(0)}
                 </Avatar>

@@ -1,5 +1,33 @@
 html { scroll-behavior: smooth; }
-body { font-family: "Vazirmatn", Tahoma, sans-serif; background: #fffafb; }
+/* فاز ۱۰۲ — سند UI/UX: بستر #F8FAFC، ارقام فارسی (ss01) و ارقام جدولی */
+body { font-family: "Vazirmatn", Tahoma, sans-serif; background: #F8FAFC; color: #0F172A; font-feature-settings: "ss01"; line-height: 1.45; }
+
+/* توکن‌های رنگ سند بازطراحی (منبع یگانهٔ CSS خام پنل) */
+:root {
+  --color-rose-primary: #BE185D;
+  --color-rose-deep: #831843;
+  --color-clinical-blue: #1E40AF;
+  --color-bg-base: #F8FAFC;
+  --color-bg-elevated: #FFFFFF;
+  --color-text-main: #0F172A;
+  --color-text-muted: #64748B;
+  --color-border-subtle: #E2E8F0;
+  --color-state-success: #059669;
+  --color-state-critical: #B91C1C;
+  --motion-instant: 100ms;
+  --motion-fast: 180ms;
+  --motion-medium: 260ms;
+  --motion-deliberate: 350ms;
+  --bezier-standard: cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* جداول بالینی/مالی: تراز ستونی اعداد (سند: tabular-nums) */
+.MuiTableCell-root { font-variant-numeric: tabular-nums; }
+/* هدف لمسی حداقل ۴۸×۴۸px در موبایل (سند: پیشگیری از خطای انسانی) */
+@media (max-width: 767.98px) {
+  .MuiIconButton-root { min-width: 48px; min-height: 48px; }
+}
+:focus-visible { outline: 3px solid rgba(190,24,93,.45); outline-offset: 2px; border-radius: 6px; }
+.unit-ltr { direction: ltr; unicode-bidi: isolate; display: inline-block; }
 
 /* فاز ۴۹: جلوگیری از سرریز فیلد تاریخ (و هر input) در فرم‌ها و دیالوگ‌های باریک */
 .rdp-input {
@@ -8,15 +36,15 @@ body { font-family: "Vazirmatn", Tahoma, sans-serif; background: #fffafb; }
   min-width: 0;
   box-sizing: border-box;
   padding: 14px;
-  border: 1px solid #d8c3ca;
+  border: 1px solid #E2E8F0;
   border-radius: 8px;
   font-family: inherit;
   font-size: 15px;
   background: #fff;
 }
 .rdp-input:focus {
-  outline: 2px solid rgba(176,74,90,.2);
-  border-color: #b04a5a;
+  outline: 2px solid rgba(190,24,93,.2);
+  border-color: #BE185D;
 }
 .rdp-container {
   max-width: 100%;

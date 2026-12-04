@@ -107,7 +107,7 @@ export default function AcademyPage() {
                   ) : (
                     <Box sx={{
                       height: 170, display: "flex", alignItems: "center", justifyContent: "center",
-                      background: "linear-gradient(150deg,#7c2740,#a83a54 60%,#5c4a6e)", color: "#fff", fontSize: 40,
+                      background: "linear-gradient(150deg,#831843,#BE185D 60%,#1E40AF)", color: "#fff", fontSize: 40,
                     }}>
                       ✦
                     </Box>

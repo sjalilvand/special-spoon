@@ -156,7 +156,7 @@ export default function MobileTabBar() {
                 bgcolor: "primary.main", color: "#fff",
                 display: "flex", alignItems: "center", justifyContent: "center",
                 border: "4px solid #fff",
-                boxShadow: "0 10px 24px rgba(168,58,84,.40)",
+                boxShadow: "0 10px 24px rgba(190,24,93,.40)",
               }}
             >
               <IconCalendar />

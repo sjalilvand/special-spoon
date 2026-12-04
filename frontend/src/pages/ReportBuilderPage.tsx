@@ -71,7 +71,7 @@ function WidgetChart({ chart, rows, color }: { chart: ChartKind; rows: { label: 
         items={rows.slice(0, 10).map((r, i) => ({
           label: r.label,
           value: r.value,
-          color: ["#b04a5a", "#7a5c8a", "#2e7d32", "#1565c0", "#ed8c37", "#c62828", "#00838f", "#6d4c41", "#5c6bc0", "#c99a5b"][i % 10],
+          color: ["#BE185D", "#1E40AF", "#2e7d32", "#1565c0", "#ed8c37", "#c62828", "#00838f", "#6d4c41", "#5c6bc0", "#c99a5b"][i % 10],
         }))}
       />
     );
@@ -327,7 +327,7 @@ export default function ReportBuilderPage() {
       <Box>
         <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1.5} flexWrap="wrap" useFlexGap>
           <Stack direction="row" spacing={1} alignItems="center">
-            <Box sx={{ width: 4, height: 18, borderRadius: 2, bgcolor: "#7a5c8a" }} />
+            <Box sx={{ width: 4, height: 18, borderRadius: 2, bgcolor: "#1E40AF" }} />
             <Typography variant="subtitle1" fontWeight={800}>داشبورد من</Typography>
             <Chip size="small" label={`${widgets.length.toLocaleString("fa-IR")} ویجت`} variant="outlined" />
           </Stack>
@@ -412,12 +412,12 @@ function WidgetCard({ widget, onRemove }: { widget: SavedWidget; onRemove: () =>
       <ChartCard
         title={`${widget.datasetTitle} — ${widget.groupTitle}`}
         desc={`سنجه: ${widget.metricTitle} — بازه: ${widget.days.toLocaleString("fa-IR")} روز`}
-        accent="#7a5c8a"
+        accent="#1E40AF"
       >
         {isLoading ? (
           <CircularProgress size={22} sx={{ mx: "auto", display: "block", my: 3 }} />
         ) : (
-          <WidgetChart chart={widget.chart} rows={rows} color="#7a5c8a" />
+          <WidgetChart chart={widget.chart} rows={rows} color="#1E40AF" />
         )}
         <Stack direction="row" justifyContent="space-between" alignItems="center" mt={1}>
           <Typography variant="caption" color="text.secondary">

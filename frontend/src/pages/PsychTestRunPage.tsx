@@ -141,7 +141,7 @@ export default function PsychTestRunPage() {
                           <Box sx={{ bgcolor: "#f3e8ea", borderRadius: 99, height: 10 }}>
                             <Box sx={{
                               width: `${pct}%`, height: 10, borderRadius: 99,
-                              background: "linear-gradient(90deg,#b04a5a,#7a5c8a)",
+                              background: "linear-gradient(90deg,#BE185D,#1E40AF)",
                               transition: "width .6s",
                             }} />
                           </Box>
@@ -256,7 +256,7 @@ export default function PsychTestRunPage() {
               <Box sx={{ display: "flex", justifyContent: "center", mb: 1.5 }}>
                 <Box sx={{
                   width: 64, height: 64, borderRadius: "50%", color: "#fff",
-                  bgcolor: paper.data.test.accent_color || "#8a3342",
+                  bgcolor: paper.data.test.accent_color || "#831843",
                   display: "flex", alignItems: "center", justifyContent: "center",
                   boxShadow: "0 6px 16px rgba(0,0,0,.18)",
                 }}>
@@ -277,7 +277,7 @@ export default function PsychTestRunPage() {
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap mt={2}>
                 {paper.data.test.code && (
                   <Chip variant="filled" label={paper.data.test.code}
-                    sx={{ bgcolor: paper.data.test.accent_color || "#8a3342", color: "#fff", fontWeight: 700 }} />
+                    sx={{ bgcolor: paper.data.test.accent_color || "#831843", color: "#fff", fontWeight: 700 }} />
                 )}
                 <Chip variant="outlined" label={`${questions.length.toLocaleString("fa-IR")} سؤال`} />
                 {paper.data.test.estimated_minutes != null && (
@@ -335,7 +335,7 @@ export default function PsychTestRunPage() {
                       bgcolor: i === current ? "primary.main" : done ? "primary.main" : "#f7eef0",
                       opacity: i === current ? 1 : done ? 0.75 : 1,
                       color: i === current || done ? "#fff" : "#8a757c",
-                      outline: i === current ? "2px solid #8a3342" : "none",
+                      outline: i === current ? "2px solid #831843" : "none",
                       transition: "all .15s",
                     }}>
                     {(i + 1).toLocaleString("fa-IR")}

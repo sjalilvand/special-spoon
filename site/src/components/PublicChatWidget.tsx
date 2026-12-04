@@ -301,7 +301,7 @@ export default function PublicChatWidget() {
           aria-label="گفتگوی آنلاین"
         >
           {/* سرصفحه */}
-          <Box sx={{ background: "linear-gradient(90deg,#7c2740,#a83a54 55%,#5c4a6e)", color: "#fff", px: 2, py: 1.5 }}>
+          <Box sx={{ background: "linear-gradient(90deg,#831843,#BE185D 55%,#1E40AF)", color: "#fff", px: 2, py: 1.5 }}>
             <Stack direction="row" alignItems="center" justifyContent="space-between">
               <Stack direction="row" spacing={1} alignItems="center">
                 <Box component="span" sx={{ width: 9, height: 9, borderRadius: "50%", bgcolor: "#7CFC9B", display: "inline-block", boxShadow: "0 0 6px #7CFC9B" }} />

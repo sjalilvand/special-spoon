@@ -137,7 +137,7 @@ export default function BookingPage() {
                   flexDirection: "column",
                 }}
               >
-                <Box sx={{ height: 5, background: "linear-gradient(90deg,#a83a54,#c99a5b)" }} />
+                <Box sx={{ height: 5, background: "linear-gradient(90deg,#BE185D,#F472B6)" }} />
                 <CardContent sx={{ textAlign: "center", p: 2.5, display: "flex", flexDirection: "column", flex: 1 }}>
                   {c.photo_url ? (
                     <Box
@@ -147,15 +147,15 @@ export default function BookingPage() {
                       sx={{
                         width: 84, height: 84, borderRadius: "50%", objectFit: "cover",
                         mx: "auto", mb: 1.2, border: "4px solid #fff",
-                        boxShadow: "0 8px 22px rgba(168,58,84,.18)",
+                        boxShadow: "0 8px 22px rgba(190,24,93,.18)",
                       }}
                     />
                   ) : (
                     <Avatar
                       sx={{
                         width: 84, height: 84, mx: "auto", mb: 1.2, fontSize: 34,
-                        background: "linear-gradient(135deg,#b34460,#8a2f47)",
-                        border: "4px solid #fff", boxShadow: "0 8px 22px rgba(168,58,84,.18)",
+                        background: "linear-gradient(135deg,#BE185D,#831843)",
+                        border: "4px solid #fff", boxShadow: "0 8px 22px rgba(190,24,93,.18)",
                       }}
                     >
                       {c.name.charAt(0)}

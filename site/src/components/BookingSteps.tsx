@@ -37,9 +37,9 @@ export default function BookingSteps() {
                 sx={{
                   width: 76, height: 76, mx: "auto", mb: 2, borderRadius: "50%",
                   display: "flex", alignItems: "center", justifyContent: "center",
-                  background: "linear-gradient(135deg,#b34460,#8a2f47)",
+                  background: "linear-gradient(135deg,#BE185D,#831843)",
                   color: "#fff", fontSize: 30, fontWeight: 800,
-                  boxShadow: "0 10px 24px rgba(168,58,84,.30)",
+                  boxShadow: "0 10px 24px rgba(190,24,93,.30)",
                   transition: "transform .3s ease",
                   "&:hover": { transform: "scale(1.08) rotate(4deg)" },
                 }}

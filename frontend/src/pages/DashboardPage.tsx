@@ -15,7 +15,7 @@ import { ChartCard, DonutChart, TrendChart } from "../components/charts";
 
 const STATUS_HEX: Record<string, string> = {
   success: "#2e7d32", error: "#c62828", warning: "#ed8c37", info: "#1565c0",
-  primary: "#b04a5a", secondary: "#7a5c8a", default: "#9e8f93",
+  primary: "#BE185D", secondary: "#1E40AF", default: "#9e8f93",
 };
 
 const WORKFLOW = [
@@ -172,12 +172,12 @@ export default function DashboardPage() {
               <TrendChart data={data.trends.sessions} color="#2e7d32" />
             </ChartCard>
             <ChartCard title="روند پرونده‌های جدید" desc="پرونده‌های تشکیل‌شده در هر روز بازه انتخابی">
-              <TrendChart data={data.trends.cases} color="#b04a5a" />
+              <TrendChart data={data.trends.cases} color="#BE185D" />
             </ChartCard>
           </Box>
 
           <Box display="grid" gridTemplateColumns={{ xs: "1fr", md: "1fr 1fr" }} gap={2}>
-            <ChartCard title="توزیع وضعیت نوبت‌ها (بازه)" accent="#7a5c8a">
+            <ChartCard title="توزیع وضعیت نوبت‌ها (بازه)" accent="#1E40AF">
               <DonutChart
                 title="نوبت"
                 items={apptEntries.map(([status, n]) => ({

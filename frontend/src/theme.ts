@@ -9,19 +9,34 @@ const theme = createTheme({
     h6: { fontWeight: 800 },
   },
   palette: {
-    primary: { main: "#b04a5a" },
-    secondary: { main: "#7a5c8a" },
-    background: { default: "#fffafb", paper: "#ffffff" },
-    success: { main: "#2e7d32" },
-    info: { main: "#1565c0" },
+    // فاز ۱۰۲ — هم‌راستاسازی با سند بازطراحی UI/UX: rose #BE185D/#831843، آبی بالینی #1E40AF،
+    // بستر #F8FAFC، متن #0F172A/#64748B، حاشیه #E2E8F0، موفقیت #059669، بحرانی #B91C1C
+    primary: { main: "#BE185D", dark: "#831843", light: "#F472B6" },
+    secondary: { main: "#1E40AF" },
+    background: { default: "#F8FAFC", paper: "#ffffff" },
+    text: { primary: "#0F172A", secondary: "#64748B" },
+    divider: "#E2E8F0",
+    success: { main: "#059669" },
+    error: { main: "#B91C1C" },
+    info: { main: "#1E40AF" },
   },
   shape: { borderRadius: 10 },
+  // توکن‌های حرکت سند: instant=100 / fast=180 / medium=260 / deliberate=350
+  transitions: {
+    duration: { shortest: 100, shorter: 180, short: 260, standard: 260, complex: 350 },
+    easing: {
+      easeInOut: "cubic-bezier(0.16, 1, 0.3, 1)",
+      easeOut: "cubic-bezier(0.16, 1, 0.3, 1)",
+      easeIn: "cubic-bezier(0.16, 1, 0.3, 1)",
+      sharp: "cubic-bezier(0.16, 1, 0.3, 1)",
+    },
+  },
   components: {
     MuiButton: {
       styleOverrides: { root: { borderRadius: 99, fontWeight: 700 } },
     },
     MuiAppBar: {
-      styleOverrides: { root: { background: "linear-gradient(135deg,#b04a5a 0%,#8a3342 100%)" } },
+      styleOverrides: { root: { background: "linear-gradient(135deg,#BE185D 0%,#831843 100%)" } },
     },
     // فاز ۴۷ - فرم‌ها: فیلدهای هم‌اندازه، پس‌زمینه روشن و فوکوس واضح
     MuiTextField: {
@@ -30,8 +45,8 @@ const theme = createTheme({
         root: {
           "& .MuiOutlinedInput-root": {
             backgroundColor: "#fff",
-            "& fieldset": { borderColor: "#e3d5d8" },
-            "&:hover fieldset": { borderColor: "#c39aa2" },
+            "& fieldset": { borderColor: "#E2E8F0" },
+            "&:hover fieldset": { borderColor: "#94A3B8" },
             "&.Mui-focused fieldset": { borderWidth: 1.5 },
           },
         },

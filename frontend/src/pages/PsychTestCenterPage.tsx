@@ -31,8 +31,8 @@ import PlayCircleOutlineRoundedIcon from "@mui/icons-material/PlayCircleOutlineR
 import PrintRoundedIcon from "@mui/icons-material/PrintRounded";
 
 const CATEGORY_COLORS: Record<string, string> = {
-  "سلامت روان": "#b04a5a",
-  "فردی": "#7a5c8a",
+  "سلامت روان": "#BE185D",
+  "فردی": "#1E40AF",
   "زوج و خانواده": "#c4767f",
   "شغلی": "#5c8a72",
   "هوش": "#4a7ba6",

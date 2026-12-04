@@ -585,7 +585,7 @@ export default function FarakhanPage() {
             <Box
               sx={{
                 display: "inline-block", px: 4, py: 1.5, mb: 3, borderRadius: 3,
-                background: "linear-gradient(135deg,#fdf3f5,#ffffff)", border: "1px dashed #d06b80",
+                background: "linear-gradient(135deg,#fdf3f5,#ffffff)", border: "1px dashed #F472B6",
                 fontFamily: "monospace", fontSize: 24, fontWeight: 800, color: "primary.dark",
                 letterSpacing: 1, direction: "ltr",
               }}

@@ -39,9 +39,9 @@ const BUILTIN = [
 
 const LEGEND = [
   { label: "رویداد شروع/پایان", color: "#2e7d32" },
-  { label: "فعالیت / وظیفه", color: "#b04a5a" },
+  { label: "فعالیت / وظیفه", color: "#BE185D" },
   { label: "گیت‌وی تصمیم", color: "#ed8c37" },
-  { label: "جریان توالی", color: "#7a5c8a" },
+  { label: "جریان توالی", color: "#1E40AF" },
 ];
 
 const BPMN_STYLES = (
@@ -57,7 +57,7 @@ const BPMN_STYLES = (
         fill: "#4a3238 !important",
       },
       ".bpmn-viewer .djs-shape .djs-visual > rect": {
-        stroke: "#b04a5a !important",
+        stroke: "#BE185D !important",
         strokeWidth: "1.6px !important",
       },
       ".bpmn-viewer .djs-shape .djs-visual > circle": {

@@ -32,7 +32,7 @@ function pinIcon(count: number) {
     html:
       `<div style="position:relative;width:34px;height:46px;transform:translate(-3px,-40px);">` +
       `<svg width="34" height="46" viewBox="0 0 34 46" xmlns="http://www.w3.org/2000/svg">` +
-      `<path d="M17 1C8.2 1 1 8.1 1 16.8 1 28.6 17 45 17 45s16-16.4 16-28.2C33 8.1 25.8 1 17 1z" fill="#a83a54" stroke="#fff" stroke-width="2"/>` +
+      `<path d="M17 1C8.2 1 1 8.1 1 16.8 1 28.6 17 45 17 45s16-16.4 16-28.2C33 8.1 25.8 1 17 1z" fill="#BE185D" stroke="#fff" stroke-width="2"/>` +
       `</svg>` +
       `<span style="position:absolute;top:6px;left:0;right:0;text-align:center;color:#fff;font-size:12px;font-weight:700;font-family:Vazirmatn,sans-serif;">${faNum(count)}</span>` +
       `</div>`,

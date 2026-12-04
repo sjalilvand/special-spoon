@@ -23,10 +23,10 @@ export default function Hero() {
               sx={{
                 display: "inline-flex", alignItems: "center", gap: 1,
                 bgcolor: "#fff", border: "1px solid #f0d9df", borderRadius: 99,
-                px: 2, py: 0.7, mb: 3, boxShadow: "0 6px 18px rgba(168,58,84,.08)",
+                px: 2, py: 0.7, mb: 3, boxShadow: "0 6px 18px rgba(190,24,93,.08)",
               }}
             >
-              <Box sx={{ width: 8, height: 8, borderRadius: "50%", background: "#a83a54", animation: "pulseDot 1.8s ease-in-out infinite" }} />
+              <Box sx={{ width: 8, height: 8, borderRadius: "50%", background: "#BE185D", animation: "pulseDot 1.8s ease-in-out infinite" }} />
               <Typography variant="caption" fontWeight={700} color="primary.main">
                 مرکز تخصصی سلامت روان — حضوری و آنلاین
               </Typography>
@@ -89,7 +89,7 @@ export default function Hero() {
                 sx={{ width: "100%", display: "block", minHeight: { xs: 260, md: 380 }, objectFit: "cover" }}
               />
               {/* لایه گرم روی تصویر */}
-              <Box sx={{ position: "absolute", inset: 0, background: "linear-gradient(200deg,rgba(168,58,84,.05) 30%,rgba(92,42,53,.28) 100%)" }} />
+              <Box sx={{ position: "absolute", inset: 0, background: "linear-gradient(200deg,rgba(190,24,93,.05) 30%,rgba(131,24,67,.28) 100%)" }} />
             </Box>
 
             {/* چیپ‌های شناور */}

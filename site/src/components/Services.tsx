@@ -31,7 +31,7 @@ export default function Services() {
                   position: "absolute",
                   inset: "auto 0 0 0",
                   height: 4,
-                  background: "linear-gradient(90deg,#a83a54,#c99a5b)",
+                  background: "linear-gradient(90deg,#BE185D,#F472B6)",
                   opacity: 0,
                   transition: "opacity .25s ease",
                 },

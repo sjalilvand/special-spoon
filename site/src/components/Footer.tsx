@@ -32,7 +32,7 @@ export default function Footer() {
               <Box
                 sx={{
                   width: 44, height: 44, borderRadius: "14px",
-                  background: "linear-gradient(135deg,#b34460,#8a2f47)",
+                  background: "linear-gradient(135deg,#BE185D,#831843)",
                   display: "flex", alignItems: "center", justifyContent: "center", fontSize: 22,
                 }}
               >

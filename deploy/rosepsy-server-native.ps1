@@ -1593,7 +1593,9 @@ foreach (`$ln in Get-Content 'C:\rosepsy\app\backend\.env' -Encoding UTF8) {
   if (`$ln -match '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$') { `$map[`$Matches[1]] = `$Matches[2].Trim() }
 }
 `$env:PGPASSWORD = `$map['POSTGRES_PASSWORD']
-`$stamp = Get-Date -Format 'yyyyMMdd-HHmm'
+# فاز ۱۰۲ — نام فایل با ثانیه: دو پشتیبان در یک دقیقه (اجرای دستی + تسک) دیگر
+# روی هم بازنویسی نمی‌شوند (عارضهٔ میدانی ۱۳ آذر: rosepsy-20261204-1105.dump)
+`$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 `$out = "C:\rosepsy\backups\rosepsy-`$stamp.dump"
 & 'C:\rosepsy\runtime\pgsql\bin\pg_dump.exe' -U rosepsy -h 127.0.0.1 -p $($script:DbPort) -Fc -f `$out rosepsy
 if (`$LASTEXITCODE -ne 0) { throw 'pg_dump ناموفق' }

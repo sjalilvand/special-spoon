@@ -3,7 +3,7 @@ import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
 import { texts } from "../content/texts";
 
-const TAG_COLORS = ["#a83a54", "#5c4a6e", "#c99a5b"];
+const TAG_COLORS = ["#BE185D", "#1E40AF", "#F472B6"];
 
 export default function Articles() {
   return (

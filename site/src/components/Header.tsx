@@ -30,7 +30,7 @@ export default function Header() {
     <>
       <ScrollProgress />
       {/* نوار اطلاع‌رسانی بالای سایت */}
-      <Box sx={{ background: "linear-gradient(90deg,#7c2740,#a83a54 55%,#5c4a6e)", color: "#fff", py: 0.7, textAlign: "center" }}>
+      <Box sx={{ background: "linear-gradient(90deg,#831843,#BE185D 55%,#1E40AF)", color: "#fff", py: 0.7, textAlign: "center" }}>
         <Typography variant="caption" sx={{ fontWeight: 600, letterSpacing: 0.2 }}>
           ✦ {texts.topbar}
         </Typography>
@@ -142,7 +142,8 @@ export default function Header() {
         </Container>
       </AppBar>
 
-      <Drawer anchor="left" open={open} onClose={() => setOpen(false)} PaperProps={{ sx: { width: 300, p: 2 } }}>
+      {/* فاز ۱۰۲ — سند UI/UX: منوی کشویی در چیدمان راست‌به‌چپ از لبهٔ راست باز می‌شود */}
+      <Drawer anchor="right" open={open} onClose={() => setOpen(false)} PaperProps={{ sx: { width: 300, p: 2 } }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
           <Typography variant="h6" fontWeight={800} color="primary">{texts.brand}</Typography>
           <IconButton onClick={() => setOpen(false)} aria-label="بستن منو">

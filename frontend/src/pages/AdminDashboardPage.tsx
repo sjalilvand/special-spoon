@@ -14,7 +14,7 @@ import { formatJalaliDateTime } from "../utils/jalali";
 
 const STATUS_HEX: Record<string, string> = {
   success: "#2e7d32", error: "#c62828", warning: "#ed8c37", info: "#1565c0",
-  primary: "#b04a5a", secondary: "#7a5c8a", default: "#9e8f93",
+  primary: "#BE185D", secondary: "#1E40AF", default: "#9e8f93",
 };
 
 const CONSULT_STATUS_META: Record<string, { label: string; color: "default" | "primary" | "success" | "warning" | "error" | "info" }> = {
@@ -108,8 +108,8 @@ export default function AdminDashboardPage() {
 
           <Grid container spacing={2}>
             <Grid item xs={12} md={4}>
-              <ChartCard title="روند پرونده‌های جدید" accent="#b04a5a">
-                <TrendChart data={data.trends.cases} color="#b04a5a" />
+              <ChartCard title="روند پرونده‌های جدید" accent="#BE185D">
+                <TrendChart data={data.trends.cases} color="#BE185D" />
               </ChartCard>
             </Grid>
             <Grid item xs={12} md={4}>
@@ -125,7 +125,7 @@ export default function AdminDashboardPage() {
           </Grid>
 
           <Box display="grid" gridTemplateColumns={{ xs: "1fr", md: "1fr 1fr" }} gap={2}>
-            <ChartCard title="توزیع وضعیت پرونده‌ها" accent="#b04a5a">
+            <ChartCard title="توزیع وضعیت پرونده‌ها" accent="#BE185D">
               <DonutChart
                 title="پرونده"
                 items={caseEntries.map(([status, n]) => ({
@@ -138,7 +138,7 @@ export default function AdminDashboardPage() {
                 <Typography variant="body2" color="text.secondary">پرونده‌ای وجود ندارد.</Typography>
               )}
             </ChartCard>
-            <ChartCard title="توزیع وضعیت درخواست‌های سایت (بازه)" accent="#7a5c8a">
+            <ChartCard title="توزیع وضعیت درخواست‌های سایت (بازه)" accent="#1E40AF">
               <DonutChart
                 title="درخواست"
                 items={consultEntries.map(([status, n]) => ({
