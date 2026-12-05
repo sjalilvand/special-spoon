@@ -12,6 +12,7 @@ XML فقط ساختاری اعتبارسنجی می‌شود (well-formed + ری
 """
 import uuid
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
@@ -133,7 +134,18 @@ class TransitionCreate(BaseModel):
     note: str | None = Field(default=None, max_length=1000)
 
 
+class DueSet(BaseModel):
+    """فاز ۱۰۶ (WF-03) - تعیین/پاک‌کردن مهلت انجام گام (بند ۱۶-۳ سند)."""
+
+    due_at: datetime | None = None
+
+
 # ------------------------------------------------------------ serializers
+def _aware(dt: datetime) -> datetime:
+    """DateTime(timezone=True) است؛ ولی ورودی کلاینت ممکن است بدون tz باشد."""
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=timezone.utc)
+
+
 def _version_out(v: ProcessVersion, with_xml: bool = False) -> dict:
     data = {
         "id": str(v.id),
@@ -199,6 +211,7 @@ def _instance_out(db: Session, i: ProcessInstance, with_events: bool = False) ->
             .where(ProcessInstanceEvent.instance_id == i.id)
             .order_by(ProcessInstanceEvent.occurred_at)
         ).all()
+        now = datetime.now(timezone.utc)
         data["events"] = [
             {
                 "id": str(e.id),
@@ -209,6 +222,18 @@ def _instance_out(db: Session, i: ProcessInstance, with_events: bool = False) ->
                 "note": e.note,
                 "actor_id": str(e.actor_id) if e.actor_id else None,
                 "occurred_at": e.occurred_at.isoformat() if e.occurred_at else None,
+                # فاز ۱۰۶ (WF-03): مهلت انجام گام + پرچم تأخیر (فقط گام باز)
+                "due_at": e.due_at.isoformat() if e.due_at else None,
+                "is_overdue": bool(
+                    e.due_at
+                    and e.status in ("pending", "active")
+                    and _aware(e.due_at) < now
+                ),
+                "days_late": (
+                    max(0, (now - _aware(e.due_at)).days)
+                    if (e.due_at and e.status in ("pending", "active") and _aware(e.due_at) < now)
+                    else 0
+                ),
             }
             for e in events
         ]
@@ -467,6 +492,79 @@ def start_instance(
     record_audit(db, action="process.instance_started", actor_user_id=actor.id,
                  entity_type="process_instance", entity_id=str(i.id),
                  detail={"definition": d.code, "subject": payload.subject_id})
+    return _instance_out(db, i, with_events=True)
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۶ (WF-03) — مهلت انجام گام و گزارش فرایندهای معوق (بند ۱۶-۳ سند:
+# «تعیین مهلت انجام، تعریف هشدار تأخیر، امکان گزارش فرایندهای معوق»)
+# ---------------------------------------------------------------------------
+@router.get("/process-instances/overdue")
+def list_overdue_instances(
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+):
+    """نمونه‌های در جریان که گام بازِ آن‌ها از مهلت گذشته است + روزهای تأخیر."""
+    _require_read(actor)
+    now = datetime.now(timezone.utc)
+    rows = db.execute(
+        select(ProcessInstanceEvent, ProcessInstance)
+        .join(ProcessInstance, ProcessInstance.id == ProcessInstanceEvent.instance_id)
+        .where(
+            ProcessInstance.status.in_(("running", "suspended")),
+            ProcessInstanceEvent.status.in_(("pending", "active")),
+            ProcessInstanceEvent.due_at.isnot(None),
+            ProcessInstanceEvent.due_at < now,
+        )
+        .order_by(ProcessInstanceEvent.due_at.asc())
+        .limit(500)
+    ).all()
+    items = []
+    for e, i in rows:
+        d = db.get(ProcessDefinition, i.definition_id)
+        items.append({
+            "instance_id": str(i.id),
+            "definition_code": d.code if d else None,
+            "definition_title": d.title if d else None,
+            "subject_type": i.subject_type,
+            "subject_id": i.subject_id,
+            "subject_label": i.subject_label,
+            "instance_status": i.status,
+            "event_id": str(e.id),
+            "element_name": e.element_name,
+            "element_type": e.element_type,
+            "due_at": e.due_at.isoformat() if e.due_at else None,
+            "days_late": max(0, (now - _aware(e.due_at)).days),
+        })
+    return {"items": items, "total": len(items), "as_of": now.isoformat()}
+
+
+@router.put("/process-instances/{instance_id}/events/{event_id}/due")
+def set_event_due(
+    instance_id: uuid.UUID,
+    event_id: uuid.UUID,
+    payload: DueSet,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_roles(*RUN_ROLES)),
+):
+    """تعیین/تغییر/پاک‌کردن مهلت انجام یک گام؛ ثبت در Audit."""
+    i = db.get(ProcessInstance, instance_id)
+    if i is None:
+        raise HTTPException(status_code=404, detail="نمونه فرایند یافت نشد")
+    e = db.get(ProcessInstanceEvent, event_id)
+    if e is None or e.instance_id != instance_id:
+        raise HTTPException(status_code=404, detail="گام فرایند یافت نشد")
+    if e.status not in ("pending", "active"):
+        raise HTTPException(
+            status_code=422,
+            detail="مهلت فقط برای گام باز (pending/active) قابل تعیین است",
+        )
+    e.due_at = payload.due_at
+    db.commit()
+    record_audit(db, action="process.event_due_set", actor_user_id=actor.id,
+                 entity_type="process_instance", entity_id=str(i.id),
+                 detail={"event_id": str(e.id), "element": e.element_name,
+                         "due_at": payload.due_at.isoformat() if payload.due_at else None})
     return _instance_out(db, i, with_events=True)
 
 

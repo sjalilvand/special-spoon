@@ -308,6 +308,15 @@ def resolve_menu(method: str, path: str) -> tuple[str, str] | None:
 ALL_STAFF = ("ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR")
 SELF_ROLES = ("ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR", "APPLICANT", "DPO")
 
+# فاز ۱۰۶ (AUTH-02) - نقش‌های تکمیلی ماتریس ۱۳ نقش (بند ۱-۲ سند اجرایی).
+# هر نقش فقط منوهای مرتبط با مأموریتش را می‌بیند؛ قاعدهٔ سند «جداسازی
+# اطلاعات مالی از بالینی» در پیش‌فرض‌ها اعمال شده است (کارشناس مالی منوی
+# پرونده/درمان ندارد و برعکس) - مدیر می‌تواند از ماتریس بازتنظیم کند.
+ROLES_106: tuple[str, ...] = (
+    "BRANCH_MANAGER", "SOCIAL_WORKER", "FINANCE_OFFICER",
+    "EDUCATION_OFFICER", "SUPPORT_OFFICER", "ORG_OFFICER", "COURSE_INSTRUCTOR",
+)
+
 
 def _seed(role: str, key: str, level: str) -> tuple[str, str, str]:
     return (role, key, level)
@@ -417,4 +426,83 @@ MENU_SEED: list[tuple[str, str, str]] = [
     # ── فاز ۸۴: ویرایشگر صفحات عمومی سایت ── فقط مدیر سازمان با سطح «ویرایش»
     # (چون PUT/POST ماتریس‌محور است)؛ SYSTEM_ADMIN بدون ردیف همیشه کامل است.
     _seed("ORG_MANAGER", "site-content-editor", "edit"),
+    # ══ فاز ۱۰۶ (AUTH-02) — نقش‌های تکمیلی ماتریس ۱۳ نقش (بند ۱-۲ سند) ══
+    # سرویس‌های شخصی (چت/فرم‌های من/کیف پول/پشتیبانی/دستیار + لینک‌های ایستا)
+    *(_seed(r, "chat", "edit") for r in ROLES_106),
+    *(_seed(r, "my-forms", "edit") for r in ROLES_106),
+    *(_seed(r, "wallet", "edit") for r in ROLES_106),
+    *(_seed(r, "support", "edit") for r in ROLES_106),
+    *(_seed(r, "assistant", "edit") for r in ROLES_106),
+    *(_seed(r, "system-guide", "view") for r in ROLES_106),
+    *(_seed(r, "project-progress", "view") for r in ROLES_106),
+    *(_seed(r, "dashboard", "view") for r in ROLES_106),
+    *(_seed(r, "cartable", "edit") for r in ROLES_106),
+    # مدیر شعبه — عملیات پذیرش/پرونده در محدودهٔ شعبه (اسکوپ در endpointها)
+    _seed("BRANCH_MANAGER", "cases", "edit"),
+    _seed("BRANCH_MANAGER", "applicants", "edit"),
+    _seed("BRANCH_MANAGER", "consultation-requests", "edit"),
+    _seed("BRANCH_MANAGER", "farakhan", "read"),
+    _seed("BRANCH_MANAGER", "public-chats", "read"),
+    _seed("BRANCH_MANAGER", "imports", "edit"),
+    _seed("BRANCH_MANAGER", "topics", "edit"),
+    _seed("BRANCH_MANAGER", "learning", "read"),
+    _seed("BRANCH_MANAGER", "psych-tests", "edit"),
+    _seed("BRANCH_MANAGER", "psych-attempts", "read"),
+    _seed("BRANCH_MANAGER", "counseling-files", "edit"),
+    _seed("BRANCH_MANAGER", "services", "read"),
+    _seed("BRANCH_MANAGER", "organizations", "read"),
+    _seed("BRANCH_MANAGER", "org-programs", "read"),
+    _seed("BRANCH_MANAGER", "org-exam-results", "read"),
+    _seed("BRANCH_MANAGER", "counselors", "read"),
+    _seed("BRANCH_MANAGER", "verification-reviews", "read"),
+    _seed("BRANCH_MANAGER", "branches", "edit"),
+    _seed("BRANCH_MANAGER", "processes", "read"),
+    _seed("BRANCH_MANAGER", "process-monitoring", "edit"),
+    # مددکار اجتماعی — پذیرش و پیگیری پرونده (بدون مالی)
+    _seed("SOCIAL_WORKER", "cases", "edit"),
+    _seed("SOCIAL_WORKER", "applicants", "edit"),
+    _seed("SOCIAL_WORKER", "consultation-requests", "edit"),
+    _seed("SOCIAL_WORKER", "counseling-files", "edit"),
+    _seed("SOCIAL_WORKER", "psych-tests", "edit"),
+    _seed("SOCIAL_WORKER", "psych-attempts", "read"),
+    _seed("SOCIAL_WORKER", "org-programs", "read"),
+    _seed("SOCIAL_WORKER", "services", "read"),
+    _seed("SOCIAL_WORKER", "processes", "read"),
+    _seed("SOCIAL_WORKER", "process-monitoring", "edit"),
+    _seed("SOCIAL_WORKER", "learning", "read"),
+    _seed("SOCIAL_WORKER", "topics", "read"),
+    # کارشناس مالی — فقط مالی؛ هیچ منوی بالینی (بند ۱-۴ سند: مالی از بالینی جدا)
+    _seed("FINANCE_OFFICER", "accounting", "edit"),
+    _seed("FINANCE_OFFICER", "orders", "edit"),
+    _seed("FINANCE_OFFICER", "services", "edit"),
+    _seed("FINANCE_OFFICER", "report-builder", "view"),
+    _seed("FINANCE_OFFICER", "organizations", "read"),
+    _seed("FINANCE_OFFICER", "org-programs", "read"),
+    _seed("FINANCE_OFFICER", "admin-dashboard", "read"),
+    # کارشناس آموزش — محتوا و دوره‌ها (بدون بالینی)
+    _seed("EDUCATION_OFFICER", "learning", "edit"),
+    _seed("EDUCATION_OFFICER", "topics", "edit"),
+    _seed("EDUCATION_OFFICER", "org-programs", "edit"),
+    _seed("EDUCATION_OFFICER", "orders", "read"),
+    _seed("EDUCATION_OFFICER", "psych-tests", "edit"),
+    _seed("EDUCATION_OFFICER", "psych-attempts", "read"),
+    _seed("EDUCATION_OFFICER", "services", "read"),
+    # کارشناس پشتیبانی — گفتگوهای عمومی و پذیرش فقط‌خواندن
+    _seed("SUPPORT_OFFICER", "public-chats", "edit"),
+    _seed("SUPPORT_OFFICER", "applicants", "read"),
+    _seed("SUPPORT_OFFICER", "consultation-requests", "read"),
+    _seed("SUPPORT_OFFICER", "services", "read"),
+    # کارشناس سازمانی — سازمان‌ها/قرارداد/صورت‌حساب و برنامه‌های سازمانی
+    _seed("ORG_OFFICER", "organizations", "edit"),
+    _seed("ORG_OFFICER", "org-programs", "edit"),
+    _seed("ORG_OFFICER", "org-exam-results", "read"),
+    _seed("ORG_OFFICER", "applicants", "read"),
+    _seed("ORG_OFFICER", "farakhan", "read"),
+    _seed("ORG_OFFICER", "report-builder", "view"),
+    _seed("ORG_OFFICER", "services", "read"),
+    _seed("ORG_OFFICER", "psych-tests", "edit"),
+    # مدرس دوره آموزشی — دوره‌های خودش (اسکوپ سمت سرور) + آزمون جلسه
+    _seed("COURSE_INSTRUCTOR", "learning", "read"),
+    _seed("COURSE_INSTRUCTOR", "topics", "read"),
+    _seed("COURSE_INSTRUCTOR", "psych-tests", "edit"),
 ]

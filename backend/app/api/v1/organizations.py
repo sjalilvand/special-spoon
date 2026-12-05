@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, require_roles
+from app.api.deps import get_db, require_roles, require_roles_strict
 from app.models.catalog import Service
 from app.models.org_contract import Contract, ContractService, ContractTest, Organization
 from app.models.org_statement import OrgStatement, OrgStatementItem, OrgStatementStatus
@@ -737,7 +737,11 @@ def settle_statement(
 def organization_receivables(
     org_id: uuid.UUID,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(*MANAGE_ROLES, "TECHNICAL_SUPERVISOR")),
+    # فاز ۱۰۶: گزارش مالی — گارد strict بدون fallback ماتریس (بند ۱-۳ سند:
+    # دسترسی مالی جدا از بالینی)؛ قبلاً پذیرش با «خواندنِ سازمان‌ها» از
+    # fallback فاز ۷۴ به این گزارش می‌رسید — نشت امنیتی که بسته شد.
+    # کارشناس مالی (نقش جدید فاز ۱۰۶) صریحاً مجاز است.
+    actor: User = Depends(require_roles_strict(*MANAGE_ROLES, "TECHNICAL_SUPERVISOR", "FINANCE_OFFICER")),
 ) -> dict:
     """مطالبه از سازمان: جمع سهم سازمان سفارش‌های پرداخت‌شده (بستانکاری سازمان)."""
     org = db.get(Organization, org_id)

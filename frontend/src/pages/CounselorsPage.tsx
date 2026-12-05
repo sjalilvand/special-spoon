@@ -9,8 +9,9 @@ import { errDetail } from "../api/client";
 import {
   createCounselor, downloadCounselorsTemplate, fetchCounselors, fetchProvinces,
   fetchServiceLocations, importCounselors, updateCounselor,
+  addCounselorContract, exportCounselorsXlsx, fetchCounselorContracts,
 } from "../api/people";
-import type { Counselor, CounselorImportResult } from "../api/people";
+import type { Counselor, CounselorContract, CounselorImportResult } from "../api/people";
 import { addCredential, fetchCredentials } from "../api/catalog";
 import type { CounselorCredential } from "../api/catalog";
 import { uploadCounselorPhoto } from "../api/siteops";
@@ -22,6 +23,13 @@ const STATUS: Record<string, { label: string; color: "success" | "default" | "wa
   inactive: { label: "غیرفعال", color: "default" },
   suspended: { label: "تعلیق", color: "warning" },
 };
+
+// فاز ۱۰۶ - COUN-04: رنگ چیپ هشدار انقضای مجوز بر اساس روز باقی‌مانده
+function licenseChipColor(days: number): "error" | "warning" | "default" {
+  if (days < 0 || days <= 7) return "error";
+  if (days <= 30) return "warning";
+  return "default";
+}
 
 // فاز ۴۹: گرید واکنش‌گرای یکسان برای همه فرم‌های دیالوگ — در عرض کم،
 // فیلدها تک‌ستونه می‌شوند و هیچ فیلدی (از جمله تاریخ) از کادر بیرون نمی‌زند.
@@ -46,6 +54,7 @@ export default function CounselorsPage() {
   const [open, setOpen] = useState(false);
   const [credentialsFor, setCredentialsFor] = useState<Counselor | null>(null);
   const [photoFor, setPhotoFor] = useState<Counselor | null>(null);
+  const [contractsFor, setContractsFor] = useState<Counselor | null>(null);
   const [importResult, setImportResult] = useState<CounselorImportResult | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -89,6 +98,11 @@ export default function CounselorsPage() {
           <Button variant="outlined" onClick={() => downloadCounselorsTemplate().catch((e) => setError(errDetail(e)))}>
             دریافت قالب اکسل
           </Button>
+          {/* فاز ۱۰۶ - COUN-05: خروجی اکسل فهرست مشاوران (بند ۲-۳ گ۱۱ سند) */}
+          <Button variant="outlined" color="success"
+            onClick={() => exportCounselorsXlsx({}).catch((e) => setError(errDetail(e)))}>
+            خروجی اکسل
+          </Button>
           <Button variant="outlined" color="secondary" disabled={doImport.isPending}
             onClick={() => fileRef.current?.click()}>
             {doImport.isPending ? "در حال بارگذاری…" : "بارگذاری فایل مشاوران"}
@@ -111,6 +125,8 @@ export default function CounselorsPage() {
               <TableCell>استان</TableCell>
               <TableCell>تخصص</TableCell>
               <TableCell>شماره مجوز</TableCell>
+              {/* فاز ۱۰۶ - COUN-04: هشدار انقضای مجوز */}
+              <TableCell>انقضای مجوز</TableCell>
               <TableCell>محل خدمت</TableCell>
               <TableCell>ظرفیت</TableCell>
               <TableCell>وضعیت</TableCell>
@@ -121,7 +137,7 @@ export default function CounselorsPage() {
           </TableHead>
           <TableBody>
             {isLoading && (
-              <TableRow><TableCell colSpan={12} align="center"><CircularProgress size={24} /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={13} align="center"><CircularProgress size={24} /></TableCell></TableRow>
             )}
             {data?.items.map((row) => {
               const st = STATUS[row.status] ?? { label: row.status, color: "default" as const };
@@ -141,6 +157,21 @@ export default function CounselorsPage() {
                   <TableCell>{row.province_name ?? "—"}</TableCell>
                   <TableCell>{row.specialty ?? "—"}</TableCell>
                   <TableCell>{row.license_number ?? "—"}</TableCell>
+                  <TableCell>
+                    {row.license_expiry_date ? (
+                      <Stack direction="row" spacing={0.5} alignItems="center">
+                        <span style={{ fontSize: 12 }}>{formatJalali(row.license_expiry_date)}</span>
+                        {(() => {
+                          // فاز ۱۰۶ - COUN-04: چیپ هشدار فقط تا ۶۰ روز مانده
+                          const days = row.license_days_left ?? 999;
+                          return days <= 60 ? (
+                            <Chip size="small" color={licenseChipColor(days)}
+                              label={days < 0 ? "منقضی" : `${days} روز`} />
+                          ) : null;
+                        })()}
+                      </Stack>
+                    ) : "—"}
+                  </TableCell>
                   <TableCell>{row.service_location_title ?? "—"}</TableCell>
                   <TableCell>{row.capacity ?? "—"}</TableCell>
                   <TableCell><Chip label={st.label} color={st.color} size="small" /></TableCell>
@@ -160,6 +191,7 @@ export default function CounselorsPage() {
                   <TableCell>
                     <Stack direction="row" spacing={0.5}>
                       <Button size="small" onClick={() => setCredentialsFor(row)}>مدارک</Button>
+                      <Button size="small" onClick={() => setContractsFor(row)}>قرارداد</Button>
                       <Button size="small" onClick={() => setPhotoFor(row)}>عکس</Button>
                       <Button size="small" onClick={() => {
                         if (window.confirm("تغییر وضعیت این مشاور؟")) toggleStatus.mutate(row);
@@ -182,6 +214,9 @@ export default function CounselorsPage() {
       <ImportResultDialog result={importResult} onClose={() => setImportResult(null)} />
       {credentialsFor && (
         <CredentialsDialog counselor={credentialsFor} onClose={() => setCredentialsFor(null)} />
+      )}
+      {contractsFor && (
+        <ContractsDialog counselor={contractsFor} onClose={() => setContractsFor(null)} onError={setError} />
       )}
       {photoFor && (
         <PhotoDialog counselor={photoFor} onClose={() => setPhotoFor(null)} onError={setError} />
@@ -533,6 +568,133 @@ function PhotoDialog({ counselor, onClose, onError }: {
         <Button onClick={onClose}>انصراف</Button>
         <Button variant="contained" disabled={!file || busy} onClick={submit}>
           {busy ? "در حال بارگذاری…" : "بارگذاری"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// فاز ۱۰۶ - COUN-05: قرارداد نسخه‌دار مشاور (append-only)
+// هر ثبت، نسخهٔ جدید می‌سازد و نسخه‌های قبلی فقط غیرفعال می‌شوند؛ سوابق
+// کامل حفظ می‌ماند (بند ۲-۳ گ۸ سند اجرایی). مبنای تسویه (ماژول ۸) است.
+// ---------------------------------------------------------------------------
+function ContractsDialog({ counselor, onClose, onError }: {
+  counselor: Counselor;
+  onClose: () => void;
+  onError: (m: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const { data, isLoading } = useQuery({
+    queryKey: ["counselor-contracts", counselor.id],
+    queryFn: () => fetchCounselorContracts(counselor.id),
+  });
+  const [title, setTitle] = useState("");
+  const [contractNumber, setContractNumber] = useState("");
+  const [startDate, setStartDate] = useState<string>("");
+  const [endDate, setEndDate] = useState<string>("");
+  const [centerShare, setCenterShare] = useState<string>("");
+  const [counselorShare, setCounselorShare] = useState<string>("");
+  const [notes, setNotes] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const add = useMutation({
+    mutationFn: () => addCounselorContract(counselor.id, {
+      title,
+      contract_number: contractNumber || null,
+      start_date: startDate || null,
+      end_date: endDate || null,
+      share_center_pct: centerShare ? Number(centerShare) : null,
+      share_counselor_pct: counselorShare ? Number(counselorShare) : null,
+      notes: notes || null,
+    }),
+    onSuccess: () => {
+      setTitle(""); setContractNumber(""); setStartDate("");
+      setEndDate(""); setCenterShare(""); setCounselorShare(""); setNotes("");
+      queryClient.invalidateQueries({ queryKey: ["counselor-contracts", counselor.id] });
+      queryClient.invalidateQueries({ queryKey: ["counselors"] });
+    },
+    onError: (e) => onError(errDetail(e)),
+    onSettled: () => setBusy(false),
+  });
+
+  const submit = () => {
+    if (!title.trim()) { onError("عنوان قرارداد الزامی است"); return; }
+    setBusy(true);
+    add.mutate();
+  };
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+      <DialogTitle>
+        قراردادهای {counselor.first_name} {counselor.last_name}
+      </DialogTitle>
+      <DialogContent dividers>
+        <Typography variant="caption" color="text.secondary">
+          نسخه‌های قبلی حذف نمی‌شوند؛ ثبت نسخهٔ جدید، نسخهٔ قبلی را غیرفعال می‌کند.
+        </Typography>
+        {isLoading ? (
+          <Box display="flex" justifyContent="center" py={3}><CircularProgress size={24} /></Box>
+        ) : (
+          <Table size="small" sx={{ mt: 1 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>نسخه</TableCell>
+                <TableCell>عنوان</TableCell>
+                <TableCell>شماره</TableCell>
+                <TableCell>شروع</TableCell>
+                <TableCell>پایان</TableCell>
+                <TableCell>سهم مرکز/مشاور</TableCell>
+                <TableCell>وضعیت</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {(data ?? []).map((c: CounselorContract) => (
+                <TableRow key={c.id}>
+                  <TableCell>{c.version_no}</TableCell>
+                  <TableCell>{c.title}</TableCell>
+                  <TableCell>{c.contract_number ?? "—"}</TableCell>
+                  <TableCell>{c.start_date ? formatJalali(c.start_date) : "—"}</TableCell>
+                  <TableCell>{c.end_date ? formatJalali(c.end_date) : "—"}</TableCell>
+                  <TableCell>
+                    {c.share_center_pct !== null && c.share_counselor_pct !== null
+                      ? `${c.share_center_pct}٪ / ${c.share_counselor_pct}٪` : "—"}
+                  </TableCell>
+                  <TableCell>
+                    <Chip size="small" color={c.is_active ? "success" : "default"}
+                      variant="outlined" label={c.is_active ? "فعال" : "بایگانی"} />
+                  </TableCell>
+                </TableRow>
+              ))}
+              {(data ?? []).length === 0 && (
+                <TableRow><TableCell colSpan={7} align="center">نسخه‌ای ثبت نشده است</TableCell></TableRow>
+              )}
+            </TableBody>
+          </Table>
+        )}
+
+        <Typography variant="subtitle2" fontWeight={700} sx={{ mt: 3, mb: 1 }}>
+          ثبت نسخهٔ جدید
+        </Typography>
+        <FormGrid>
+          <TextField size="small" label="عنوان قرارداد *" value={title}
+            onChange={(e) => setTitle(e.target.value)} />
+          <TextField size="small" label="شماره قرارداد" value={contractNumber}
+            onChange={(e) => setContractNumber(e.target.value)} />
+          <JalaliDateField label="تاریخ شروع" value={startDate || undefined} onChange={(v) => setStartDate(v ?? "")} />
+          <JalaliDateField label="تاریخ پایان" value={endDate || undefined} onChange={(v) => setEndDate(v ?? "")} />
+          <TextField size="small" type="number" label="سهم مرکز (٪)" value={centerShare}
+            onChange={(e) => setCenterShare(e.target.value)} inputProps={{ min: 0, max: 100 }} />
+          <TextField size="small" type="number" label="سهم مشاور (٪)" value={counselorShare}
+            onChange={(e) => setCounselorShare(e.target.value)} inputProps={{ min: 0, max: 100 }} />
+          <TextField size="small" className="full" label="یادداشت" value={notes}
+            onChange={(e) => setNotes(e.target.value)} multiline minRows={2} />
+        </FormGrid>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>بستن</Button>
+        <Button variant="contained" disabled={busy} onClick={submit}>
+          {busy ? "در حال ثبت…" : "ثبت نسخهٔ جدید"}
         </Button>
       </DialogActions>
     </Dialog>

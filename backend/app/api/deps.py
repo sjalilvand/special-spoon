@@ -92,6 +92,27 @@ def require_roles(*role_codes: str):
     return checker
 
 
+def require_roles_strict(*role_codes: str):
+    """فاز ۱۰۶ — گارد بدون fallback ماتریس، برای Endpointهای مالی حساس.
+
+    ماتریس منو، کل زیردرخت مسیرها (مثل ``/organizations``) را در سطح
+    «دیدن/خواندن» می‌دهد؛ گزارش‌های مالی (مطالبات/صورت‌حساب سازمان) نباید
+    با آن fallback عمومی باز شوند — بند ۱-۳ سند: «تعریف دسترسی جداگانه برای
+    اطلاعات مالی». فقط نقش‌های صریحِ فهرست عبور می‌کنند.
+    """
+
+    def checker(
+        db: Session = Depends(get_db),
+        user: User = Depends(get_current_user),
+    ) -> User:
+        user_role_codes = {r.code for r in user.roles}
+        if user_role_codes.intersection(set(role_codes)):
+            return user
+        raise HTTPException(status_code=403, detail="دسترسی مجاز نیست")
+
+    return checker
+
+
 # ---------------------------------------------------------------------------
 # فاز ۵۲ - کنترل دسترسی ریزدانه بر اساس ماتریس نقش ↔ دسترسی
 # - نقش SYSTEM_ADMIN همیشه دسترسی کامل دارد (bypass) تا مدیر خودش را قفل نکند؛

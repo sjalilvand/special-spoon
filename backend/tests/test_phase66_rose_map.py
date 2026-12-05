@@ -14,7 +14,7 @@ from conftest import login
 from app.db.session import SessionLocal
 from app.models.people import Counselor
 from app.models.user import User, UserStatus
-from seed_rose_data import seed_clinics, seed_counselors
+from seed_rose_data import ROSE_CLINIC_NAME, seed_clinics, seed_counselors
 
 
 @pytest.fixture(scope="module")
@@ -94,7 +94,9 @@ def test_public_clinics_map(client, seeded):
     assert r.status_code == 200, r.text
     data = r.json()
     # فقط شعب کلینیک «رز» (تست‌های دیگر ممکن است کلینیک/شعبهٔ خودشان را ساخته باشند)
-    rose = [x for x in data["items"] if x["clinic_name"] == "شرکت مشاوره رز"]
+    # فاز ۱۰۶: نام از ثابت seed خوانده می‌شود — برندینگ فاز ۸۷ نام کلینیک را
+    # به «شرکت مشاوره رز دکتر» به‌روز کرد و تست نام قدیمی را چک می‌کرد
+    rose = [x for x in data["items"] if x["clinic_name"] == ROSE_CLINIC_NAME]
     assert len(rose) == 31
     assert sum(x["counselor_count"] for x in rose) == 216
     by_prov = {x["province_code"]: x for x in rose}
@@ -134,7 +136,7 @@ def test_clinics_map_hides_mobile_and_rank_and_flags_bookable(client, seeded):
     """موبایل و رتبه هرگز در خروجی عمومی نمی‌آیند؛ bookable طبق B05 محاسبه می‌شود."""
     r = client.get("/api/v1/public/clinics-map")
     assert r.status_code == 200, r.text
-    rose = [x for x in r.json()["items"] if x["clinic_name"] == "شرکت مشاوره رز"]
+    rose = [x for x in r.json()["items"] if x["clinic_name"] == ROSE_CLINIC_NAME]
     assert rose
     entries = [c for x in rose for c in x["counselors"]]
     assert entries

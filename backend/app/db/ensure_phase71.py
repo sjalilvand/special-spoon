@@ -67,6 +67,18 @@ def ensure_phase71_schema(engine: Engine) -> list[str]:
         if table_was_missing:
             from app.core.menu_registry import MENU_SEED
 
+            # فاز ۱۰۶: نقش‌های سیستمیِ جاافتاده اول ساخته می‌شوند (قید FK)
+            from app.models.user import ROLE_CODES
+
+            for code, title in ROLE_CODES.items():
+                conn.execute(
+                    text(
+                        "INSERT INTO roles (code, title, data_scope) "
+                        "VALUES (:r, :t, 'all') ON CONFLICT (code) DO NOTHING"
+                    ),
+                    {"r": code, "t": title},
+                )
+            conn.commit()
             for role_code, menu_key, level in MENU_SEED:
                 conn.execute(
                     text(

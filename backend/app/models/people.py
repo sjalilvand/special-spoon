@@ -131,6 +131,49 @@ class CounselorAvailability(Base):
     )
 
 
+class CounselorContract(Base):
+    """فاز ۱۰۶ (COUN-05) - قرارداد نسخه‌دار مشاور (بند ۲-۳ گ۸ سند اجرایی).
+
+    «ثبت قرارداد و نسخه‌های قبلی آن»: هر نسخه ردیفی مستقل است و هرگز حذف یا
+    بازنویسی نمی‌شود؛ ثبت نسخهٔ جدید، نسخهٔ قبلی را غیرفعال می‌کند (فقط آخرین
+    نسخه ``is_active=True`` است) و سوابق کامل حفظ می‌ماند. سهم مرکز/مشاور
+    درصدی است و مبنای محاسبهٔ تسویه (ماژول ۸) است.
+    """
+
+    __tablename__ = "counselor_contracts"
+    __table_args__ = (
+        CheckConstraint(
+            "share_center_pct IS NULL OR (share_center_pct BETWEEN 0 AND 100)",
+            name="ck_counselor_contract_center_share",
+        ),
+        CheckConstraint(
+            "share_counselor_pct IS NULL OR (share_counselor_pct BETWEEN 0 AND 100)",
+            name="ck_counselor_contract_counselor_share",
+        ),
+        UniqueConstraint("counselor_id", "version_no", name="uq_counselor_contract_version"),
+        Index("ix_counselor_contract_counselor", "counselor_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    counselor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("counselors.id", ondelete="CASCADE"), nullable=False
+    )
+    version_no: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    contract_number: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    share_center_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    share_counselor_pct: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    file_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Applicant(Base):
     __tablename__ = "applicants"
     __table_args__ = (

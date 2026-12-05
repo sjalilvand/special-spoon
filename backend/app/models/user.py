@@ -11,6 +11,9 @@ from app.db.base import Base
 from app.models.rbac import role_permissions_table
 
 # بند ۳.۱ سند - نقش‌های نسخه اولیه (DPO: فاز ۲۷ - حسابرس حفاظت داده)
+# فاز ۱۰۶ (AUTH-02) - تکمیل ماتریس ۱۳ نقش بند ۱-۲ سند اجرایی؛ نقش‌های
+# باقی‌ماندهٔ ماتریس به‌صورت سیستمی seed می‌شوند و مدیر از ماتریس گرافیکی
+# می‌تواند دسترسی هر کدام را بازتنظیم کند.
 ROLE_CODES: dict[str, str] = {
     "SYSTEM_ADMIN": "مدیر سامانه",
     "ORG_MANAGER": "مدیر سازمان",
@@ -19,6 +22,14 @@ ROLE_CODES: dict[str, str] = {
     "TECHNICAL_SUPERVISOR": "مسئول فنی",
     "APPLICANT": "متقاضی",
     "DPO": "حسابرس حفاظت داده (DPO)",
+    # فاز ۱۰۶ - نقش‌های باقی‌ماندهٔ ماتریس ۱۳گانه (بند ۱-۲ سند):
+    "BRANCH_MANAGER": "مدیر شعبه",
+    "SOCIAL_WORKER": "مددکار اجتماعی",
+    "FINANCE_OFFICER": "کارشناس مالی",
+    "EDUCATION_OFFICER": "کارشناس آموزش",
+    "SUPPORT_OFFICER": "کارشناس پشتیبانی",
+    "ORG_OFFICER": "کارشناس سازمانی",
+    "COURSE_INSTRUCTOR": "مدرس دوره آموزشی",
 }
 
 # نقش‌های سیستمی - قابل حذف نیستند و ماتریسشان در رابط گرافیکی قابل ویرایش است

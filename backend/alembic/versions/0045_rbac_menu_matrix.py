@@ -34,6 +34,19 @@ def upgrade() -> None:
     )
 
     conn = op.get_bind()
+    # فاز ۱۰۶: MENU_SEED اکنون نقش‌های تکمیلی ماتریس ۱۳ نقش را هم دارد؛
+    # پیش از درج ردیف‌های ماتریس، هر نقشِ سیستمیِ جاافتاده ساخته می‌شود تا
+    # قید FK روی نصب‌های تازه (که ۰۰۵۷ هنوز اجرا نشده) نگذرد.
+    from app.models.user import ROLE_CODES
+
+    for code, title in ROLE_CODES.items():
+        conn.execute(
+            sa.text(
+                "INSERT INTO roles (code, title, data_scope) "
+                "VALUES (:r, :t, 'all') ON CONFLICT (code) DO NOTHING"
+            ),
+            {"r": code, "t": title},
+        )
     for role_code, menu_key, level in MENU_SEED:
         conn.execute(
             sa.text(

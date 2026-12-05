@@ -110,6 +110,16 @@ async def _lifespan(_app: FastAPI):
             _logger.warning("startup phase74 self-heal repaired: %s", ", ".join(repaired))
     except Exception:  # noqa: BLE001
         _logger.exception("startup phase74 self-heal failed (non-fatal)")
+    # فاز ۱۰۶ — خودترمیم نقش‌های ماتریس ۱۳ نقش (AUTH-02)
+    try:
+        from app.db.ensure_phase106 import ensure_phase106_roles
+        from app.db.session import engine
+
+        repaired = ensure_phase106_roles(engine)
+        if repaired:
+            _logger.warning("startup phase106 self-heal repaired: %s", ", ".join(repaired))
+    except Exception:  # noqa: BLE001
+        _logger.exception("startup phase106 self-heal failed (non-fatal)")
     yield
 
 

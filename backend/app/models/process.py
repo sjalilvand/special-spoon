@@ -128,7 +128,12 @@ class ProcessInstance(Base):
 
 
 class ProcessInstanceEvent(Base):
-    """B42 - رخداد گام‌های نمونه فرایند (خط‌زمانی مانیتورینگ)."""
+    """B42 - رخداد گام‌های نمونه فرایند (خط‌زمانی مانیتورینگ).
+
+    فاز ۱۰۶ (WF-03): ``due_at`` مهلت انجام گام است (بند ۱۶-۳ سند: تعیین مهلت
+    انجام + هشدار تأخیر). برای گام‌های pending/active معنی دارد؛ گذشتن آن
+    گام را در گزارش «فرایندهای معوق» (/process-instances/overdue) می‌نشاند.
+    """
 
     __tablename__ = "process_instance_events"
     __table_args__ = (
@@ -152,3 +157,4 @@ class ProcessInstanceEvent(Base):
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

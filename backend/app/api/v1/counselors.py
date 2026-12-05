@@ -1,5 +1,6 @@
 import uuid
-from datetime import date, time as dtime
+from datetime import date, time as dtime, timedelta
+from io import BytesIO
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
 from pydantic import BaseModel, Field
@@ -15,7 +16,7 @@ from app.models.catalog import (
 )
 from app.models.branch import Branch
 from app.models.location import Province
-from app.models.people import Counselor, CounselorAvailability, ServiceLocation
+from app.models.people import Counselor, CounselorAvailability, CounselorContract, ServiceLocation
 from app.models.user import Role, User, UserStatus
 from app.schemas.people import CounselorCreate, CounselorUpdate
 from app.services import counselor_import as ci
@@ -68,6 +69,7 @@ def _out(c: Counselor, db: Session) -> dict:
         "specialty": c.specialty,
         "license_number": c.license_number,
         "license_expiry_date": c.license_expiry_date.isoformat() if c.license_expiry_date else None,
+        "license_days_left": _days_left(c.license_expiry_date, date.today()),
         "license_verified": c.license_verified,
         "work_mobile": c.work_mobile,
         "email": c.email,
@@ -197,6 +199,313 @@ async def import_counselors(
     if not rows:
         raise HTTPException(status_code=422, detail="ردیف داده‌ای در فایل یافت نشد")
     return ci.validate_and_upsert(db, rows, actor, upload_name=file.filename)
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۶ - COUN-04: هشدار انقضای مجوز و مدارک (بند ۲-۳ گ۳ سند اجرایی)
+# مبنای رخداد: ``license_expiry_date`` مشاور و ``expires_at`` مدارک ثبت‌شده.
+# ---------------------------------------------------------------------------
+
+SEVERITY_LABELS = {
+    "expired": "منقضی‌شده",
+    "critical": "بحرانی (۷ روز یا کمتر)",
+    "warning": "نزدیک انقضا",
+}
+
+
+def _days_left(expires: date | None, today: date) -> int | None:
+    return (expires - today).days if expires is not None else None
+
+
+def _severity(days: int | None) -> str | None:
+    if days is None:
+        return None
+    if days < 0:
+        return "expired"
+    if days <= 7:
+        return "critical"
+    return "warning"
+
+
+def _counselor_expiry_report(db: Session, today: date, window: int) -> list[dict]:
+    """ساخت گزارش هشدار انقضا (مجوز پایه + مدارک) — مرتب بر اساس نزدیک‌ترین."""
+    # مجوز پایهٔ هر مشاور (فیلد مشاور، بدون کوئری مدرک)
+    licenses: list[dict] = []
+    counselors = db.scalars(select(Counselor)).all()
+    branch_titles = {}
+    if counselors:
+        branch_ids = {c.branch_id for c in counselors if c.branch_id}
+        if branch_ids:
+            branch_titles = {
+                b.id: b.name for b in db.scalars(select(Branch).where(Branch.id.in_(branch_ids))).all()
+            }
+    for c in counselors:
+        days = _days_left(c.license_expiry_date, today)
+        if days is None or days > window:
+            continue
+        licenses.append({
+            "counselor_id": str(c.id),
+            "counselor_code": c.counselor_code,
+            "name": f"{c.first_name} {c.last_name}".strip(),
+            "kind": "license",
+            "title": "مجوز پایهٔ فعالیت",
+            "license_number": c.license_number,
+            "branch_title": branch_titles.get(c.branch_id),
+            "expires_at": c.license_expiry_date.isoformat(),
+            "days_left": days,
+            "severity": _severity(days),
+        })
+    # مدارک ثبت‌شدهٔ هر مشاور (دو کوئری مجموعه‌ای، نه N+1)
+    cred_rows = db.execute(
+        select(CounselorCredential, Counselor)
+        .join(Counselor, Counselor.id == CounselorCredential.counselor_id)
+        .where(CounselorCredential.expires_at.isnot(None))
+    ).all()
+    for cred, c in cred_rows:
+        days = _days_left(cred.expires_at, today)
+        if days is None or days > window:
+            continue
+        licenses.append({
+            "counselor_id": str(c.id),
+            "counselor_code": c.counselor_code,
+            "name": f"{c.first_name} {c.last_name}".strip(),
+            "kind": "credential",
+            "title": cred.title,
+            "license_number": cred.license_number,
+            "branch_title": branch_titles.get(c.branch_id),
+            "expires_at": cred.expires_at.isoformat(),
+            "days_left": days,
+            "severity": _severity(days),
+        })
+    licenses.sort(key=lambda x: (x["days_left"], x["name"]))
+    return licenses
+
+
+@router.get("/expiry-alerts")
+def expiry_alerts(
+    days: int = Query(default=60, ge=1, le=365),
+    db: Session = Depends(get_db),
+    _actor=Depends(require_roles(*VIEW_ROLES)),
+) -> dict:
+    """هشدارهای انقضای مجوز/مدارک — پنل مدیریت مشاوران و یادآور کارتابل."""
+    today = date.today()
+    items = _counselor_expiry_report(db, today, days)
+    return {
+        "items": items,
+        "total": len(items),
+        "window_days": days,
+        "as_of": today.isoformat(),
+    }
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۶ - COUN-05: خروجی Excel فهرست مشاوران با فیلتر تخصص/شعبه/وضعیت
+# (بند ۲-۳ گ۱۱ سند: «استخراج فهرست مشاوران بر اساس تخصص، شعبه و وضعیت همکاری»)
+# ---------------------------------------------------------------------------
+
+@router.get("/export.xlsx")
+def export_counselors_xlsx(
+    specialty: str = Query(default="", max_length=100),
+    branch_id: uuid.UUID | None = Query(default=None),
+    status: str = Query(default="", max_length=30),
+    expiring_within_days: int | None = Query(default=None, ge=0, le=3650),
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles(*VIEW_ROLES)),
+):
+    """خروجی اکسل فهرست مشاوران + وضعیت مجوز/قرارداد فعال؛ فیلترها اختیاری."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    today = date.today()
+    q = select(Counselor)
+    if specialty.strip():
+        q = q.where(Counselor.specialty.ilike(f"%{specialty.strip()}%"))
+    if branch_id:
+        q = q.where(Counselor.branch_id == branch_id)
+    if status.strip():
+        if status not in ("active", "inactive", "suspended"):
+            raise HTTPException(status_code=422, detail="وضعیت نامعتبر است")
+        q = q.where(Counselor.status == status)
+    counselors = db.scalars(q.order_by(Counselor.counselor_code)).all()
+
+    # وضعیت انقضا برای فیلتر و ستون گزارش
+    expiry_by_counselor = {
+        uuid.UUID(x["counselor_id"]): x
+        for x in _counselor_expiry_report(db, today, 3650)
+    }
+    # قرارداد فعال هر مشاور
+    contracts: dict = {}
+    if counselors:
+        crows = db.scalars(
+            select(CounselorContract).where(
+                CounselorContract.counselor_id.in_([c.id for c in counselors]),
+                CounselorContract.is_active.is_(True),
+            )
+        ).all()
+        contracts = {r.counselor_id: r for r in crows}
+
+    if expiring_within_days is not None:
+        counselors = [
+            c for c in counselors
+            if (x := expiry_by_counselor.get(c.id)) is not None and x["days_left"] <= expiring_within_days
+        ]
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "مشاوران"
+    ws.sheet_view.rightToLeft = True
+    headers = [
+        "کد مشاور", "نام", "نام خانوادگی", "کد ملی", "تخصص", "مدرک", "عنوان حرفه‌ای",
+        "شماره مجوز", "انقضای مجوز", "روز تا انقضا", "وضعیت مجوز",
+        "موبایل کاری", "ایمیل", "شعبه", "استان", "وضعیت", "ظرفیت",
+        "شماره قرارداد (پروفایل)", "قرارداد فعال", "نسخهٔ قرارداد", "پایان قرارداد فعال",
+        "سهم مرکز ٪", "سهم مشاور ٪",
+    ]
+    ws.append(headers)
+    for cell in ws[1]:
+        cell.font = Font(bold=True)
+    for c in counselors:
+        branch_title = None
+        if c.branch_id:
+            b = db.get(Branch, c.branch_id)
+            branch_title = b.name if b else None
+        province_name = None
+        if c.province_code:
+            p = db.scalar(select(Province).where(Province.code == c.province_code))
+            province_name = p.name if p else None
+        exp = expiry_by_counselor.get(c.id)
+        days = exp["days_left"] if exp else None
+        severity = exp["severity"] if exp else None
+        contract = contracts.get(c.id)
+        ws.append([
+            c.counselor_code, c.first_name, c.last_name, c.national_id or "",
+            c.specialty or "", c.degree or "", c.professional_title or "",
+            c.license_number or "",
+            c.license_expiry_date.isoformat() if c.license_expiry_date else "",
+            days if days is not None else "",
+            SEVERITY_LABELS.get(severity, "") if severity else ("بدون محدودیت" if c.license_expiry_date is None else ""),
+            c.work_mobile or "", c.email or "", branch_title or "", province_name or "",
+            c.status, c.capacity or "",
+            c.contract_number or "",
+            contract.title if contract else "",
+            contract.version_no if contract else "",
+            contract.end_date.isoformat() if contract and contract.end_date else "",
+            contract.share_center_pct if contract and contract.share_center_pct is not None else "",
+            contract.share_counselor_pct if contract and contract.share_counselor_pct is not None else "",
+        ])
+    # عرض ستون‌ها
+    for col in ws.columns:
+        width = max((len(str(cell.value or "")) for cell in col), default=10)
+        ws.column_dimensions[col[0].column_letter].width = min(max(width + 2, 10), 42)
+
+    buf = BytesIO()
+    wb.save(buf)
+    record_audit(db, action="counselor.exported", actor_user_id=actor.id,
+                 entity_type="counselor", entity_id=None,
+                 detail={"rows": len(counselors), "filters": {
+                     "specialty": specialty, "branch_id": str(branch_id) if branch_id else None,
+                     "status": status, "expiring_within_days": expiring_within_days}})
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="rosedoctor-counselors.xlsx"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۰۶ - COUN-05: قرارداد نسخه‌دار مشاور (append-only؛ بند ۲-۳ گ۸ سند)
+# ---------------------------------------------------------------------------
+
+class ContractCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=200)
+    contract_number: str | None = Field(default=None, max_length=100)
+    start_date: date | None = None
+    end_date: date | None = None
+    share_center_pct: int | None = Field(default=None, ge=0, le=100)
+    share_counselor_pct: int | None = Field(default=None, ge=0, le=100)
+    file_path: str | None = Field(default=None, max_length=255)
+    notes: str | None = Field(default=None, max_length=1000)
+
+
+def _contract_out(c: CounselorContract) -> dict:
+    return {
+        "id": str(c.id),
+        "counselor_id": str(c.counselor_id),
+        "version_no": c.version_no,
+        "title": c.title,
+        "contract_number": c.contract_number,
+        "start_date": c.start_date.isoformat() if c.start_date else None,
+        "end_date": c.end_date.isoformat() if c.end_date else None,
+        "share_center_pct": c.share_center_pct,
+        "share_counselor_pct": c.share_counselor_pct,
+        "file_path": c.file_path,
+        "notes": c.notes,
+        "is_active": c.is_active,
+        "created_at": c.created_at.isoformat() if c.created_at else None,
+    }
+
+
+@router.get("/{counselor_id}/contracts")
+def list_contracts(
+    counselor_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    _actor=Depends(require_roles(*VIEW_ROLES)),
+) -> dict:
+    """نسخه‌های قرارداد مشاور — سوابق کامل حفظ می‌شود؛ آخرین نسخه فعال است."""
+    c = db.get(Counselor, counselor_id)
+    if c is None:
+        raise HTTPException(status_code=404, detail="مشاور یافت نشد")
+    rows = db.scalars(
+        select(CounselorContract)
+        .where(CounselorContract.counselor_id == counselor_id)
+        .order_by(CounselorContract.version_no.desc())
+    ).all()
+    return {"items": [_contract_out(r) for r in rows], "total": len(rows)}
+
+
+@router.post("/{counselor_id}/contracts", status_code=201)
+def add_contract_version(
+    counselor_id: uuid.UUID,
+    payload: ContractCreate,
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    """ثبت نسخهٔ جدید قرارداد؛ نسخه‌های قبلی غیرفعال (نه حذف) می‌شوند."""
+    c = db.get(Counselor, counselor_id)
+    if c is None:
+        raise HTTPException(status_code=404, detail="مشاور یافت نشد")
+    if payload.end_date and payload.start_date and payload.end_date < payload.start_date:
+        raise HTTPException(status_code=422, detail="پایان قرارداد نمی‌تواند قبل از شروع آن باشد")
+    next_no = (db.scalar(
+        select(func.max(CounselorContract.version_no))
+        .where(CounselorContract.counselor_id == counselor_id)
+    ) or 0) + 1
+    # append-only: سوابق قبلی حفظ، فقط پرچم فعال می‌چرخد
+    for row in db.scalars(
+        select(CounselorContract).where(
+            CounselorContract.counselor_id == counselor_id,
+            CounselorContract.is_active.is_(True),
+        )
+    ).all():
+        row.is_active = False
+    row = CounselorContract(
+        counselor_id=counselor_id, version_no=next_no, title=payload.title.strip(),
+        contract_number=payload.contract_number, start_date=payload.start_date,
+        end_date=payload.end_date, share_center_pct=payload.share_center_pct,
+        share_counselor_pct=payload.share_counselor_pct, file_path=payload.file_path,
+        notes=payload.notes, is_active=True, created_by=actor.id,
+    )
+    db.add(row)
+    db.flush()
+    # هم‌ترازی فیلد شمارهٔ قرارداد پروفایل با نسخهٔ فعال (سازگاری گزارش‌های قبلی)
+    if payload.contract_number and payload.contract_number != c.contract_number:
+        c.contract_number = payload.contract_number
+    db.commit()
+    record_audit(db, action="counselor.contract_version_added", actor_user_id=actor.id,
+                 entity_type="counselor_contract", entity_id=str(row.id),
+                 detail={"counselor_id": str(counselor_id), "version_no": next_no,
+                         "title": row.title})
+    return _contract_out(row)
 
 
 @router.get("/{counselor_id}")

@@ -236,7 +236,8 @@ def test_notification_queues_email_then_disabled_without_smtp(client, env):
     assert row is not None
     assert row.recipient_email == "admin-p27@test.local"
     assert row.status == "pending"
-    assert "Rosepsy" in row.body_text
+    # فاز ۱۰۶: امضا با برندینگ فاز ۹۳ هم‌راستا شد («رز دکتر» به‌جای Rosepsy)
+    assert "رز دکتر" in row.body_text
 
     # بدون SMTP (پیش‌فرض تست): ردیف disabled می‌شود نه گم‌شدن
     result = process_outbox(db)

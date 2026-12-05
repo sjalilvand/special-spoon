@@ -35,6 +35,8 @@ export interface Counselor {
   bookable?: boolean;
   approved_credentials?: number;
   pending_credentials?: number;
+  // فاز ۱۰۶ - COUN-04: روز باقی‌مانده تا انقضای مجوز پایه (null = بدون تاریخ)
+  license_days_left?: number | null;
 }
 
 export interface Applicant {
@@ -171,4 +173,74 @@ export async function importCounselors(file: File): Promise<CounselorImportResul
     headers: { "Content-Type": "multipart/form-data" },
   });
   return res.data;
+}
+
+// ---------------- فاز ۱۰۶ - COUN-04/05: هشدار انقضا، قرارداد نسخه‌دار، خروجی اکسل ----------------
+
+export interface CounselorExpiryAlert {
+  counselor_id: string;
+  counselor_code: string;
+  name: string;
+  kind: "license" | "credential";
+  title: string;
+  license_number: string | null;
+  branch_title: string | null;
+  expires_at: string;
+  days_left: number;
+  severity: "expired" | "critical" | "warning";
+}
+
+export async function fetchCounselorExpiryAlerts(days = 60): Promise<CounselorExpiryAlert[]> {
+  return (await apiClient.get("/counselors/expiry-alerts", { params: { days } })).data.items;
+}
+
+export async function exportCounselorsXlsx(filters: {
+  specialty?: string;
+  status?: string;
+  expiring_within_days?: number;
+}): Promise<void> {
+  const res = await apiClient.get("/counselors/export.xlsx", {
+    params: filters, responseType: "blob",
+  });
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "rosedoctor-counselors.xlsx";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+export interface CounselorContract {
+  id: string;
+  counselor_id: string;
+  version_no: number;
+  title: string;
+  contract_number: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  share_center_pct: number | null;
+  share_counselor_pct: number | null;
+  file_path: string | null;
+  notes: string | null;
+  is_active: boolean;
+  created_at: string | null;
+}
+
+export async function fetchCounselorContracts(counselorId: string): Promise<CounselorContract[]> {
+  return (await apiClient.get(`/counselors/${counselorId}/contracts`)).data.items;
+}
+
+export async function addCounselorContract(
+  counselorId: string,
+  payload: {
+    title: string;
+    contract_number?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    share_center_pct?: number | null;
+    share_counselor_pct?: number | null;
+    notes?: string | null;
+  },
+): Promise<CounselorContract> {
+  return (await apiClient.post(`/counselors/${counselorId}/contracts`, payload)).data;
 }
