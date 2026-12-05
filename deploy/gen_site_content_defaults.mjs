@@ -18,7 +18,7 @@ const root = resolve(here, "..");
 const siteContent = resolve(root, "site", "src", "content");
 const outPath = resolve(root, "backend", "app", "data", "site_content_defaults.json");
 
-const { texts } = await import(`${siteContent}/texts.ts`);
+const { texts, general } = await import(`${siteContent}/texts.ts`);
 const { psycho } = await import(`${siteContent}/psycho.ts`);
 const { payRules } = await import(`${siteContent}/payRules.ts`);
 const { clinics } = await import(`${siteContent}/clinics.ts`);
@@ -32,6 +32,8 @@ const doc = {
   "payment-rules": payRules,
   clinics: clinics,
   specialist: specialist,
+  // فاز ۱۰۵ — تنظیمات عمومی سایت (برند، تماس، شبکه‌های اجتماعی، فوتر)
+  general: general,
 };
 
 mkdirSync(dirname(outPath), { recursive: true });

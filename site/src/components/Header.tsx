@@ -1,6 +1,6 @@
 import {
-  AppBar, Box, Button, Container, Drawer, IconButton, List, ListItem,
-  Stack, Toolbar, Typography, useScrollTrigger,
+  AppBar, Box, Button, Container, Drawer, IconButton, List, ListItem, Menu,
+  MenuItem, Stack, Toolbar, Typography, useScrollTrigger,
 } from "@mui/material";
 import { useEffect, useState } from "react";
 import { SUGGESTED } from "../content/assets";
@@ -24,6 +24,8 @@ function ScrollProgress() {
 
 export default function Header() {
   const [open, setOpen] = useState(false);
+  // فاز ۱۰۴ — منوی کشویی «مراکز مشاوره رز»
+  const [centersAnchor, setCentersAnchor] = useState<null | HTMLElement>(null);
   const raised = useScrollTrigger({ disableHysteresis: true, threshold: 8 });
 
   return (
@@ -62,7 +64,9 @@ export default function Header() {
               </Typography>
             </Stack>
 
-            {texts.nav.map((n) => (
+            {/* فاز ۱۰۴ — مدخل anchor «آکادمی» در متن‌های منتشرشده هم می‌تواند
+                بماند؛ در رندر حذف می‌شود تا با منوی تجمیعی تکراری نشود */}
+            {texts.nav.filter((n) => n.id !== "academy").map((n) => (
               <Button
                 key={n.id}
                 href={`#${n.id}`}
@@ -79,33 +83,44 @@ export default function Header() {
               </Button>
             ))}
 
+            {/* فاز ۱۰۴ — الزام کارفرما: دو مدخل تکراری «آکادمی» و «کلینیک‌ها»
+                زیر یک منوی «مراکز مشاوره رز» تجمیع شدند */}
             <Button
-              href="/academy"
+              onClick={(e) => setCentersAnchor(e.currentTarget)}
+              aria-haspopup="true"
+              aria-expanded={!!centersAnchor}
               className="nav-link"
               sx={{
                 color: "text.primary",
                 display: { xs: "none", lg: "inline-flex" },
                 fontWeight: 600,
                 fontSize: 14.5,
+                gap: 0.4,
                 "&:hover": { color: "primary.main", bgcolor: "transparent" },
               }}
             >
-              آکادمی
+              مراکز مشاوره رز
+              <Box component="span" sx={{ fontSize: 11, lineHeight: 1 }} aria-hidden>▾</Box>
             </Button>
-
-            <Button
-              href="/clinics"
-              className="nav-link"
-              sx={{
-                color: "text.primary",
-                display: { xs: "none", lg: "inline-flex" },
-                fontWeight: 600,
-                fontSize: 14.5,
-                "&:hover": { color: "primary.main", bgcolor: "transparent" },
-              }}
+            <Menu
+              anchorEl={centersAnchor}
+              open={!!centersAnchor}
+              onClose={() => setCentersAnchor(null)}
+              anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
+              transformOrigin={{ vertical: "top", horizontal: "right" }}
+              sx={{ mt: 1 }}
             >
-              کلینیک‌ها
-            </Button>
+              <MenuItem component="a" href="/academy" onClick={() => setCentersAnchor(null)}
+                sx={{ fontWeight: 600, minWidth: 220 }}>
+                <Box component="span" sx={{ mr: 1 }} aria-hidden>🎓</Box>
+                آکادمی رز — دوره‌های آموزشی
+              </MenuItem>
+              <MenuItem component="a" href="/clinics" onClick={() => setCentersAnchor(null)}
+                sx={{ fontWeight: 600, minWidth: 220 }}>
+                <Box component="span" sx={{ mr: 1 }} aria-hidden>🏥</Box>
+                کلینیک‌ها و شعب
+              </MenuItem>
+            </Menu>
 
             <Button
               href="/panel/"
@@ -151,19 +166,23 @@ export default function Header() {
           </IconButton>
         </Stack>
         <List sx={{ mb: 2 }}>
+          {/* فاز ۱۰۴ — تجمیع دو مدخل تکراری «آکادمی» و «کلینیک‌ها» زیر «مراکز مشاوره رز» */}
+          <ListItem sx={{ borderRadius: 2, fontWeight: 800, color: "primary.main", mb: 0.5 }}>
+            مراکز مشاوره رز
+          </ListItem>
           <ListItem component="a" href="/academy" onClick={() => setOpen(false)}
-            sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
-            آکادمی (دوره‌های آموزشی)
+            sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, pr: 4, "&:hover": { bgcolor: "#faf0f3" } }}>
+            🎓 آکادمی رز — دوره‌های آموزشی
           </ListItem>
           <ListItem component="a" href="/clinics" onClick={() => setOpen(false)}
-            sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
-            کلینیک‌ها
+            sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, pr: 4, "&:hover": { bgcolor: "#faf0f3" } }}>
+            🏥 کلینیک‌ها و شعب
           </ListItem>
           <ListItem component="a" href="/payment-rules" onClick={() => setOpen(false)}
             sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
             قوانین پرداخت و استرداد وجه
           </ListItem>
-          {texts.nav.map((n) => (
+          {texts.nav.filter((n) => n.id !== "academy").map((n) => (
             <ListItem key={n.id} component="a" href={`#${n.id}`} onClick={() => setOpen(false)}
               sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
               {n.label}

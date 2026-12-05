@@ -88,6 +88,10 @@ const FIELD_LABELS: Record<string, string> = {
   reviewFormIntro: "متن راهنمای فرم ثبت نظر", reviewSubmitBtn: "دکمهٔ ثبت نظر",
   payRulesLink: "متن لینک قوانین پرداخت", payNote: "یادداشت پرداخت",
   notFoundTitle: "پیام مشاور نیافته", notFoundBtn: "دکمهٔ بازگشت",
+  // فاز ۱۰۵ — تنظیمات عمومی سایت (برند/نوار بالا/فوتر از برچسب‌های خانه می‌آیند)
+  email: "ایمیل عمومی", instagram: "اینستاگرام (آدرس کامل یا خالی)",
+  telegram: "تلگرام (آدرس کامل یا خالی)", whatsapp: "واتس‌اپ (شماره یا خالی)",
+  footerNote: "جملهٔ پایین فوتر",
 };
 
 function labelFor(key: string): string {

@@ -1,5 +1,5 @@
 import { Box, Container, Divider, Stack, Typography } from "@mui/material";
-import { texts } from "../content/texts";
+import { texts, general } from "../content/texts";
 
 function ContactLine({ icon, text }: { icon: string; text: string }) {
   return (
@@ -81,11 +81,34 @@ export default function Footer() {
           <Box>
             <Typography variant="subtitle2" sx={{ opacity: 0.65, mb: 1.5, fontWeight: 700 }}>تماس با ما</Typography>
             <Stack spacing={1.4}>
-              <ContactLine icon="📞" text={`تلفن: ${texts.footer.phone}`} />
-              <ContactLine icon="✉️" text="info@rosedoctor.ir" />
-              <ContactLine icon="📍" text={texts.footer.address} />
-              <ContactLine icon="🕘" text={`ساعات کاری: ${texts.footer.hours}`} />
+              <ContactLine icon="📞" text={`تلفن: ${general.phone || texts.footer.phone}`} />
+              <ContactLine icon="✉️" text={general.email || "info@rosedoctor.ir"} />
+              <ContactLine icon="📍" text={general.address || texts.footer.address} />
+              <ContactLine icon="🕘" text={`ساعات کاری: ${general.hours || texts.footer.hours}`} />
             </Stack>
+            {/* فاز ۱۰۵ — شبکه‌های اجتماعی از «تنظیمات عمومی» پنل (خالی = نمایش داده نمی‌شود) */}
+            {(general.instagram || general.telegram || general.whatsapp) && (
+              <Stack direction="row" spacing={1} mt={2} useFlexGap flexWrap="wrap">
+                {general.instagram && (
+                  <Box component="a" href={general.instagram} target="_blank" rel="noopener noreferrer"
+                    sx={{ bgcolor: "#ffffff1a", borderRadius: "10px", px: 1.2, py: 0.5, fontSize: 13, color: "#f2cdd5", textDecoration: "none" }}>
+                    اینستاگرام
+                  </Box>
+                )}
+                {general.telegram && (
+                  <Box component="a" href={general.telegram} target="_blank" rel="noopener noreferrer"
+                    sx={{ bgcolor: "#ffffff1a", borderRadius: "10px", px: 1.2, py: 0.5, fontSize: 13, color: "#f2cdd5", textDecoration: "none" }}>
+                    تلگرام
+                  </Box>
+                )}
+                {general.whatsapp && (
+                  <Box component="a" href={general.whatsapp} target="_blank" rel="noopener noreferrer"
+                    sx={{ bgcolor: "#ffffff1a", borderRadius: "10px", px: 1.2, py: 0.5, fontSize: 13, color: "#f2cdd5", textDecoration: "none" }}>
+                    واتس‌اپ
+                  </Box>
+                )}
+              </Stack>
+            )}
           </Box>
         </Stack>
 
@@ -95,7 +118,7 @@ export default function Footer() {
             © {year} {texts.brand} — تمامی حقوق محفوظ است.
           </Typography>
           <Typography variant="caption" sx={{ opacity: 0.55 }}>
-            طراحی‌شده برای آرامش شما 🌿
+            {general.footerNote || "طراحی‌شده برای آرامش شما 🌿"}
           </Typography>
         </Stack>
       </Container>

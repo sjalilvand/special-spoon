@@ -131,3 +131,21 @@ export const texts = {
     hours: "شنبه تا پنجشنبه، ۹ تا ۱۸",
   },
 };
+
+// فاز ۱۰۵ — تنظیمات عمومی سایت: از پنل (ویرایشگر صفحات عمومی → «تنظیمات عمومی
+// سایت») با گردش کار پیش‌نویس/انتشار ویرایش می‌شود. فیلدهای مشترک با texts
+// (برند/نوار بالا/فوتر) در override.ts به‌صورت زنده روی texts هم بازنویسی
+// می‌شوند تا Header/فوتر همان مقادیر را ببینند.
+export const general = {
+  brand: texts.brand,
+  brandSub: texts.brandSub,
+  topbar: texts.topbar,
+  phone: texts.footer.phone,
+  email: "info@rosedoctor.ir",
+  address: texts.footer.address,
+  hours: texts.footer.hours,
+  instagram: "",
+  telegram: "",
+  whatsapp: "",
+  footerNote: "طراحی‌شده برای آرامش شما 🌿",
+};

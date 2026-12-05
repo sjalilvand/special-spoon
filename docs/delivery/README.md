@@ -7,10 +7,10 @@
 | کارفرما | شرکت راه زندگی (رُز سفید) |
 | پروژه | سامانه RoseDoctor |
 | مخزن مبنا | https://github.com/sjalilvand/special-spoon |
-| نسخهٔ سند | ۱.۱ — تکمیل ستون‌های شواهد توسط برنامه‌نویس |
-| تاریخ تنظیم | ۴ آذر ۱۴۰۵ |
+| نسخهٔ سند | ۱.۲ — تکمیل ستون‌های شواهد + فازهای ۱۰۲ تا ۱۰۵ |
+| تاریخ تنظیم | ۵ آذر ۱۴۰۵ |
 | Commit مبنای بازبینی قبلی | `f5f8ea1` — [1b7d6e5bf174cbe77295242e80fb3a9c2ce75d8d](https://github.com/sjalilvand/special-spoon/commit/1b7d6e5bf174cbe77295242e80fb3a9c2ce75d8d) (SHA کامل ثبت شد — بند OPS-01) |
-| تحویل این نسخه | فاز ۱۰۰: پیاده‌سازی ACAD-02 (چند فایل هر جلسه) + تکمیل شواهد — کامیت‌های بعد از f5f8ea1 |
+| تحویل این نسخه | فازهای پس از a194c88: ۱۰۱ (سئو — 3dbcdd8)، ۱۰۲ (بازطراحی UI/UX — 00e1752)، ۱۰۳ (اتصال UI فایل‌های جلسه — 8a548ac)، ۱۰۴/۱۰۵ (SSO روی دامنهٔ رسمی + منوی تجمیعی «مراکز مشاوره رز» + تنظیمات عمومی CMS — کامیت همین نسخه) |
 
 > قاعدهٔ سند کارفرما رعایت شده است: «انجام شد» به‌تنهایی مدرک نیست؛ هر بند با Commit، فایل، API، تست و نتیجهٔ اجرا ارجاع داده شده و بندهای فاقد شواهدِ محیط، «در انتظار شواهد» مانده‌اند. تصمیم نهایی پذیرش با کارفرماست (ستون اظهارنظر در دفتر شواهد خالی مانده است).
 
@@ -19,11 +19,13 @@
 | طبقه‌بندی | تعداد بند | توضیح |
 |---|---|---|
 | انجام‌شده (کد + تست سبز در مخزن) | ۴۸ | آمادهٔ سناریوی پذیرش در محیط کارفرما |
-| ناقص — نیازمند تکمیل | ۲۴ | کد پایه موجود؛ تکمیل/تأیید باقی است (فهرست در دفتر شواهد) |
-| عملیاتی — در انتظار شواهد محیط واقعی | ۸ | اسکریپت/مستند آماده؛ اجرا روی rosedoctor.ir لازم است (P0/P1) |
+| ناقص — نیازمند تکمیل | ۱۹ | کد پایه موجود؛ تکمیل/تأیید باقی است (فهرست در دفتر شواهد) |
+| عملیاتی — در انتظار شواهد محیط واقعی | ۱۳ | اسکریپت/مستند آماده؛ اجرا روی rosedoctor.ir لازم است (P0/P1) |
 | نیازمند تصمیم کارفرما | ۳ | FORM-04، MOB-05، TEST-04 |
 | انجام‌نشده — نیازمند توسعه | ۵ | موبایل (۴ بند) + یکپارچگی بیرونی INT-03 |
 | **جمع بندهای چک‌لیست ۵-۱ تا ۵-۱۷** | **۸۸** | + ۱۰ بند عملیاتی OPS (۳ انجام‌شده، ۲ ناقص، ۵ عملیاتی) |
+
+> **درصد پیشرفت (فاز ۱۰۵ — ۵ آذر ۱۴۰۵):** از ۸۸ بند چک‌لیست، ۴۸ بند «انجام‌شده» (۵۴٫۵٪) و ۱۳ بند «عملیاتی آمادهٔ پذیرش» است؛ یعنی ۶۱ بند (۶۹٫۳٪) فقط اجرای سناریو در محیط کارفرما تا پذیرش فاصله دارد. ۱۹ بند «ناقص» کد پایه دارند، ۵ بند توسعه‌نشده (موبایل + INT-03) و ۳ بند منتظر تصمیم کارفرماست. سئوی فنی (WEB-04) از فاز ۱۰۱ کامل است: متای صفحه‌به‌صفحه + JSON-LD + نقشهٔ سایت پویا (۱۳۰ نشانی) و شواهد اجرا در لاگ استقرار ثبت شده است.
 
 ## چک‌لیست ۵-۱ — کاربران، نقش‌ها و دسترسی
 
@@ -90,8 +92,8 @@
 | شناسه | بند تحویل | Commit | فایل تغییرکرده | API | تست | تصویر خروجی | وضعیت |
 |---|---|---|---|---|---|---|---|
 | ACAD-01 | تعریف دوره، جلسه، ثبت‌نام و سفارش | 1b7d6e5, f675c43 | `learning.py`، `learning.py`، `academy.py` | POST /api/v1/courses \| POST /courses/{id}/sessions \| POST /public/courses/{slug}/enroll \| GET /academy/courses | `test_phase34.py`؛ `test_phase50_bank.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
-| ACAD-02 | بارگذاری چند فایل برای هر جلسه (الزام کلیدی) | __NEW_P | `learning.py`، `academy.py`، `0056_course_session_files.py`، `test_phase100_session_files.py` | POST /api/v1/academy/courses/{id}/sessions/{sid}/files (multipart چندفایلی) \| GET …/files \| GET /academy/session-file… | `test_phase100_session_files.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
-| ACAD-03 | پشتیبانی فایل ویدئو، صوت، PDF، جزوه و تمرین | __NEW_P | `academy.py`، `av_scan.py` | همان endpoints ACAD-02 — انواع مجاز: video/audio/pdf/handout/subtitle/exercise/other | `test_phase100_session_files.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
+| ACAD-02 | بارگذاری چند فایل برای هر جلسه (الزام کلیدی) | __NEW_P, 8a548ac | `learning.py`، `academy.py`، `0056_course_session_files.py`، `test_phase100_session_files.py` + فاز ۱۰۳: `api/academySessionFiles.ts`، `LearningPage.tsx` (SessionFilesDialog) | POST /api/v1/academy/courses/{id}/sessions/{sid}/files (multipart چندفایلی) \| GET …/files \| GET /academy/session-file… — فاز ۱۰۳: UI آپلود/فهرست/حذف در پنل وصل شد | `test_phase100_session_files.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
+| ACAD-03 | پشتیبانی فایل ویدئو، صوت، PDF، جزوه و تمرین | __NEW_P, 8a548ac | `academy.py`، `av_scan.py` + فاز ۱۰۳: `AcademyCoursePage.tsx` (پخش/دانلود) | همان endpoints ACAD-02 — انواع مجاز: video/audio/pdf/handout/subtitle/exercise/other؛ سقف مستقل ACADEMY_MAX_UPLOAD_MB=۲۰۰MB + سقف بدنهٔ Caddy 256MB | `test_phase100_session_files.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | ACAD-04 | کنترل دسترسی محتوای خریداری‌شده | 1b7d6e5, f675c43 | `academy.py`، `learning.py` | GET /academy/videos/{session_id} (فقط واجد شرط) \| GET /academy/courses/{id}/sessions/{sid}/files | `test_phase100_session_files.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | ACAD-05 | ثبت پیشرفت، آزمون آموزشی و گواهی | 1b7d6e5, f675c43 | `learning.py`، `learning.py`، `learning.py` | POST /academy/videos/{sid}/watched \| GET/POST /exams \| POST /exams/{id}/attempts \| گواهی خودکار پس از قبولی | `test_phase34.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | ACAD-06 | مسیر خرید تا مشاهده محتوا | 1b7d6e5, f675c43 | `academy.py`، `payments.py`، `payment.py` | POST /academy/checkout \| POST /academy/orders/{id}/pay \| POST /payments/{auth}/verify → فعال‌سازی ثبت‌نام → GET /acad… | `test_phase34.py`؛ `test_phase100_session_files.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
@@ -148,11 +150,11 @@
 
 | شناسه | بند تحویل | Commit | فایل تغییرکرده | API | تست | تصویر خروجی | وضعیت |
 |---|---|---|---|---|---|---|---|
-| WEB-01 | صفحات عمومی خدمات، شعب، مشاوران و دوره‌ها | 1b7d6e5, f675c43, 452d65a | `index.html`، ``، `public.py`، `site_content.py`، `academy.py` | GET /api/v1/public/counselors \| GET /public/services \| GET /public/clinics-map \| GET /academy/courses (عمومی) | `test_phase89.py`؛ `test_phase90.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
+| WEB-01 | صفحات عمومی خدمات، شعب، مشاوران و دوره‌ها | 1b7d6e5, f675c43, 452d65a | `index.html`، ``، `public.py`، `site_content.py`، `academy.py` + فاز ۱۰۴: `Header.tsx` (منوی تجمیعی «مراکز مشاوره رز») | GET /api/v1/public/counselors \| GET /public/services \| GET /public/clinics-map \| GET /academy/courses (عمومی) | `test_phase89.py`؛ `test_phase90.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | WEB-02 | فرم درخواست/ثبت‌نام و اعتبارسنجی | 1b7d6e5, 591510c, dcebbed, ccb327f, c9d1e58 | `farakhan.py`، `farakhan_validation.py`، `` | GET /api/v1/farakhan/meta \| GET /farakhan/captcha \| POST /farakhan/submissions \| GET /farakhan/check-national-code | `test_phase91.py`؛ `test_phase92.py`؛ `test_phase93.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | WEB-03 | گردش تأیید/رد درخواست‌ها | 1b7d6e5, 591510c | `farakhan.py`، `` | GET /api/v1/farakhan/submissions (پنل) \| تغییر وضعیت تأیید/رد | `test_phase94.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | WEB-04 | SEO فنی: Canonical، Open Graph، robots و sitemap | 1b7d6e5, 452d65a, 3dbcdd8 | `robots.txt`، `sitemap.xml`، `index.html`، `seo.ts`، `gen_sitemap.mjs`، `rosepsy-server-native.ps1` | GET /robots.txt \| GET /sitemap.xml (پویا: مشاوران + دوره‌ها) \| هدر X-Robots-Tag روی /panel و /api | — | در انتظار شواهد محیط پذیرش | انجام‌شده |
-| WEB-05 | CMS و کنترل انتشار محتوا | 1b7d6e5 | `site_content.py`، `site_content.py` | GET /api/v1/site-content/public \| GET /site-content/admin \| PUT /site-content/admin/{page_key} | `test_phase89.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
+| WEB-05 | CMS و کنترل انتشار محتوا | 1b7d6e5 + فاز ۱۰۵ | `site_content.py`، `models/site_content.py`، `override.ts`، `texts.ts`، `SiteContentEditorPage.tsx` | GET /api/v1/site-content/public \| GET /site-content/admin \| PUT /site-content/admin/{page_key} — فاز ۱۰۵: کلید «general» (تنظیمات عمومی: برند، نوار بالا، تماس، شبکه‌های اجتماعی، فوتر) با همان گردش پیش‌نویس/انتشار | `test_phase89.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | WEB-06 | بررسی ایندکس و خطاهای صفحات | — | `` | ندارد | — | در انتظار شواهد محیط پذیرش | در انتظار شواهد محیط |
 
 ## چک‌لیست ۵-۱۴ — اپلیکیشن موبایل
@@ -192,7 +194,7 @@
 
 | شناسه | بند تحویل | Commit | فایل تغییرکرده | API | تست | تصویر خروجی | وضعیت |
 |---|---|---|---|---|---|---|---|
-| INT-01 | زیرساخت پایه SSO | 1b7d6e5 | `rose_sso.py`، `config.py` | GET /api/v1/auth/rose-sso (launch امضاشده) \| POST /auth/rose-sso — client_id/secret، مسیر خطا | `test_phase72_sso_entry.py`؛ `test_phase65_rose_sso_profile.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
+| INT-01 | زیرساخت پایه SSO | 1b7d6e5 + فاز ۱۰۴ | `rose_sso.py`، `config.py`، `main.py`، `LoginPage.tsx` | GET /api/v1/auth/rose-sso (launch امضاشده) \| POST /auth/rose-sso — فاز ۱۰۴: کل جریان مرورگری روی دامنهٔ رسمی rosedoctor.ir (درگاه رز هاب :8082 روی دامنه)؛ یادآوری: آدرس پایهٔ کلاینت rose-psy-5c3f9b سمت رز هاب هم باید http://rosedoctor.ir ثبت شود | `test_phase72_sso_entry.py`؛ `test_phase65_rose_sso_profile.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | INT-02 | اتصال کامل به SSO رز | 1b7d6e5 | `rose_sso.py` | GET /auth/rose-sso \| ابطال نشست متقابل ثبت نشده | `test_phase72_sso_entry.py` | در انتظار شواهد محیط پذیرش | ناقص |
 | INT-03 | یکپارچگی با تکنورز، رزسنتر و حضور و غیاب | 1b7d6e5 | `integrations.py`، `integrations.py`، `integration.py` | اسکلت صف/نگاشت در integrations — اتصال واقعی ثبت نشده | — | در انتظار شواهد محیط پذیرش | انجام‌نشده |
 | INT-04 | اتصال سامانه آزمون، مالی، پیامک و درگاه پرداخت | 1b7d6e5, f675c43 | `payments.py`، `notifications.py` | درگاه: معماری پلاگین‌پذیر D02 (شبیه‌ساز پیش‌فرض، زرین‌پال در تولید) \| پیامک: کلید سرویس fail-soft | `test_phase34.py`؛ `test_notifications.py` | در انتظار شواهد محیط پذیرش | ناقص |
@@ -218,7 +220,7 @@
 | اولویت | بندهای باز | اقدام |
 |---|---|---|
 | P0 ـ بحرانی | SEC-05 (TLS)، SEC-06 (سرویس Redis)، SEC-07 (Restore)، SEC-09 (حساب‌های اولیه)، SEC-08 (Firewall) + یافتهٔ دسترسی RPT-04/phase33 | اجرای عملیاتی روی سرور + صورت‌جلسه؛ پیش از امضای پذیرش |
-| P1 ـ اصلی | سناریوهای انتهابه‌انتها APPT/CASE/ACAD-06؛ تکمیل APPT-04، FORM-03، TEST-03/05، FIN-04، WF-03، RPT-02/03، ORG-03، MSG-05 | تکمیل توسعه و اجرای سناریو با دادهٔ آزمایشی (WEB-04 در فاز ۱۰۱ تکمیل شد) |
+| P1 ـ اصلی | سناریوهای انتهابه‌انتها APPT/CASE/ACAD-06؛ تکمیل APPT-04، FORM-03، TEST-03/05، FIN-04، WF-03، RPT-02/03، ORG-03، MSG-05 | تکمیل توسعه و اجرای سناریو با دادهٔ آزمایشی (WEB-04 در فاز ۱۰۱، اتصال UI فایل‌های جلسه در فاز ۱۰۳ و SSO روی دامنهٔ رسمی + تنظیمات عمومی CMS در فاز ۱۰۴/۱۰۵ تکمیل شد) |
 | P2 ـ مدیریتی | تأیید KPIها، خروجی Excel/PDF همهٔ گزارش‌ها، CMS سه‌نقشی (WEB-05) | تطبیق با داده مبنا و تأیید مسئول مالی/عملیاتی |
 | P3 ـ توسعه‌ای | MOB-01..05، INT-02..05، AI-01..06، FORM-04 | تعیین دامنه/هزینه؛ بدون شواهد، تکمیل‌شده تلقی نمی‌شود |
 
@@ -227,7 +229,7 @@
 | موضوع | مقدار/شرح |
 |---|---|
 | تاریخ جلسه تحویل | ……………………………………………… |
-| نسخهٔ سامانه / محیط | ۰٫۵۹٫۲ + فاز ۱۰۰ / محیط پذیرش کارفرما |
+| نسخهٔ سامانه / محیط | ۰٫۵۹٫۲ + فازهای ۱۰۱ تا ۱۰۵ / محیط پذیرش کارفرما |
 | SHA کامل Commit مستقرشده | 1b7d6e5bf174cbe77295242e80fb3a9c2ce75d8d (مبنای بازبینی) + کامیت‌های فاز ۱۰۰ پس از merge ثبت می‌شود |
 | تعداد بندهای پذیرفته‌شده | ……………… |
 | تعداد بندهای پذیرش مشروط | ……………… |

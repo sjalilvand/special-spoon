@@ -22,7 +22,8 @@ from app.db.base import Base
 # کلیدهای مجاز صفحات — هماهنگ با اپ site (content/override.ts) و فایل
 # app/data/site_content_defaults.json (متن‌های پیش‌فرض برای ویرایشگر پنل)
 # فاز ۸۵: «clinics» و «specialist» هم اضافه شدند (بدون تغییر DDL — کلید رشته‌ای است)
-SITE_PAGE_KEYS = ("home", "psycho", "payment-rules", "clinics", "specialist")
+# فاز ۱۰۵: «general» = تنظیمات عمومی سایت (برند، تماس، شبکه‌های اجتماعی، فوتر)
+SITE_PAGE_KEYS = ("home", "psycho", "payment-rules", "clinics", "specialist", "general")
 
 SITE_PAGE_TITLES = {
     "home": "صفحهٔ اصلی سایت",
@@ -30,6 +31,7 @@ SITE_PAGE_TITLES = {
     "payment-rules": "قوانین پرداخت و استرداد وجه",
     "clinics": "شبکهٔ کلینیک‌های رز دکتر",
     "specialist": "صفحهٔ متخصص و رزرو نوبت",
+    "general": "تنظیمات عمومی سایت (برند، تماس، فوتر)",
 }
 
 

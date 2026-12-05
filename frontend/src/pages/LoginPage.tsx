@@ -9,15 +9,21 @@ import { requestOtp } from "../api/auth";
 import type { OtpRequestResponse } from "../api/auth";
 
 // ورود یکپارچه (SSO) با رز هاب — Rose Hub
-// فاز ۷۲: مقصد دکمهٔ SSO صفحهٔ ورود خودِ درگاه رز هاب روی نشانی عمومی
-// (130.185.73.157:8082) است با next= مسیر launch؛ رز هاب پس از ورود، خودش
-// به /api/sso/launch برمی‌گردد و توکن را به رز سای می‌فرستد. مقصد قبلی
-// (launch مستقیم) برای کاربرِ واردنشده در رز هاب 307 به localhost:8082
-// می‌داد که در مرورگر کاربر باز نمی‌شود — همان «SSO وارد برنامه نمی‌شود».
-const ROSE_HUB_PORTAL_URL = "http://130.185.73.157:8082";
-const ROSE_HUB_LAUNCH_URL =
-  (import.meta as unknown as { env?: Record<string, string> }).env?.VITE_ROSE_HUB_LAUNCH_URL ||
-  "http://130.185.73.157:8082/login?next=%2Fapi%2Fsso%2Flaunch%3FclientId%3Drose-psy-5c3f9b";
+// فاز ۷۲: مقصد دکمهٔ SSO صفحهٔ ورود خودِ درگاه رز هاب است با next= مسیر launch؛
+// رز هاب پس از ورود، خودش به /api/sso/launch برمی‌گردد و توکن را به رز سای
+// می‌فرستد. مقصد قبلی (launch مستقیم) برای کاربرِ واردنشده در رز هاب 307 به
+// localhost:8082 می‌داد که در مرورگر کاربر باز نمی‌شود — همان «SSO وارد
+// برنامه نمی‌شود».
+// فاز ۱۰۴ — الزام کارفرما: در جریان SSO آدرس‌بار باید دامنهٔ رسمی را نشان دهد،
+// نه IP خام؛ همهٔ مقصدها روی rosedoctor.ir سوار شدند و با متغیر build
+// (VITE_ROSE_HUB_PORTAL_URL) قابل بازنویسی‌اند. توجه: در تنظیمات کلاینت
+// rose-psy-5c3f9b سمت رز هاب هم باید آدرس پایه http://rosedoctor.ir ثبت شود
+// تا پرش نهایی پس از launch روی دامنه بماند.
+const ROSE_HUB_ENV = (import.meta as unknown as { env?: Record<string, string> }).env ?? {};
+export const ROSE_HUB_PORTAL_URL = ROSE_HUB_ENV.VITE_ROSE_HUB_PORTAL_URL || "http://rosedoctor.ir:8082";
+export const ROSE_HUB_LAUNCH_URL =
+  ROSE_HUB_ENV.VITE_ROSE_HUB_LAUNCH_URL ||
+  `${ROSE_HUB_PORTAL_URL}/login?next=%2Fapi%2Fsso%2Flaunch%3FclientId%3Drose-psy-5c3f9b`;
 
 type LoginMode = "password" | "otp";
 
@@ -197,7 +203,7 @@ export default function LoginPage() {
               underline="hover"
               sx={{ direction: "ltr", display: "inline-block" }}
             >
-              130.185.73.157:8082
+              {ROSE_HUB_PORTAL_URL.replace(/^https?:\/\//, "")}
             </Link>
           </Typography>
         </CardContent>

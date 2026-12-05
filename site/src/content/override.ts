@@ -8,7 +8,7 @@
 //    اشیاء ارجاع دارند، یک re-render کافی است تا متن‌های ویرایش‌شده دیده شوند؛
 // ۳) اگر API در دسترس نبود یا سندی منتشر نشده بود، هیچ اتفاقی نمی‌افتد —
 //    یعنی سایت همیشه حداقل با متن‌های پیش‌فرض کامل است.
-import { texts } from "./texts";
+import { texts, general } from "./texts";
 import { psycho } from "./psycho";
 import { payRules } from "./payRules";
 import { clinics } from "./clinics";
@@ -17,7 +17,9 @@ import { specialist } from "./specialist";
 type Doc = Record<string, unknown>;
 
 // فاز ۸۵: کلیدهای «clinics» و «specialist» هم به ویرایشگر پیوستند
-export const CONTENT_PAGE_KEYS = ["home", "psycho", "payment-rules", "clinics", "specialist"] as const;
+// فاز ۱۰۵: «general» = تنظیمات عمومی سایت (برند، تماس، شبکه‌های اجتماعی، فوتر)
+// — آخر فهرست است تا فیلدهای مشترک، مقادیر سند صفحه‌ها را نهایی تعیین کنند
+export const CONTENT_PAGE_KEYS = ["home", "psycho", "payment-rules", "clinics", "specialist", "general"] as const;
 export type ContentPageKey = (typeof CONTENT_PAGE_KEYS)[number];
 
 const TARGETS: Record<ContentPageKey, Doc> = {
@@ -26,6 +28,7 @@ const TARGETS: Record<ContentPageKey, Doc> = {
   "payment-rules": payRules as unknown as Doc,
   clinics: clinics as unknown as Doc,
   specialist: specialist as unknown as Doc,
+  general: general as unknown as Doc,
 };
 
 function isPlainObject(v: unknown): v is Doc {
@@ -64,6 +67,18 @@ export async function fetchAndApplySiteContent(): Promise<boolean> {
       if (doc && typeof doc === "object" && !Array.isArray(doc)) {
         changed = applyInPlace(TARGETS[key], doc) || changed;
       }
+    }
+    // فاز ۱۰۵ — فیلدهای مشترک سند general باید روی texts هم بنشینند تا
+    // Header/فوتر که مستقیم از texts می‌خوانند همان مقادیر را ببینند
+    const g = data?.["general"];
+    if (g && typeof g === "object" && !Array.isArray(g)) {
+      const doc = g as Doc;
+      if (typeof doc.brand === "string") texts.brand = doc.brand;
+      if (typeof doc.brandSub === "string") texts.brandSub = doc.brandSub;
+      if (typeof doc.topbar === "string") texts.topbar = doc.topbar;
+      if (typeof doc.phone === "string") texts.footer.phone = doc.phone;
+      if (typeof doc.address === "string") texts.footer.address = doc.address;
+      if (typeof doc.hours === "string") texts.footer.hours = doc.hours;
     }
     appliedOnce = true;
     appliedChanged = changed;

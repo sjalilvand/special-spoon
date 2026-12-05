@@ -33,8 +33,11 @@ class Settings(BaseSettings):
     # مرورگر کاربر باز نمی‌شود و جریان SSO می‌شکست.
     rose_hub_client_id: str = "rose-psy-5c3f9b"
     rose_hub_client_secret: str = "1d5f9b3e7a0c4e82f6b0d2a8c4e1f735a9d0c6e2b8f4a0d6c2e8b1f5a3d7c940"
+    # فاز ۱۰۴ — جریان SSO روی دامنهٔ رسمی: آدرس‌بار مرورگر باید rosedoctor.ir را
+    # نشان دهد نه IP خام (الزام کارفرما). کلاینت سمت رز هاب هم باید با آدرس پایه
+    # http://rosedoctor.ir ثبت شده باشد تا پرش نهایی پس از launch روی دامنه بماند.
     rose_hub_launch_url: str = (
-        "http://130.185.73.157:8082/login?next=%2Fapi%2Fsso%2Flaunch%3FclientId%3Drose-psy-5c3f9b"
+        "http://rosedoctor.ir:8082/login?next=%2Fapi%2Fsso%2Flaunch%3FclientId%3Drose-psy-5c3f9b"
     )
 
 
