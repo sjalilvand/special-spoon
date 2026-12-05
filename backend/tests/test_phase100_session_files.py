@@ -91,6 +91,9 @@ def _enroll_and_pay(client, course, applicant_headers, manager_headers) -> None:
     assert r.status_code == 200 and r.json()["ok"] is True, r.text
 
 
+EICAR_ACADEMY = b"X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*"
+
+
 MULTI_FILES = [
     ("files", ("video.mp4", b"\x00\x00\x00\x18ftypmp4fake-video-bytes", "video/mp4")),
     ("files", ("lesson.pdf", b"%PDF-1.4 fake-pdf-bytes", "application/pdf")),
@@ -307,3 +310,61 @@ def test_audit_events_recorded(client, env, manager_headers):
         "academy.session_file.update",
         "academy.session_file.delete",
     ], actions
+
+
+# ---------------- فاز ۱۰۴ — رفع باگ «ویدیو به‌زودی» در صفحهٔ دوره ----------------
+
+def test_course_detail_counts_uploaded_video_as_has_video(client, env, manager_headers):
+    """فایل ویدئو/صوتِ بارگذاری‌شدهٔ جلسه (ACAD-02/03) در خروجی عمومی دوره
+    باید has_video=True و files_count بدهد؛ تا حالا فقط video_url ملاک بود و
+    جلسات دارای فایل در سایت «ویدیو به‌زودی» نشان می‌دادند (گزارش کاربر:
+    rosedoctor.ir/academy/c/cbt-essentials پس از پرداخت)."""
+    course = _mk_course(client, manager_headers)
+    s1 = _mk_session(client, manager_headers, course["id"])  # دارای فایل ویدئو
+    s2 = _mk_session(client, manager_headers, course["id"])  # بدون فایل
+
+    r = _upload(client, manager_headers, course["id"], s1["id"], [
+        ("files", ("lesson.mp4", b"\x00\x00\x00\x18ftypmp4fake-video", "video/mp4")),
+    ])
+    assert r.status_code == 201, r.text
+
+    r = client.get(f"{API}/academy/courses/{course['slug']}")
+    assert r.status_code == 200, r.text
+    eps = {e["id"]: e for e in r.json()["episodes"]}
+    assert eps[s1["id"]]["has_video"] is True
+    assert eps[s1["id"]]["files_count"] == 1
+    assert eps[s2["id"]]["has_video"] is False
+    assert eps[s2["id"]]["files_count"] == 0
+
+
+def test_quarantined_video_file_does_not_make_episode_playable(client, env, manager_headers):
+    """فایل قرنطینه‌شده قابل پخش نیست؛ نباید has_video جلسه را روشن کند
+    (وگرنه دکمهٔ پخش در سایت به صفحهٔ خالی می‌رسد)."""
+    course = _mk_course(client, manager_headers)
+    sess = _mk_session(client, manager_headers, course["id"])
+    r = _upload(client, manager_headers, course["id"], sess["id"], [
+        ("files", ("evil.mp4", EICAR_ACADEMY, "video/mp4")),
+    ])
+    assert r.status_code == 201, r.text
+    assert r.json()["files"][0]["scan_status"] == "quarantined"
+
+    r = client.get(f"{API}/academy/courses/{course['slug']}")
+    eps = {e["id"]: e for e in r.json()["episodes"]}
+    assert eps[sess["id"]]["has_video"] is False
+    assert eps[sess["id"]]["files_count"] == 0
+
+
+def test_audio_file_also_counts_as_playable_media(client, env, manager_headers):
+    """صوت (ACAD-03) هم در «فایل‌های قابل پخش جلسه» می‌آید و دکمهٔ مشاهدهٔ
+    جلسه در سایت ظاهر می‌شود."""
+    course = _mk_course(client, manager_headers)
+    sess = _mk_session(client, manager_headers, course["id"])
+    r = _upload(client, manager_headers, course["id"], sess["id"], [
+        ("files", ("podcast.mp3", b"ID3fake-audio-bytes", "audio/mpeg")),
+    ])
+    assert r.status_code == 201, r.text
+
+    r = client.get(f"{API}/academy/courses/{course['slug']}")
+    eps = {e["id"]: e for e in r.json()["episodes"]}
+    assert eps[sess["id"]]["has_video"] is True
+    assert eps[sess["id"]]["files_count"] == 1

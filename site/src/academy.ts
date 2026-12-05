@@ -27,6 +27,8 @@ export interface AcademyEpisode {
   is_free: boolean;
   release_after_days: number;
   has_video: boolean;
+  /** فاز ۱۰۴ — شمار فایل‌های جلسه (ویدئو/صوت/PDF/…) بدون آدرس ذخیره‌سازی */
+  files_count: number;
   session_date: string | null;
 }
 

@@ -99,6 +99,8 @@ class User(Base):
     token_hours: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # فاز ۸۷ - شمارهٔ سریال اختیاری برای تفکیک کاربران در مدیریت کاربران.
     serial_number: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    # فاز ۱۰۷ - پیام‌رسان: وضعیت آنلاین/آخرین بازدید (به‌روزرسانی در اتصال WS چت)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()

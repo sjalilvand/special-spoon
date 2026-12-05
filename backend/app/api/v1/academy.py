@@ -88,8 +88,38 @@ def _now() -> datetime:
 
 
 # ---------------------------------------------------------------- serializers
-def _episode_meta(s: CourseSession, *, for_public: bool = True) -> dict:
-    """متادیتای جلسه برای خروجی عمومی — video_url هرگز برنمی‌گردد."""
+def _session_media_counts(db: Session, course_id) -> dict:
+    """فاز ۱۰۴ — شمار فایل‌های هر جلسهٔ یک دوره (یک کوئری برای همهٔ جلسات).
+
+    ``files`` همهٔ فایل‌های غیرقرنطینه و ``playable`` فایل‌های ویدئو/صوتِ
+    قابل‌پخش است؛ مبنا برای ``has_video`` جلسه‌ای که ویدیوی مستقیم ندارد.
+    """
+    rows = db.execute(
+        select(
+            CourseSessionFile.session_id,
+            func.count().filter(CourseSessionFile.scan_status != "quarantined").label("files"),
+            func.count()
+            .filter(
+                (CourseSessionFile.scan_status != "quarantined")
+                & CourseSessionFile.kind.in_((SessionFileKind.VIDEO, SessionFileKind.AUDIO))
+            )
+            .label("playable"),
+        )
+        .where(CourseSessionFile.course_id == course_id)
+        .group_by(CourseSessionFile.session_id)
+    ).all()
+    return {r.session_id: {"files": int(r.files), "playable": int(r.playable)} for r in rows}
+
+
+def _episode_meta(s: CourseSession, *, for_public: bool = True, media: dict | None = None) -> dict:
+    """متادیتای جلسه برای خروجی عمومی — video_url هرگز برنمی‌گردد.
+
+    فاز ۱۰۴ — رفع باگ صفحهٔ دوره: فایل ویدئو/صوتِ بارگذاری‌شده برای جلسه
+    (ACAD-02/03) هم «ویدیو» به‌شمار می‌آید؛ تا حالا فقط ستون ``video_url``
+    ملاک بود و جلسات دارای فایل در سایت «ویدیو به‌زودی» نشان می‌دادند.
+    """
+    counts = media or {}
+    playable = int(counts.get("playable", 0))
     out = {
         "id": str(s.id),
         "title": s.title,
@@ -98,7 +128,8 @@ def _episode_meta(s: CourseSession, *, for_public: bool = True) -> dict:
         "sort_order": s.sort_order,
         "is_free": bool(s.is_free),
         "release_after_days": int(s.release_after_days or 0),
-        "has_video": bool(s.video_url),
+        "has_video": bool(s.video_url) or playable > 0,
+        "files_count": int(counts.get("files", 0)),
         "session_date": s.session_date.isoformat() if s.session_date else None,
     }
     if not for_public:
@@ -113,6 +144,8 @@ def _course_public_out(db: Session, c: Course, *, detail: bool = False) -> dict:
         .where(CourseSession.course_id == c.id)
         .order_by(CourseSession.sort_order, CourseSession.created_at)
     ).all()
+    # شمار فایل‌ها فقط برای خروجی جزئیات لازم است (فهرست ویترین از آن استفاده نمی‌کند)
+    media_counts = _session_media_counts(db, c.id) if detail else {}
     free_count = sum(1 for s in sessions if s.is_free)
     total_minutes = sum(s.duration_minutes or 0 for s in sessions)
     out = {
@@ -132,7 +165,7 @@ def _course_public_out(db: Session, c: Course, *, detail: bool = False) -> dict:
     if detail:
         out["description"] = c.description
         out["trailer_url"] = c.trailer_url
-        out["episodes"] = [_episode_meta(s) for s in sessions]
+        out["episodes"] = [_episode_meta(s, media=media_counts.get(s.id)) for s in sessions]
         out["starts_at"] = c.starts_at.isoformat() if c.starts_at else None
     return out
 
@@ -351,9 +384,10 @@ def academy_my_course(
     base["trailer_url"] = c.trailer_url
     base["enrollment_status"] = enr.status
     base["activated_at"] = enr.activated_at.isoformat() if enr.activated_at else None
+    media_counts = _session_media_counts(db, c.id)
     episodes = []
     for s in sessions:
-        meta = _episode_meta(s, for_public=False)
+        meta = _episode_meta(s, for_public=False, media=media_counts.get(s.id))
         meta["video_url"] = None  # آدرس واقعی فقط از /videos/{id}
         meta["watched"] = s.id in watched_ids
         meta["access"] = _episode_access(enr, s)

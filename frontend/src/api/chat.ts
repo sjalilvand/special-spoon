@@ -1,12 +1,21 @@
 import { apiClient } from "./client";
 
-/** فاز ۵۲ - چت آنلاین: گفتگوی دو نفره + اتاق مشاوره + پیام صوتی */
+/** فاز ۵۲ - چت آنلاین: گفتگوی دو نفره + اتاق مشاوره + پیام صوتی
+ *  فاز ۱۰۷ - ماژول پیام‌رسان رز: گروه و کانال + نقش اعضا + فایل ضمیمه +
+ *  پاسخ/فوروارد/ویرایش/حذف/سنجاق + جست‌وجو + حضور آنلاین + سیگنالینگ تماس */
+
+export type ConversationKind = "dm" | "group" | "channel";
+export type MemberRole = "owner" | "admin" | "member";
 
 export interface ChatMember {
   user_id: string;
   username: string | null;
   display_name: string | null;
   roles: string[];
+  role: MemberRole;
+  online: boolean;
+  last_seen_at: string | null;
+  last_read_at: string | null;
 }
 
 export interface ChatLastMessage {
@@ -17,15 +26,26 @@ export interface ChatLastMessage {
   created_at: string;
 }
 
+export interface PinnedMessage {
+  id: string;
+  kind: string;
+  body: string | null;
+  sender_name: string | null;
+  created_at: string;
+}
+
 export interface Conversation {
   id: string;
-  kind: "dm" | "group";
+  kind: ConversationKind;
   title: string;
+  description: string | null;
   members: ChatMember[];
+  my_role: MemberRole;
   unread: number;
   last_message: ChatLastMessage | null;
   last_message_at: string | null;
   created_at: string;
+  pinned_message: PinnedMessage | null;
 }
 
 export interface MessageMedia {
@@ -35,15 +55,35 @@ export interface MessageMedia {
   url: string;
 }
 
+export interface MessageFile {
+  name: string | null;
+  mime: string | null;
+  bytes: number;
+  url: string;
+}
+
+export interface ReplyRef {
+  id: string;
+  kind: string;
+  body: string | null;
+  sender_name: string | null;
+}
+
 export interface ChatMessage {
   id: string;
   conversation_id: string;
-  kind: "text" | "voice" | "system";
+  kind: "text" | "voice" | "system" | "image" | "video" | "file";
   body: string | null;
   sender_id: string | null;
   sender_name: string;
   created_at: string;
+  edited_at: string | null;
+  is_deleted: boolean;
+  pinned: boolean;
+  forwarded_from: string | null;
   media?: MessageMedia;
+  file?: MessageFile;
+  reply_to?: ReplyRef;
 }
 
 export interface DirectoryUser {
@@ -51,6 +91,23 @@ export interface DirectoryUser {
   username: string;
   display_name: string;
   roles: string[];
+  online: boolean;
+  last_seen_at: string | null;
+}
+
+export interface ChatSearchResult {
+  users: DirectoryUser[];
+  conversations: { id: string; kind: ConversationKind; title: string }[];
+  messages: {
+    id: string;
+    conversation_id: string;
+    conversation_title: string;
+    kind: string;
+    body: string | null;
+    file_name: string | null;
+    sender_name: string | null;
+    created_at: string;
+  }[];
 }
 
 export async function fetchConversations(): Promise<Conversation[]> {
@@ -61,6 +118,41 @@ export async function fetchConversations(): Promise<Conversation[]> {
 export async function startConversation(peerId: string): Promise<Conversation> {
   const res = await apiClient.post<Conversation>("/chat/conversations", { peer_id: peerId });
   return res.data;
+}
+
+export async function createGroupOrChannel(
+  kind: "group" | "channel",
+  title: string,
+  memberIds: string[],
+  description?: string,
+): Promise<Conversation> {
+  const res = await apiClient.post<Conversation>("/chat/conversations/group", {
+    kind,
+    title,
+    member_ids: memberIds,
+    description: description || undefined,
+  });
+  return res.data;
+}
+
+export async function updateConversation(
+  conversationId: string,
+  patch: { title?: string; description?: string },
+): Promise<Conversation> {
+  const res = await apiClient.patch<Conversation>(`/chat/conversations/${conversationId}`, patch);
+  return res.data;
+}
+
+export async function addConversationMembers(conversationId: string, userIds: string[]): Promise<void> {
+  await apiClient.post(`/chat/conversations/${conversationId}/members`, { user_ids: userIds });
+}
+
+export async function removeConversationMember(conversationId: string, userId: string): Promise<void> {
+  await apiClient.delete(`/chat/conversations/${conversationId}/members/${userId}`);
+}
+
+export async function setMemberRole(conversationId: string, userId: string, role: "admin" | "member"): Promise<void> {
+  await apiClient.patch(`/chat/conversations/${conversationId}/members/${userId}`, { role });
 }
 
 export async function fetchMessages(
@@ -75,9 +167,14 @@ export async function fetchMessages(
   return res.data.items;
 }
 
-export async function sendTextMessage(conversationId: string, body: string): Promise<ChatMessage> {
+export async function sendTextMessage(
+  conversationId: string,
+  body: string,
+  replyToId?: string,
+): Promise<ChatMessage> {
   const res = await apiClient.post<ChatMessage>(`/chat/conversations/${conversationId}/messages`, {
     body,
+    reply_to_id: replyToId || undefined,
   });
   return res.data;
 }
@@ -98,6 +195,43 @@ export async function sendVoiceMessage(
     { headers: { "Content-Type": "multipart/form-data" } },
   );
   return res.data;
+}
+
+export async function sendFileMessage(
+  conversationId: string,
+  file: File,
+  caption?: string,
+): Promise<ChatMessage> {
+  const form = new FormData();
+  form.append("file", file);
+  if (caption) form.append("caption", caption);
+  const res = await apiClient.post<ChatMessage>(
+    `/chat/conversations/${conversationId}/files`,
+    form,
+    { headers: { "Content-Type": "multipart/form-data" } },
+  );
+  return res.data;
+}
+
+export async function editMessage(messageId: string, body: string): Promise<ChatMessage> {
+  const res = await apiClient.patch<ChatMessage>(`/chat/messages/${messageId}`, { body });
+  return res.data;
+}
+
+export async function deleteMessage(messageId: string): Promise<void> {
+  await apiClient.delete(`/chat/messages/${messageId}`);
+}
+
+export async function pinMessage(messageId: string): Promise<void> {
+  await apiClient.post(`/chat/messages/${messageId}/pin`);
+}
+
+export async function unpinMessage(messageId: string): Promise<void> {
+  await apiClient.delete(`/chat/messages/${messageId}/pin`);
+}
+
+export async function forwardMessage(messageId: string, conversationIds: string[]): Promise<void> {
+  await apiClient.post(`/chat/messages/${messageId}/forward`, { conversation_ids: conversationIds });
 }
 
 export async function markRead(conversationId: string, messageId: string): Promise<void> {
@@ -121,6 +255,16 @@ export async function fetchChatDirectory(search?: string): Promise<DirectoryUser
     params: { search: search || "" },
   });
   return res.data.items;
+}
+
+export async function searchChat(q: string): Promise<ChatSearchResult> {
+  const res = await apiClient.get<ChatSearchResult>("/chat/search", { params: { q } });
+  return res.data;
+}
+
+export async function fetchPresence(): Promise<{ online: string[] }> {
+  const res = await apiClient.get<{ online: string[] }>("/chat/presence");
+  return res.data;
 }
 
 /** آدرس WebSocket با توکن در query (توکن فقط در حافظه است — بند ۴.۲) */

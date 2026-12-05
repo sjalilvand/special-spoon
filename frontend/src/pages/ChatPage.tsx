@@ -9,11 +9,16 @@ import {
   Dialog,
   DialogActions,
   DialogContent,
+  DialogContentText,
   DialogTitle,
   IconButton,
   InputAdornment,
+  Menu,
+  MenuItem,
   Paper,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Tooltip,
   Typography,
@@ -21,31 +26,33 @@ import {
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import AudioFileRoundedIcon from "@mui/icons-material/AudioFileRounded";
 import CallEndRoundedIcon from "@mui/icons-material/CallEndRounded";
+import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
+import CloseIcon from "@mui/icons-material/Close";
+import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
+import EditRoundedIcon from "@mui/icons-material/EditRounded";
+import ForwardRoundedIcon from "@mui/icons-material/ForwardRounded";
 import GroupAddIcon from "@mui/icons-material/GroupAdd";
 import MicIcon from "@mui/icons-material/Mic";
+import MicOffRoundedIcon from "@mui/icons-material/MicOffRounded";
+import MoreVertRoundedIcon from "@mui/icons-material/MoreVertRounded";
 import PhoneRoundedIcon from "@mui/icons-material/PhoneRounded";
+import PushPinOutlinedIcon from "@mui/icons-material/PushPinOutlined";
+import PushPinRoundedIcon from "@mui/icons-material/PushPinRounded";
+import ReplyRoundedIcon from "@mui/icons-material/ReplyRounded";
 import SearchIcon from "@mui/icons-material/Search";
 import SendIcon from "@mui/icons-material/Send";
+import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 import StopIcon from "@mui/icons-material/Stop";
+import VideocamOffRoundedIcon from "@mui/icons-material/VideocamOffRounded";
+import VideocamRoundedIcon from "@mui/icons-material/VideocamRounded";
+import AttachFileRoundedIcon from "@mui/icons-material/AttachFileRounded";
 import ChatIcon from "@mui/icons-material/Chat";
+import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errDetail, ensureAccessToken } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { roleTitle } from "../api/auth";
-import {
-  type ChatMessage,
-  type Conversation,
-  type DirectoryUser,
-  chatWsUrl,
-  fetchChatDirectory,
-  fetchConversations,
-  fetchMessages,
-  inviteToConversation,
-  markRead,
-  sendTextMessage,
-  sendVoiceMessage,
-  startConversation,
-} from "../api/chat";
 import {
   type CallSessionDto,
   answerCall,
@@ -61,15 +68,48 @@ import {
 } from "../api/forms";
 import FormRenderer, { validateFormValues, type FormValues } from "../components/FormRenderer";
 import { formatJalaliDateTime } from "../utils/jalali";
+import {
+  type CallMedia,
+  CallManager,
+  type CallPeerInfo,
+  type CallSignalMessage,
+} from "../webrtc/calls";
+import {
+  type ChatMessage,
+  type Conversation,
+  type ConversationKind,
+  type DirectoryUser,
+  type MemberRole,
+  addConversationMembers,
+  chatWsUrl,
+  createGroupOrChannel,
+  deleteMessage,
+  editMessage,
+  fetchChatDirectory,
+  fetchConversations,
+  fetchMessages,
+  forwardMessage,
+  markRead,
+  pinMessage,
+  removeConversationMember,
+  sendFileMessage,
+  sendTextMessage,
+  sendVoiceMessage,
+  setMemberRole,
+  startConversation,
+  unpinMessage,
+  updateConversation,
+} from "../api/chat";
 
 /**
- * فاز ۵۲ - چت آنلاین + فاز ۶۱ (پیام صوتی پایدار + تماس تلفنی + نظرسنجی پس از تماس):
- * - گفتگوی دو نفره (get-or-create) + «دعوت به مشاوره» (تبدیل dm به گروه)؛
- * - پیام صوتی: MediaRecorder (در بستر امن) با پیش‌نمایش پیش از ارسال؛
- *   در سایت HTTP (زمینهٔ ناامن) راهنمای فعال‌سازی میکروفون + بارگذاری فایل صوتی؛
- * - تماس تلفنی مدیریت‌شده: زنگ → پاسخ/رد → پایان → نظرسنجی خودکار برای گیرنده؛
- * - زنده‌رسانی با WebSocket + همگام‌سازی دوره‌ای (fail-open)؛
- * - آهنگ وضعیت: منبع حقیقت = سرور؛ WS فقط اعلان تازگی است.
+ * فاز ۵۲ - چت آنلاین + فاز ۶۱ (پیام صوتی پایدار + تماس تلفنی + نظرسنجی پس از تماس)
+ * فاز ۱۰۷ - ماژول پیام‌رسان رز (الگوی مخزن rosemassge):
+ * - گروه و کانال + نقش‌ها (owner/admin/member) + مدیریت اعضا؛
+ * - فایل ضمیمه (تصویر درون‌خطی، ویدئو، سند تا ۱۰۰MB) + پیام صوتی؛
+ * - پاسخ، فوروارد، ویرایش، حذف، سنجاق، تیک خواندن، «در حال نوشتن…»؛
+ * - حضور آنلاین اعضا و مخاطبین؛
+ * - تماس صوتی/تصویری تک‌نفره و گروهی با WebRTC (سیگنالینگ روی WS چت)؛
+ * - جست‌وجوی سراسری کاربر/گفتگو/پیام + شمارندهٔ نخوانده در عنوان برگه.
  */
 
 const POLL_MS = 15000;
@@ -80,6 +120,14 @@ export function canRecordAudio(): boolean {
     && !!navigator.mediaDevices
     && typeof navigator.mediaDevices.getUserMedia === "function"
     && typeof window.MediaRecorder !== "undefined";
+}
+
+/** آیا مرورگر امکان تماس تصویری (getUserMedia) دارد؟ */
+export function canWebRtc(): boolean {
+  return typeof navigator !== "undefined"
+    && !!navigator.mediaDevices
+    && typeof navigator.mediaDevices.getUserMedia === "function"
+    && typeof window.RTCPeerConnection !== "undefined";
 }
 
 /** زنگ کوتاه تماس ورودی — بدون نیاز به فایل صوتی (Web Audio) */
@@ -107,24 +155,497 @@ function playIncomingBeep() {
   }
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(1)} مگابایت`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} کیلوبایت`;
+  return `${bytes} بایت`;
+}
+
+const KIND_LABEL: Record<string, string> = {
+  image: "تصویر", video: "ویدئو", file: "فایل", voice: "پیام صوتی", text: "پیام",
+};
+
+const KIND_TITLE: Record<ConversationKind, string> = {
+  dm: "گفتگوی خصوصی", group: "گروه", channel: "کانال",
+};
+
+const ROLE_TITLE: Record<MemberRole, string> = {
+  owner: "سازنده", admin: "مدیر", member: "عضو",
+};
+
+function kindIcon(kind: ConversationKind): string {
+  if (kind === "group") return "👥";
+  if (kind === "channel") return "📣";
+  return "👤";
+}
+
+/** دریافت رسانه با هدر احراز هویت → objectURL (الگوی VoicePlayer) */
+const mediaUrlCache = new Map<string, string>();
+function useAuthMediaUrl(url: string | null): { src: string | null; failed: boolean } {
+  const [src, setSrc] = useState<string | null>(url ? mediaUrlCache.get(url) ?? null : null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!url || src) return;
+    let alive = true;
+    import("../api/client")
+      .then((m) => m.apiClient)
+      .then((client) => client.get(url, { responseType: "blob" }))
+      .then((res) => {
+        if (!alive) return;
+        const objectUrl = URL.createObjectURL(res.data);
+        mediaUrlCache.set(url, objectUrl);
+        setSrc(objectUrl);
+      })
+      .catch(() => alive && setFailed(true));
+    return () => { alive = false; };
+  }, [url, src]);
+  return { src, failed };
+}
+
+/** تصویر درون‌خطی پیام با احراز هویت + بزرگ‌نمایی با کلیک */
+function InlineImage({ url, name, onOpen }: { url: string; name: string | null; onOpen: (url: string) => void }) {
+  const { src, failed } = useAuthMediaUrl(url);
+  if (failed) return <Typography variant="caption">نمایش تصویر ممکن نشد</Typography>;
+  if (!src) return <CircularProgress size={20} sx={{ display: "block", my: 1 }} />;
+  return (
+    <Box
+      component="img"
+      src={src}
+      alt={name ?? "تصویر"}
+      onClick={() => onOpen(src)}
+      sx={{
+        maxWidth: "100%", maxHeight: 320, borderRadius: 2, cursor: "zoom-in",
+        display: "block", mt: 0.5,
+      }}
+    />
+  );
+}
+
+/** ویدئو درون‌خطی پیام با احراز هویت (blob) */
+function InlineVideo({ url }: { url: string }) {
+  const { src, failed } = useAuthMediaUrl(url);
+  if (failed) return <Typography variant="caption">پخش ویدئو ممکن نشد</Typography>;
+  if (!src) return <CircularProgress size={20} sx={{ display: "block", my: 1 }} />;
+  return (
+    <Box
+      component="video"
+      controls
+      preload="metadata"
+      src={src}
+      sx={{ maxWidth: "100%", maxHeight: 320, borderRadius: 2, display: "block", mt: 0.5 }}
+    />
+  );
+}
+
+/** دانلود فایل پیام با احراز هویت */
+async function downloadMessageFile(url: string, name: string): Promise<void> {
+  const client = await import("../api/client").then((m) => m.apiClient);
+  const res = await client.get(url, { responseType: "blob" });
+  const blobUrl = URL.createObjectURL(res.data);
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = name || "فایل";
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
+}
+
+// ---------------------------------------------------------------------------
+// حباب پیام — متن/رسانه + پاسخ/فوروارد/ویرایش/سنجاق + تیک خواندن + منوی اقدام‌ها
+// ---------------------------------------------------------------------------
+function MessageBubble({
+  m,
+  mine,
+  conversation,
+  meId,
+  canManage,
+  onReply,
+  onForward,
+  onEdit,
+  onDelete,
+  onPin,
+  onUnpin,
+  onImageOpen,
+}: {
+  m: ChatMessage;
+  mine: boolean;
+  conversation: Conversation;
+  meId: string;
+  canManage: boolean;
+  onReply: (m: ChatMessage) => void;
+  onForward: (m: ChatMessage) => void;
+  onEdit: (m: ChatMessage) => void;
+  onDelete: (m: ChatMessage) => void;
+  onPin: (m: ChatMessage) => void;
+  onUnpin: (m: ChatMessage) => void;
+  onImageOpen: (url: string) => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState<{ x: number; y: number } | null>(null);
+  const isFileKind = m.kind === "image" || m.kind === "video" || m.kind === "file";
+  // تیک خواندن: اگر هر عضو دیگر پس از این پیام را خوانده باشد ✓✓
+  const readByOthers = conversation.members
+    .filter((x) => x.user_id !== meId)
+    .some((x) => x.last_read_at && x.last_read_at >= m.created_at);
+  const canTouch = mine || (canManage && m.kind !== "system");
+
+  if (m.kind === "system") {
+    return (
+      <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "center", my: 1 }}>
+        {m.body}
+      </Typography>
+    );
+  }
+
+  return (
+    <Box sx={{ display: "flex", justifyContent: mine ? "flex-start" : "flex-end", mb: 1, position: "relative" }}>
+      <Box
+        onContextMenu={(e) => {
+          e.preventDefault();
+          setMenuOpen({ x: e.clientX, y: e.clientY });
+        }}
+        sx={{
+          maxWidth: "76%",
+          px: 1.5,
+          py: 1,
+          borderRadius: 2.5,
+          bgcolor: mine ? (m.is_deleted ? "grey.300" : "primary.main") : (m.is_deleted ? "grey.200" : "grey.200"),
+          color: mine && !m.is_deleted ? "primary.contrastText" : "text.primary",
+          opacity: m.is_deleted ? 0.75 : 1,
+          "&:hover .msg-actions": { opacity: 1, pointerEvents: "auto" },
+          position: "relative",
+        }}
+      >
+        {!mine && !m.is_deleted && (
+          <Typography variant="caption" sx={{ display: "block", fontWeight: 700, mb: 0.5 }}>
+            {m.sender_name}
+          </Typography>
+        )}
+        {m.forwarded_from && !m.is_deleted && (
+          <Typography variant="caption" sx={{ display: "block", opacity: 0.85, fontStyle: "italic", mb: 0.5 }}>
+            ↪ فورواردشده از {m.forwarded_from}
+          </Typography>
+        )}
+        {m.reply_to && !m.is_deleted && (
+          <Box sx={{
+            borderRight: 3, borderColor: mine ? "rgba(255,255,255,.6)" : "primary.main",
+            px: 1, py: 0.5, mb: 1, borderRadius: 1, bgcolor: mine ? "rgba(255,255,255,.15)" : "rgba(0,0,0,.05)",
+          }}>
+            <Typography variant="caption" sx={{ display: "block", fontWeight: 700, fontSize: 11 }}>
+              پاسخ به {m.reply_to.sender_name ?? "—"}
+            </Typography>
+            <Typography variant="caption" sx={{ display: "block", fontSize: 11, maxWidth: 260 }} noWrap>
+              {m.reply_to.body ?? KIND_LABEL[m.reply_to.kind] ?? "پیام"}
+            </Typography>
+          </Box>
+        )}
+        {m.is_deleted ? (
+          <Typography variant="body2" sx={{ fontStyle: "italic" }}>
+            این پیام حذف شده است
+          </Typography>
+        ) : (
+          <>
+            {m.kind === "image" && m.file && <InlineImage url={m.file.url} name={m.file.name} onOpen={onImageOpen} />}
+            {m.kind === "video" && m.file && <InlineVideo url={m.file.url} />}
+            {m.kind === "voice" && m.media && <VoicePlayer media={m.media} mine={mine} />}
+            {m.kind === "file" && m.file && (
+              <Stack
+                direction="row" alignItems="center" spacing={1}
+                onClick={() => void downloadMessageFile(m.file!.url, m.file!.name ?? "فایل").catch(() => undefined)}
+                sx={{
+                  cursor: "pointer", bgcolor: mine ? "rgba(255,255,255,.14)" : "rgba(0,0,0,.06)",
+                  borderRadius: 1.5, px: 1, py: 0.75, mt: 0.5,
+                }}
+              >
+                <Typography sx={{ fontSize: 22 }}>📎</Typography>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography variant="body2" sx={{ fontWeight: 700, maxWidth: 260 }} noWrap>
+                    {m.file.name}
+                  </Typography>
+                  <Typography variant="caption" sx={{ opacity: 0.8 }}>
+                    {formatBytes(m.file.bytes)}
+                  </Typography>
+                </Box>
+              </Stack>
+            )}
+            {m.body && (m.kind === "text" || m.kind === "image" || m.kind === "video" || m.kind === "file") && (
+              <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word", mt: m.body && !isFileKind ? 0 : 0.5 }}>
+                {m.body}
+              </Typography>
+            )}
+          </>
+        )}
+        <Stack direction="row" alignItems="center" spacing={0.5} sx={{ justifyContent: "flex-end", mt: 0.5 }}>
+          {m.pinned && !m.is_deleted && <PushPinRoundedIcon sx={{ fontSize: 13, opacity: 0.8 }} />}
+          {m.edited_at && !m.is_deleted && (
+            <Typography variant="caption" sx={{ opacity: 0.7, fontSize: 10 }}>ویرایش‌شده</Typography>
+          )}
+          <Typography variant="caption" sx={{ opacity: 0.7, fontSize: 10 }}>
+            {formatJalaliDateTime(m.created_at)}
+          </Typography>
+          {mine && !m.is_deleted && (
+            <Typography variant="caption" sx={{ fontSize: 11, opacity: 0.9 }} title={readByOthers ? "خوانده شد" : "ارسال شد"}>
+              {readByOthers ? "✓✓" : "✓"}
+            </Typography>
+          )}
+        </Stack>
+
+        {/* اقدام‌های پیام — نمایان با hover یا راست‌کلیک */}
+        {!m.is_deleted && (
+          <Box
+            className="msg-actions"
+            sx={{
+              position: "absolute", top: -10, left: mine ? 6 : undefined, right: mine ? undefined : 6,
+              opacity: 0, pointerEvents: "none", transition: "opacity .15s",
+              bgcolor: "background.paper", borderRadius: 2, boxShadow: 2, display: "flex",
+            }}
+          >
+            <Tooltip title="پاسخ"><IconButton size="small" onClick={() => onReply(m)}><ReplyRoundedIcon sx={{ fontSize: 16 }} /></IconButton></Tooltip>
+            <Tooltip title="فوروارد"><IconButton size="small" onClick={() => onForward(m)}><ForwardRoundedIcon sx={{ fontSize: 16 }} /></IconButton></Tooltip>
+            {m.kind === "text" && <Tooltip title="کپی"><IconButton size="small" onClick={() => { void navigator.clipboard?.writeText(m.body ?? ""); }}><ContentCopyRoundedIcon sx={{ fontSize: 16 }} /></IconButton></Tooltip>}
+            {m.kind === "text" && mine && !m.edited_at && <Tooltip title="ویرایش"><IconButton size="small" onClick={() => onEdit(m)}><EditRoundedIcon sx={{ fontSize: 16 }} /></IconButton></Tooltip>}
+            {m.pinned
+              ? <Tooltip title="برداشتن سنجاق"><IconButton size="small" onClick={() => onUnpin(m)}><PushPinRoundedIcon sx={{ fontSize: 16 }} /></IconButton></Tooltip>
+              : (canManage || conversation.kind === "dm") && <Tooltip title="سنجاق"><IconButton size="small" onClick={() => onPin(m)}><PushPinOutlinedIcon sx={{ fontSize: 16 }} /></IconButton></Tooltip>}
+            {canTouch && <Tooltip title="حذف"><IconButton size="small" onClick={() => onDelete(m)}><DeleteOutlineRoundedIcon sx={{ fontSize: 16 }} /></IconButton></Tooltip>}
+          </Box>
+        )}
+        <Menu open={!!menuOpen} onClose={() => setMenuOpen(null)} anchorReference="anchorPosition"
+          anchorPosition={menuOpen ? { top: menuOpen.y, left: menuOpen.x } : undefined}>
+          <MenuItem onClick={() => { setMenuOpen(null); onReply(m); }}>پاسخ</MenuItem>
+          <MenuItem onClick={() => { setMenuOpen(null); onForward(m); }}>فوروارد</MenuItem>
+          {m.kind === "text" && <MenuItem onClick={() => { setMenuOpen(null); void navigator.clipboard?.writeText(m.body ?? ""); }}>کپی متن</MenuItem>}
+          {m.kind === "text" && mine && !m.edited_at && <MenuItem onClick={() => { setMenuOpen(null); onEdit(m); }}>ویرایش</MenuItem>}
+          {m.pinned
+            ? <MenuItem onClick={() => { setMenuOpen(null); onUnpin(m); }}>برداشتن سنجاق</MenuItem>
+            : (canManage || conversation.kind === "dm") && <MenuItem onClick={() => { setMenuOpen(null); onPin(m); }}>سنجاق</MenuItem>}
+          {canTouch && <MenuItem onClick={() => { setMenuOpen(null); onDelete(m); }}>حذف</MenuItem>}
+        </Menu>
+      </Box>
+    </Box>
+  );
+}
+
+// پخش‌کنندهٔ صوت — رسانه با هدر احراز هویت fetch و به objectURL تبدیل می‌شود
+function VoicePlayer({ media, mine }: { media: { url: string; duration_ms: number | null; bytes: number }; mine: boolean }) {
+  const { src, failed } = useAuthMediaUrl(media.url);
+  if (failed) return <Typography variant="caption">پخش صوت ممکن نشد</Typography>;
+  if (!src) return <CircularProgress size={18} />;
+  return (
+    <audio controls preload="metadata" src={src} style={{ maxWidth: 240, height: 36 }} data-mine={mine ? 1 : 0} />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// فاز ۱۰۷ — لایهٔ تماس WebRTC: شبکهٔ ویدئوی شرکت‌کنندگان + کنترل میکروفون/دوربین
+// ---------------------------------------------------------------------------
+function CallOverlay({
+  rtc,
+  peers,
+  localStream,
+  state,
+  media,
+  title,
+  onHangup,
+}: {
+  rtc: CallManager;
+  peers: CallPeerInfo[];
+  localStream: MediaStream | null;
+  state: "idle" | "ringing" | "active";
+  media: CallMedia;
+  title: string;
+  onHangup: () => void;
+}) {
+  const [micOn, setMicOn] = useState(true);
+  const [camOn, setCamOn] = useState(true);
+  const [elapsed, setElapsed] = useState(0);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    if (localVideoRef.current && localStream) {
+      localVideoRef.current.srcObject = localStream;
+    }
+  }, [localStream]);
+
+  useEffect(() => {
+    if (state !== "active") return;
+    const t = setInterval(() => setElapsed((s) => s + 1), 1000);
+    return () => clearInterval(t);
+  }, [state]);
+
+  const toggleMic = async () => {
+    const rtcOn = await rtc.toggleAudio();
+    if (typeof rtcOn === "boolean") setMicOn(rtcOn);
+  };
+  const toggleCam = async () => {
+    const rtcOn = await rtc.toggleVideo();
+    if (typeof rtcOn === "boolean") setCamOn(rtcOn);
+  };
+
+  return (
+    <Paper sx={{
+      position: "fixed", inset: 0, zIndex: 1400, bgcolor: "rgba(10,12,16,.96)",
+      p: { xs: 1.5, md: 3 }, overflow: "auto",
+    }}>
+      <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 2 }}>
+        <Typography variant="h6" fontWeight={800} color="#fff" flexGrow={1}>
+          {media === "video" ? "🎥 " : "🎧 "}تماس {media === "video" ? "تصویری" : "صوتی"} — {title}
+          {state === "active" && ` (${fmtDur(elapsed)})`}
+        </Typography>
+        <Chip size="small" label={state === "ringing" ? "در حال تماس…" : `${peers.length + 1} نفر`} sx={{ color: "#fff", borderColor: "rgba(255,255,255,.4)" }} variant="outlined" />
+        <Button variant="contained" color="error" startIcon={<CallEndRoundedIcon />} onClick={onHangup}>
+          پایان تماس
+        </Button>
+      </Stack>
+
+      <Box sx={{
+        display: "grid", gap: 1.5,
+        gridTemplateColumns: { xs: "1fr", sm: peers.length > 1 ? "1fr 1fr" : "1fr" },
+        maxHeight: "64vh",
+      }}>
+        {peers.map((p) => (
+          <RemoteVideo key={p.id} peer={p} />
+        ))}
+        {peers.length === 0 && (
+          <Paper sx={{ p: 6, textAlign: "center", bgcolor: "rgba(255,255,255,.06)", color: "#cbd5e1" }}>
+            <CircularProgress size={28} sx={{ mb: 2, color: "#94a3b8" }} />
+            <Typography>در انتظار پیوستن طرف مقابل…</Typography>
+            <Typography variant="caption">تماس تا زمان پاسخ در همین حالت زنگ می‌خورد</Typography>
+          </Paper>
+        )}
+      </Box>
+
+      {/* تصویر خودم */}
+      {media === "video" && localStream && (
+        <Box
+          component="video"
+          ref={localVideoRef}
+          autoPlay
+          muted
+          playsInline
+          sx={{
+            position: "fixed", bottom: 86, insetInlineEnd: 24, width: { xs: 120, md: 200 },
+            borderRadius: 3, border: "2px solid rgba(255,255,255,.4)", bgcolor: "#000", zIndex: 1410,
+          }}
+        />
+      )}
+
+      <Stack direction="row" spacing={1.5} justifyContent="center" sx={{ position: "fixed", bottom: 20, insetInline: 0 }}>
+        <Tooltip title={micOn ? "قطع میکروفون" : "وصل میکروفون"}>
+          <IconButton onClick={() => void toggleMic()}
+            sx={{ bgcolor: micOn ? "rgba(255,255,255,.14)" : "error.main", color: "#fff", "&:hover": { bgcolor: micOn ? "rgba(255,255,255,.2)" : "error.dark" } }}>
+            {micOn ? <MicIcon /> : <MicOffRoundedIcon />}
+          </IconButton>
+        </Tooltip>
+        {media === "video" && (
+          <Tooltip title={camOn ? "قطع دوربین" : "وصل دوربین"}>
+            <IconButton onClick={() => void toggleCam()}
+              sx={{ bgcolor: camOn ? "rgba(255,255,255,.14)" : "error.main", color: "#fff", "&:hover": { bgcolor: camOn ? "rgba(255,255,255,.2)" : "error.dark" } }}>
+              {camOn ? <VideocamRoundedIcon /> : <VideocamOffRoundedIcon />}
+            </IconButton>
+          </Tooltip>
+        )}
+        <Tooltip title="پایان تماس">
+          <IconButton onClick={onHangup}
+            sx={{ bgcolor: "error.main", color: "#fff", "&:hover": { bgcolor: "error.dark" } }}>
+            <CallEndRoundedIcon />
+          </IconButton>
+        </Tooltip>
+      </Stack>
+    </Paper>
+  );
+}
+
+/** ویدئوی شرکت‌کنندهٔ دور — stream به srcObject وصل می‌شود */
+function RemoteVideo({ peer }: { peer: CallPeerInfo }) {
+  const ref = useRef<HTMLVideoElement | null>(null);
+  const hasVideo = peer.stream.getVideoTracks().length > 0;
+  const [playing, setPlaying] = useState(false);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (el && el.srcObject !== peer.stream) {
+      el.srcObject = peer.stream;
+      void el.play().then(() => setPlaying(true)).catch(() => undefined);
+    }
+  }, [peer.stream]);
+
+  return (
+    <Paper sx={{ position: "relative", bgcolor: "#0b1220", minHeight: 220, display: "grid", placeItems: "center", overflow: "hidden" }}>
+      {hasVideo ? (
+        <Box component="video" ref={ref} autoPlay playsInline
+          sx={{ width: "100%", height: "100%", objectFit: "cover", display: playing ? "block" : "none" }} />
+      ) : null}
+      {!hasVideo || !playing ? (
+        <Stack alignItems="center" spacing={1} sx={{ position: "absolute" }}>
+          <Box sx={{
+            width: 72, height: 72, borderRadius: "50%", display: "grid", placeItems: "center",
+            bgcolor: "rgba(255,255,255,.1)", fontSize: 30, color: "#e2e8f0",
+          }}>
+            {peer.name?.[0] ?? "؟"}
+          </Box>
+          <Typography sx={{ color: "#e2e8f0" }}>{peer.name}</Typography>
+        </Stack>
+      ) : (
+        <Typography variant="caption" sx={{ position: "absolute", bottom: 8, right: 10, color: "#e2e8f0", bgcolor: "rgba(0,0,0,.4)", px: 1, borderRadius: 1 }}>
+          {peer.name}
+        </Typography>
+      )}
+    </Paper>
+  );
+}
+
+function fmtDur(sec: number) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+// ---------------------------------------------------------------------------
 export default function ChatPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newChatOpen, setNewChatOpen] = useState(false);
-  const [inviteOpen, setInviteOpen] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
   const [live, setLive] = useState(false);
-  // فاز ۶۱: تماس فعال + نظرسنجی پس از تماس (شناسهٔ قالب + شناسهٔ تماس برای پیوند پاسخ)
+  const [filter, setFilter] = useState<"all" | ConversationKind>("all");
+  // فاز ۶۱: تماس تلفنی + نظرسنجی پس از تماس
   const [call, setCall] = useState<CallSessionDto | null>(null);
   const [surveyCtx, setSurveyCtx] = useState<{ templateId: string; callId: string | null } | null>(null);
+  // فاز ۱۰۷: پیام‌رسان
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
+  const [forwardMsg, setForwardMsg] = useState<ChatMessage | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [incoming, setIncoming] = useState<{ conversationId: string; fromName: string; media: CallMedia } | null>(null);
+  const [peers, setPeers] = useState<CallPeerInfo[]>([]);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [rtcState, setRtcState] = useState<"idle" | "ringing" | "active">("idle");
+  const [rtcMedia, setRtcMedia] = useState<CallMedia>("audio");
   const meId = user?.id ?? "";
+  const rtcRef = useRef<CallManager | null>(null);
+  if (!rtcRef.current) rtcRef.current = new CallManager();
 
-  // بازسازی تماس فعال پس از رفرش صفحه
+  // بازسازی تماس فعال پس از رفرش صفحه (فاز ۶۱)
   useEffect(() => {
     fetchActiveCall()
       .then((c) => setCall(c))
       .catch(() => undefined);
+  }, []);
+
+  // اتصال CallManager به WS + stateها (یک بار)
+  useEffect(() => {
+    const rtc = rtcRef.current!;
+    rtc.setSender((msg) => {
+      const ws = (window as unknown as { __roseChatWs?: WebSocket }).__roseChatWs;
+      if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
+    });
+    rtc.onPeersChanged = (list) => setPeers(list);
+    rtc.onLocalStream = (s) => setLocalStream(s);
+    rtc.onStateChange = (s) => setRtcState(s);
   }, []);
 
   const convs = useQuery({
@@ -135,6 +656,14 @@ export default function ChatPage() {
 
   const conversations: Conversation[] = useMemo(() => convs.data ?? [], [convs.data]);
   const active = conversations.find((c) => c.id === activeId) ?? null;
+  const canManageActive = active ? active.my_role === "owner" || active.my_role === "admin" : false;
+  const canPostActive = active ? active.kind !== "channel" || canManageActive : false;
+
+  // شمارندهٔ کل نخوانده‌ها در عنوان برگه
+  const totalUnread = conversations.reduce((s, c) => s + (c.unread || 0), 0);
+  useEffect(() => {
+    document.title = totalUnread > 0 ? `(${totalUnread}) پیام‌رسان رز` : "پیام‌رسان رز";
+  }, [totalUnread]);
 
   // --- WebSocket زنده‌رسانی (fail-open: قطع → همگام‌سازی دوره‌ای) ---
   const wsRef = useRef<WebSocket | null>(null);
@@ -152,6 +681,7 @@ export default function ChatPage() {
       }
       const ws = new WebSocket(chatWsUrl(token));
       wsRef.current = ws;
+      (window as unknown as { __roseChatWs?: WebSocket }).__roseChatWs = ws;
       ws.onopen = () => {
         retry = 0;
         setLive(true);
@@ -168,6 +698,14 @@ export default function ChatPage() {
             }
           } else if (data.type === "conversation-updated") {
             queryClient.invalidateQueries({ queryKey: ["chat-conversations"] });
+            if (data.conversation_id === activeId) {
+              queryClient.invalidateQueries({ queryKey: ["chat-messages", activeId] });
+            }
+          } else if (data.type === "message-updated") {
+            queryClient.invalidateQueries({ queryKey: ["chat-conversations"] });
+            if (data.conversation_id === activeId) {
+              queryClient.invalidateQueries({ queryKey: ["chat-messages", activeId] });
+            }
           } else if (data.type === "call") {
             // فاز ۶۱: رخدادهای تماس — incoming/answered/declined/cancelled/ended/survey_pending
             const c = data.call as CallSessionDto | undefined;
@@ -189,6 +727,15 @@ export default function ChatPage() {
               setTimeout(() => setCall((cur) => (cur && c && cur.id === c.id ? null : cur)), 6000);
             } else if (c) {
               setCall(c);
+            }
+          } else if (data.type === "call-signal") {
+            // فاز ۱۰۷ — سیگنالینگ WebRTC
+            const sig = data as CallSignalMessage;
+            if (rtcRef.current?.active) {
+              void rtcRef.current.handleSignal(sig);
+            } else if (sig.event === "join") {
+              setIncoming({ conversationId: sig.conversation_id, fromName: sig.from_name, media: (sig.media as CallMedia) || "audio" });
+              playIncomingBeep();
             }
           } else if (data.type === "read" || data.type === "typing") {
             window.dispatchEvent(new CustomEvent("rosepsy-chat-event", { detail: data }));
@@ -238,8 +785,12 @@ export default function ChatPage() {
   );
 
   const sendText = useMutation({
-    mutationFn: (p: { cid: string; body: string }) => sendTextMessage(p.cid, p.body),
-    onSuccess: (_m, p) => invalidateThread(p.cid),
+    mutationFn: (p: { cid: string; body: string; replyToId?: string }) =>
+      sendTextMessage(p.cid, p.body, p.replyToId),
+    onSuccess: (_m, p) => {
+      setReplyTo(null);
+      invalidateThread(p.cid);
+    },
     onError: (e) => setError(errDetail(e)),
   });
 
@@ -250,18 +801,124 @@ export default function ChatPage() {
     onError: (e) => setError(errDetail(e)),
   });
 
-  // فاز ۶۱: آغاز تماس از سربرگ گفتگو (فقط گفتگوی دو نفره)
+  const sendFile = useMutation({
+    mutationFn: (p: { cid: string; file: File; caption?: string }) =>
+      sendFileMessage(p.cid, p.file, p.caption),
+    onSuccess: (_m, p) => invalidateThread(p.cid),
+    onError: (e) => setError(errDetail(e)),
+  });
+
+  const editMut = useMutation({
+    mutationFn: (p: { id: string; body: string; cid: string }) => editMessage(p.id, p.body),
+    onSuccess: (_m, p) => {
+      setEditing(null);
+      invalidateThread(p.cid);
+    },
+    onError: (e) => setError(errDetail(e)),
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => deleteMessage(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["chat-conversations"] });
+      if (activeId) queryClient.invalidateQueries({ queryKey: ["chat-messages", activeId] });
+    },
+    onError: (e) => setError(errDetail(e)),
+  });
+
+  const pinMut = useMutation({
+    mutationFn: (m: ChatMessage) => (m.pinned ? unpinMessage(m.id) : pinMessage(m.id)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["chat-conversations"] });
+      if (activeId) queryClient.invalidateQueries({ queryKey: ["chat-messages", activeId] });
+    },
+    onError: (e) => setError(errDetail(e)),
+  });
+
+  const leaveMut = useMutation({
+    mutationFn: (p: { cid: string; uid: string }) => removeConversationMember(p.cid, p.uid),
+    onSuccess: (_d, p) => {
+      setManageOpen(false);
+      if (p.uid === meId) setActiveId(null);
+      queryClient.invalidateQueries({ queryKey: ["chat-conversations"] });
+    },
+    onError: (e) => setError(errDetail(e)),
+  });
+
+  // فاز ۶۱: تماس تلفنی مدیریت‌شده (سرور-محور)
   const startCallMut = useMutation({
     mutationFn: (p: { cid: string }) => startCall(p.cid),
     onSuccess: (c) => setCall(c),
     onError: (e) => setError(errDetail(e)),
   });
 
+  // فاز ۱۰۷: تماس صوتی/تصویری WebRTC
+  const startRtc = async (media: CallMedia) => {
+    if (!active) return;
+    if (!canWebRtc()) {
+      setError("مرورگر شما از تماس صوتی/تصویری پشتیبانی نمی‌کند (HTTPS یا localhost لازم است).");
+      return;
+    }
+    try {
+      await rtcRef.current!.start(
+        active.id,
+        media,
+        meId,
+        active.members
+          .filter((m) => m.user_id !== meId)
+          .map((m) => ({ user_id: m.user_id, display_name: m.display_name })),
+      );
+      setRtcMedia(media);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : errDetail(e));
+    }
+  };
+
+  const acceptIncoming = async () => {
+    if (!incoming) return;
+    const conv = conversations.find((c) => c.id === incoming.conversationId);
+    if (!conv) {
+      setIncoming(null);
+      return;
+    }
+    try {
+      await rtcRef.current!.start(
+        conv.id,
+        incoming.media,
+        meId,
+        conv.members.filter((m) => m.user_id !== meId).map((m) => ({ user_id: m.user_id, display_name: m.display_name })),
+      );
+      setRtcMedia(incoming.media);
+      setActiveId(conv.id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : errDetail(e));
+    }
+    setIncoming(null);
+  };
+
+  const declineIncoming = () => {
+    if (incoming) {
+      // رد تماس — پیام به آغازگر می‌رسد تا حالت «رد شد» ببیند
+      const ws = wsRef.current;
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({
+          type: "call-signal",
+          conversation_id: incoming.conversationId,
+          event: "decline",
+          media: incoming.media,
+        }));
+      }
+    }
+    setIncoming(null);
+  };
+
+  const filtered = filter === "all" ? conversations : conversations.filter((c) => c.kind === filter);
+
   return (
     <Stack spacing={2} sx={{ height: "calc(100vh - 140px)", minHeight: 480 }}>
-      <Box display="flex" justifyContent="space-between" alignItems="center" gap={2}>
+      <Box display="flex" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
         <Typography variant="h6" fontWeight={700}>
-          گفتگوی آنلاین و مشاوره
+          پیام‌رسان رز — گفتگو، گروه و کانال
         </Typography>
         <Stack direction="row" spacing={1} alignItems="center">
           <Chip
@@ -270,6 +927,9 @@ export default function ChatPage() {
             label={live ? "متصل (زنده)" : "حالت همگام‌سازی دوره‌ای"}
             variant="outlined"
           />
+          <Button size="small" startIcon={<SearchIcon />} onClick={() => setSearchOpen(true)}>
+            جست‌وجو
+          </Button>
           <Button variant="contained" startIcon={<ChatIcon />} onClick={() => setNewChatOpen(true)}>
             گفتگوی جدید
           </Button>
@@ -278,7 +938,7 @@ export default function ChatPage() {
 
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 
-      {/* فاز ۶۱: نوار وضعیت تماس — بالای صفحه همیشه نمایان است */}
+      {/* فاز ۶۱: نوار وضعیت تماس تلفنی */}
       <CallBanner
         call={call}
         meId={meId}
@@ -288,45 +948,65 @@ export default function ChatPage() {
         onSurvey={(tplId, callId) => setSurveyCtx({ templateId: tplId, callId })}
       />
 
+      {/* فیلتر گفتگوها */}
+      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+        {([
+          ["all", `همه (${conversations.length})`],
+          ["dm", "خصوصی"],
+          ["group", "گروه‌ها"],
+          ["channel", "کانال‌ها"],
+        ] as const).map(([k, label]) => (
+          <Chip key={k} size="small" label={label} variant={filter === k ? "filled" : "outlined"}
+            color={filter === k ? "primary" : "default"} onClick={() => setFilter(k)} />
+        ))}
+      </Stack>
+
       <Stack direction="row" spacing={2} sx={{ flex: 1, minHeight: 0 }}>
         {/* لیست گفتگوها */}
-        <Paper variant="outlined" sx={{ width: 340, flexShrink: 0, overflowY: "auto" }}>
+        <Paper variant="outlined" sx={{ width: 340, flexShrink: 0, overflowY: "auto", display: { xs: active ? "none" : "block", md: "block" } }}>
           {convs.isLoading && <CircularProgress size={24} sx={{ mx: "auto", display: "block", mt: 4 }} />}
-          {!convs.isLoading && conversations.length === 0 && (
+          {!convs.isLoading && filtered.length === 0 && (
             <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: "center" }}>
-              هنوز گفتگویی ندارید. با «گفتگوی جدید» با همکاران یا مشاوران گفتگو را شروع کنید.
+              هنوز گفتگویی ندارید. با «گفتگوی جدید» گفتگوی خصوصی، گروه یا کانال بسازید.
             </Typography>
           )}
-          {conversations.map((c) => (
-            <Box
-              key={c.id}
-              onClick={() => setActiveId(c.id)}
-              sx={{
-                px: 1.5,
-                py: 1.2,
-                cursor: "pointer",
-                borderBottom: 1,
-                borderColor: "divider",
-                bgcolor: c.id === activeId ? "action.selected" : "transparent",
-                "&:hover": { bgcolor: "action.hover" },
-              }}
-            >
-              <Box display="flex" justifyContent="space-between" alignItems="center">
-                <Typography variant="body2" fontWeight={700} noWrap>
-                  {c.kind === "group" ? "👥 " : ""}{c.title}
+          {filtered.map((c) => {
+            const peer = c.kind === "dm" ? c.members.find((m) => m.user_id !== meId) : null;
+            return (
+              <Box
+                key={c.id}
+                onClick={() => { setActiveId(c.id); setReplyTo(null); setEditing(null); }}
+                sx={{
+                  px: 1.5,
+                  py: 1.2,
+                  cursor: "pointer",
+                  borderBottom: 1,
+                  borderColor: "divider",
+                  bgcolor: c.id === activeId ? "action.selected" : "transparent",
+                  "&:hover": { bgcolor: "action.hover" },
+                }}
+              >
+                <Box display="flex" justifyContent="space-between" alignItems="center">
+                  <Typography variant="body2" fontWeight={700} noWrap sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
+                    <span>{kindIcon(c.kind)}</span>
+                    {peer && peer.online && (
+                      <Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "success.main", display: "inline-block" }} />
+                    )}
+                    <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis" }}>{c.title}</Box>
+                  </Typography>
+                  {c.unread > 0 && <Badge color="error" badgeContent={c.unread} />}
+                </Box>
+                <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+                  {c.last_message ? `${c.last_message.sender_name ? c.last_message.sender_name + ": " : ""}${c.last_message.preview}` : "—"}
                 </Typography>
-                {c.unread > 0 && <Badge color="error" badgeContent={c.unread} />}
+                {c.last_message_at && (
+                  <Typography variant="caption" color="text.disabled" sx={{ fontSize: 10 }}>
+                    {formatJalaliDateTime(c.last_message_at)}
+                  </Typography>
+                )}
               </Box>
-              <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
-                {c.last_message ? `${c.last_message.sender_name ? c.last_message.sender_name + ": " : ""}${c.last_message.preview}` : "—"}
-              </Typography>
-              {c.last_message_at && (
-                <Typography variant="caption" color="text.disabled" sx={{ fontSize: 10 }}>
-                  {formatJalaliDateTime(c.last_message_at)}
-                </Typography>
-              )}
-            </Box>
-          ))}
+            );
+          })}
         </Paper>
 
         {/* ترد گفتگو */}
@@ -335,13 +1015,27 @@ export default function ChatPage() {
             key={active.id}
             conversation={active}
             meId={meId}
-            busy={sendText.isPending || sendVoice.isPending}
+            busy={sendText.isPending || sendVoice.isPending || sendFile.isPending}
+            canManage={canManageActive}
+            canPost={canPostActive}
             onBack={() => setActiveId(null)}
-            onSendText={(body) => sendText.mutate({ cid: active.id, body })}
+            onSendText={(body, replyToId) => sendText.mutate({ cid: active.id, body, replyToId })}
             onSendVoice={(blob, ms, mime) => sendVoice.mutate({ cid: active.id, blob, durationMs: ms, mime })}
-            onInvite={() => setInviteOpen(true)}
-            onCallStart={() => startCallMut.mutate({ cid: active.id })}
+            onSendFile={(file, caption) => sendFile.mutate({ cid: active.id, file, caption })}
+            onEditSave={(id, body, cid) => editMut.mutate({ id, body, cid })}
+            onDelete={(m) => deleteMut.mutate(m.id)}
+            onPin={(m) => pinMut.mutate(m)}
+            onManage={() => setManageOpen(true)}
+            onForward={(m) => setForwardMsg(m)}
+            onCallPhone={() => startCallMut.mutate({ cid: active.id })}
             callStarting={startCallMut.isPending}
+            onRtcStart={(media) => void startRtc(media)}
+            onLeaveSelf={() => leaveMut.mutate({ cid: active.id, uid: meId })}
+            replyTo={replyTo}
+            setReplyTo={setReplyTo}
+            editing={editing}
+            setEditing={setEditing}
+            onImageOpen={(url) => setImagePreview(url)}
           />
         ) : (
           <Paper variant="outlined" sx={{ flex: 1, display: "grid", placeItems: "center" }}>
@@ -352,6 +1046,7 @@ export default function ChatPage() {
         )}
       </Stack>
 
+      {/* گفتگوی جدید: خصوصی/گروه/کانال */}
       <NewChatDialog
         open={newChatOpen}
         onClose={() => setNewChatOpen(false)}
@@ -363,22 +1058,87 @@ export default function ChatPage() {
         onError={setError}
       />
 
+      {/* مدیریت گروه/کانال: نام، توضیحات، اعضا، نقش‌ها */}
       {active && (
-        <InviteDialog
-          open={inviteOpen}
+        <ManageDialog
+          open={manageOpen}
           conversation={active}
-          onClose={() => setInviteOpen(false)}
-          onDone={() => {
-            setInviteOpen(false);
-            setError(null);
+          meId={meId}
+          onClose={() => setManageOpen(false)}
+          onChanged={() => {
             queryClient.invalidateQueries({ queryKey: ["chat-conversations"] });
             queryClient.invalidateQueries({ queryKey: ["chat-messages", active.id] });
           }}
+          onLeave={(uid) => leaveMut.mutate({ cid: active.id, uid })}
           onError={setError}
         />
       )}
 
-      {/* فاز ۶۱: نظرسنجی پس از پایان تماس */}
+      {/* فوروارد پیام */}
+      <ForwardDialog
+        message={forwardMsg}
+        conversations={conversations}
+        onClose={() => setForwardMsg(null)}
+        onDone={(cid) => {
+          setForwardMsg(null);
+          invalidateThread(cid);
+        }}
+        onError={setError}
+      />
+
+      {/* جست‌وجوی سراسری */}
+      <SearchDialog
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        onOpenConversation={(cid) => {
+          setSearchOpen(false);
+          setActiveId(cid);
+          queryClient.invalidateQueries({ queryKey: ["chat-messages", cid] });
+        }}
+      />
+
+      {/* تماس ورودی WebRTC */}
+      <Dialog open={!!incoming} onClose={declineIncoming} maxWidth="xs" fullWidth>
+        <DialogTitle>تماس ورودی 📞</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {incoming?.media === "video" ? "تماس تصویری" : "تماس صوتی"} از «{incoming?.fromName}» — {KIND_TITLE[(conversations.find((c) => c.id === incoming?.conversationId)?.kind) ?? "dm"]}
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button color="error" onClick={declineIncoming}>رد</Button>
+          <Button variant="contained" color="success" onClick={() => void acceptIncoming()}>
+            پاسخ به تماس
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* لایهٔ تماس فعال WebRTC */}
+      {rtcState !== "idle" && rtcRef.current && (
+        <CallOverlay
+          rtc={rtcRef.current}
+          peers={peers}
+          localStream={localStream}
+          state={rtcState}
+          media={rtcMedia}
+          title={active?.title ?? "گفتگو"}
+          onHangup={() => void rtcRef.current!.hangup()}
+        />
+      )}
+
+      {/* بزرگ‌نمایی تصویر پیام */}
+      <Dialog open={!!imagePreview} onClose={() => setImagePreview(null)} maxWidth="lg" fullWidth>
+        <DialogContent sx={{ p: 1, textAlign: "center", bgcolor: "#111" }}>
+          {imagePreview && (
+            <Box component="img" src={imagePreview} alt="تصویر پیام" sx={{ maxWidth: "100%", maxHeight: "80vh" }} />
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setImagePreview(null)}>بستن</Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* فاز ۶۱: نظرسنجی پس از پایان تماس تلفنی */}
       <PostCallSurveyDialog
         templateId={surveyCtx?.templateId ?? null}
         callId={surveyCtx?.callId ?? null}
@@ -392,26 +1152,55 @@ export default function ChatPage() {
 function Thread({
   conversation,
   meId,
+  canManage,
+  canPost,
   onBack,
   onSendText,
   onSendVoice,
-  onInvite,
-  onCallStart,
+  onSendFile,
+  onEditSave,
+  onDelete,
+  onPin,
+  onManage,
+  onForward,
+  onCallPhone,
   callStarting,
+  onRtcStart,
+  onLeaveSelf,
+  replyTo,
+  setReplyTo,
+  editing,
+  setEditing,
+  onImageOpen,
   busy,
 }: {
   conversation: Conversation;
   meId: string;
+  canManage: boolean;
+  canPost: boolean;
   onBack: () => void;
-  onSendText: (body: string) => void;
+  onSendText: (body: string, replyToId?: string) => void;
   onSendVoice: (blob: Blob, durationMs: number, mime: string) => void;
-  onInvite: () => void;
-  onCallStart: () => void;
+  onSendFile: (file: File, caption?: string) => void;
+  onEditSave: (messageId: string, body: string, cid: string) => void;
+  onDelete: (m: ChatMessage) => void;
+  onPin: (m: ChatMessage) => void;
+  onManage: () => void;
+  onForward: (m: ChatMessage) => void;
+  onCallPhone: () => void;
   callStarting: boolean;
+  onRtcStart: (media: CallMedia) => void;
+  onLeaveSelf: () => void;
+  replyTo: ChatMessage | null;
+  setReplyTo: (m: ChatMessage | null) => void;
+  editing: ChatMessage | null;
+  setEditing: (m: ChatMessage | null) => void;
+  onImageOpen: (url: string) => void;
   busy: boolean;
 }) {
   const [text, setText] = useState("");
   const [typingUsers, setTypingUsers] = useState<Record<string, number>>({});
+  const [menuAnchor, setMenuAnchor] = useState<{ x: number; y: number } | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const lastMsg = useRef<string | null>(null);
 
@@ -468,11 +1257,25 @@ function Thread({
   const typingLabel = Object.keys(typingUsers).join("، ");
 
   const submit = () => {
+    if (editing) {
+      const body = text.trim();
+      if (!body) return;
+      onEditSave(editing.id, body, conversation.id);
+      setText("");
+      setEditing(null);
+      return;
+    }
     const body = text.trim();
     if (!body) return;
     setText("");
-    onSendText(body);
+    onSendText(body, replyTo?.id);
+    setReplyTo(null);
   };
+
+  const otherMembers = conversation.members.filter((m) => m.user_id !== meId);
+  const membersLabel = otherMembers.length <= 4
+    ? otherMembers.map((m) => m.display_name ?? m.username).join("، ")
+    : `${conversation.members.length} عضو`;
 
   return (
     <Paper variant="outlined" sx={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
@@ -482,70 +1285,102 @@ function Thread({
           <ArrowBackIcon />
         </IconButton>
         <Box sx={{ minWidth: 0 }}>
-          <Typography variant="subtitle1" fontWeight={700} noWrap>
-            {conversation.kind === "group" ? "اتاق مشاوره — " : ""}{conversation.title}
+          <Typography variant="subtitle1" fontWeight={700} noWrap sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
+            <span>{kindIcon(conversation.kind)}</span>
+            <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis" }}>{conversation.title}</Box>
+            <Chip size="small" variant="outlined" label={KIND_TITLE[conversation.kind]} sx={{ fontSize: 10, height: 20 }} />
           </Typography>
-          <Typography variant="caption" color="text.secondary" noWrap>
-            {conversation.members.map((m) => m.display_name ?? m.username).join("، ")}
+          <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+            {conversation.description || membersLabel}
           </Typography>
         </Box>
         <Box sx={{ flex: 1 }} />
-        {/* فاز ۶۱: تماس تلفنی — فقط در گفتگوی دو نفره */}
+        {/* تماس صوتی/تصویری WebRTC — تک‌نفره و گروهی */}
+        {conversation.kind !== "channel" && (
+          <>
+            <Tooltip title="تماس صوتی (وب)">
+              <span>
+                <IconButton color="success" onClick={() => onRtcStart("audio")} disabled={!canWebRtc()}>
+                  <PhoneRoundedIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
+            <Tooltip title="تماس تصویری (وب)">
+              <span>
+                <IconButton color="success" onClick={() => onRtcStart("video")} disabled={!canWebRtc()}>
+                  <VideocamRoundedIcon />
+                </IconButton>
+              </span>
+            </Tooltip>
+          </>
+        )}
+        {/* فاز ۶۱: تماس تلفنی مدیریت‌شده — فقط گفتگوی دو نفره */}
         {conversation.kind === "dm" && (
-          <Tooltip title="تماس تلفنی (پس از پایان تماس، نظرسنجی برای مراجع فعال می‌شود)">
+          <Tooltip title="تماس تلفنی مدیریت‌شده (پس از پایان، نظرسنجی برای مراجع فعال می‌شود)">
             <span>
-              <IconButton color="success" onClick={onCallStart} disabled={callStarting}>
-                <PhoneRoundedIcon />
+              <IconButton color="primary" onClick={onCallPhone} disabled={callStarting}>
+                <AudioFileRoundedIcon />
               </IconButton>
             </span>
           </Tooltip>
         )}
-        <Button size="small" startIcon={<GroupAddIcon />} onClick={onInvite}>
-          دعوت به مشاوره
-        </Button>
+        <Tooltip title="مدیریت و اقدام‌های دیگر">
+          <IconButton onClick={(e) => setMenuAnchor({ x: e.clientX, y: e.clientY })}>
+            <MoreVertRoundedIcon />
+          </IconButton>
+        </Tooltip>
+        <Menu open={!!menuAnchor} onClose={() => setMenuAnchor(null)} anchorReference="anchorPosition"
+          anchorPosition={menuAnchor ? { top: menuAnchor.y, left: menuAnchor.x } : undefined}>
+          <MenuItem onClick={() => { setMenuAnchor(null); onManage(); }}>
+            مدیریت گفتگو و اعضا
+          </MenuItem>
+          <MenuItem onClick={() => {
+            setMenuAnchor(null);
+            if (window.confirm(`از «${conversation.title}» خارج می‌شوید؟`)) {
+              onLeaveSelf();
+            }
+          }}>
+            خروج از گفتگو
+          </MenuItem>
+        </Menu>
       </Box>
+
+      {/* پیام سنجاق‌شده */}
+      {conversation.pinned_message && (
+        <Box sx={{ px: 2, py: 1, bgcolor: "warning.lighter", borderBottom: 1, borderColor: "divider", display: "flex", gap: 1, alignItems: "center" }}>
+          <PushPinRoundedIcon sx={{ fontSize: 16, color: "warning.main" }} />
+          <Box sx={{ minWidth: 0 }}>
+            <Typography variant="caption" sx={{ display: "block", fontWeight: 700 }}>
+              پیام سنجاق‌شده — {conversation.pinned_message.sender_name ?? "سامانه"}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+              {conversation.pinned_message.body ?? KIND_LABEL[conversation.pinned_message.kind] ?? "پیام"}
+            </Typography>
+          </Box>
+        </Box>
+      )}
 
       {/* پیام‌ها */}
       <Box ref={scrollRef} sx={{ flex: 1, overflowY: "auto", p: 2, bgcolor: "background.default" }}>
         {msgs.isLoading && <CircularProgress size={24} sx={{ mx: "auto", display: "block" }} />}
         {items.map((m) => {
-          if (m.kind === "system") {
-            return (
-              <Typography key={m.id} variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "center", my: 1 }}>
-                {m.body}
-              </Typography>
-            );
-          }
           const mine = m.sender_id === meId;
           return (
-            <Box key={m.id} sx={{ display: "flex", justifyContent: mine ? "flex-start" : "flex-end", mb: 1 }}>
-              <Box
-                sx={{
-                  maxWidth: "72%",
-                  px: 1.5,
-                  py: 1,
-                  borderRadius: 2.5,
-                  bgcolor: mine ? "primary.main" : "grey.200",
-                  color: mine ? "primary.contrastText" : "text.primary",
-                }}
-              >
-                {!mine && (
-                  <Typography variant="caption" sx={{ display: "block", fontWeight: 700, mb: 0.5 }}>
-                    {m.sender_name}
-                  </Typography>
-                )}
-                {m.kind === "voice" && m.media ? (
-                  <VoicePlayer media={m.media} mine={mine} />
-                ) : (
-                  <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-                    {m.body}
-                  </Typography>
-                )}
-                <Typography variant="caption" sx={{ display: "block", textAlign: "left", opacity: 0.7, fontSize: 10 }}>
-                  {formatJalaliDateTime(m.created_at)}
-                </Typography>
-              </Box>
-            </Box>
+            <MessageBubble
+              key={m.id}
+              m={m}
+              mine={mine}
+              conversation={conversation}
+              meId={meId}
+              canManage={canManage}
+              onReply={(x) => setReplyTo(x)}
+              onForward={onForward}
+              onEdit={(x) => { setEditing(x); setText(x.body ?? ""); }}
+              onDelete={onDelete}
+              onPin={onPin}
+              onUnpin={onPin}
+              onImageOpen={onImageOpen}
+            />
           );
         })}
       </Box>
@@ -558,13 +1393,19 @@ function Thread({
       )}
       <Composer
         disabled={busy}
+        canPost={canPost}
+        text={text}
+        setText={setText}
+        replyTo={replyTo}
+        onCancelReply={() => setReplyTo(null)}
+        editing={editing}
+        onCancelEdit={() => setEditing(null)}
         onSend={submit}
         onVoice={(blob, ms, mime) => onSendVoice(blob, ms, mime)}
+        onSendFile={(file, caption) => onSendFile(file, caption)}
         onTyping={() => {
           wsSendTyping(conversation.id);
         }}
-        text={text}
-        setText={setText}
       />
     </Paper>
   );
@@ -582,15 +1423,27 @@ const Composer = ({
   setText,
   onSend,
   onVoice,
+  onSendFile,
   onTyping,
   disabled,
+  canPost,
+  replyTo,
+  onCancelReply,
+  editing,
+  onCancelEdit,
 }: {
   text: string;
   setText: (t: string) => void;
   onSend: () => void;
   onVoice: (blob: Blob, durationMs: number, mime: string) => void;
+  onSendFile: (file: File, caption?: string) => void;
   onTyping: () => void;
   disabled: boolean;
+  canPost: boolean;
+  replyTo: ChatMessage | null;
+  onCancelReply: () => void;
+  editing: ChatMessage | null;
+  onCancelEdit: () => void;
 }) => {
   // فاز ۶۱: ضبط با پیش‌نمایش (ارسال/حذف) + بارگذاری فایل صوتی + راهنمای میکروفون
   const [recording, setRecording] = useState(false);
@@ -598,11 +1451,13 @@ const Composer = ({
   const [previewBlob, setPreviewBlob] = useState<{ blob: Blob; ms: number; mime: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const startedAt = useRef(0);
   const lastTypingSent = useRef(0);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
   const canRecord = canRecordAudio();
 
   const startRec = async () => {
@@ -666,7 +1521,7 @@ const Composer = ({
     setPreviewBlob(null);
   };
 
-  const onPickFile = async (file: File | undefined) => {
+  const onPickAudioFile = (file: File | undefined) => {
     if (!file) return;
     if (!file.type.startsWith("audio")) {
       setMicError("فقط فایل صوتی (mp3، wav، m4a، ogg، webm) قابل ارسال است.");
@@ -685,8 +1540,59 @@ const Composer = ({
     return () => clearInterval(t);
   }, [recording]);
 
+  if (!canPost) {
+    return (
+      <Box sx={{ p: 2, borderTop: 1, borderColor: "divider" }}>
+        <Alert severity="info" icon={<CampaignRoundedIcon />}>
+          این یک کانال اطلاع‌رسانی است؛ فقط مدیران می‌توانند پیام بگذارند.
+        </Alert>
+      </Box>
+    );
+  }
+
   return (
     <Box sx={{ p: 1.5, borderTop: 1, borderColor: "divider" }}>
+      {/* نوار پاسخ / ویرایش */}
+      {replyTo && !editing && (
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1, p: 1, bgcolor: "action.hover", borderRadius: 1.5 }}>
+          <ReplyRoundedIcon sx={{ fontSize: 18 }} />
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography variant="caption" sx={{ display: "block", fontWeight: 700 }}>
+              پاسخ به {replyTo.sender_name}
+            </Typography>
+            <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
+              {replyTo.body ?? KIND_LABEL[replyTo.kind] ?? "پیام"}
+            </Typography>
+          </Box>
+          <IconButton size="small" onClick={onCancelReply}><CloseIcon /></IconButton>
+        </Stack>
+      )}
+      {editing && (
+        <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 1, p: 1, bgcolor: "info.lighter", borderRadius: 1.5 }}>
+          <EditRoundedIcon sx={{ fontSize: 18 }} />
+          <Typography variant="caption" sx={{ flex: 1 }}>
+            در حال ویرایش پیام — متن تازه را بنویسید و ارسال بزنید
+          </Typography>
+          <IconButton size="small" onClick={() => { onCancelEdit(); setText(""); }}><CloseIcon /></IconButton>
+        </Stack>
+      )}
+
+      {/* پیش‌نمایش فایل ضمیمه */}
+      {pendingFile ? (
+        <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1, p: 1, bgcolor: "action.hover", borderRadius: 1.5 }}>
+          <Typography sx={{ fontSize: 20 }}>📎</Typography>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography variant="body2" noWrap>{pendingFile.name}</Typography>
+            <Typography variant="caption" color="text.secondary">{formatBytes(pendingFile.size)}</Typography>
+          </Box>
+          <Button size="small" color="error" onClick={() => setPendingFile(null)}>حذف</Button>
+          <Button size="small" variant="contained" startIcon={<SendIcon />}
+            onClick={() => { if (pendingFile) onSendFile(pendingFile, text.trim() || undefined); setPendingFile(null); setText(""); }}>
+            ارسال فایل
+          </Button>
+        </Stack>
+      ) : null}
+
       {/* پیش‌نمایش پیام صوتی پیش از ارسال */}
       {previewBlob ? (
         <Stack direction="row" alignItems="center" spacing={1.5} sx={{ mb: 1, p: 1, bgcolor: "#f6faf6", borderRadius: 1.5, border: "1px solid #dcedc8" }}>
@@ -728,7 +1634,7 @@ const Composer = ({
         multiline
         maxRows={4}
         size="small"
-        placeholder="پیام خود را بنویسید…"
+        placeholder={editing ? "متن ویرایش‌شده…" : "پیام خود را بنویسید…"}
         value={text}
         disabled={disabled}
         onChange={(e) => {
@@ -748,10 +1654,15 @@ const Composer = ({
         InputProps={{
           endAdornment: (
             <InputAdornment position="end">
+              <Tooltip title="ارسال فایل/تصویر/ویدئو (تا ۱۰۰ مگابایت)">
+                <IconButton disabled={disabled} onClick={() => fileInputRef.current?.click()}>
+                  <AttachFileRoundedIcon />
+                </IconButton>
+              </Tooltip>
               <Tooltip title="بارگذاری فایل صوتی (همیشه کار می‌کند)">
                 <IconButton
                   disabled={disabled}
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => audioInputRef.current?.click()}
                 >
                   <AudioFileRoundedIcon />
                 </IconButton>
@@ -775,10 +1686,20 @@ const Composer = ({
       <input
         ref={fileInputRef}
         type="file"
+        hidden
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) setPendingFile(f);
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={audioInputRef}
+        type="file"
         accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm"
         hidden
         onChange={(e) => {
-          onPickFile(e.target.files?.[0]);
+          onPickAudioFile(e.target.files?.[0]);
           e.target.value = "";
         }}
       />
@@ -787,32 +1708,8 @@ const Composer = ({
   );
 };
 
-// پخش‌کنندهٔ صوت — رسانه با هدر احراز هویت fetch و به objectURL تبدیل می‌شود
-const objectUrlCache = new Map<string, string>();
-function VoicePlayer({ media, mine }: { media: { url: string; duration_ms: number | null; bytes: number }; mine: boolean }) {
-  const [src, setSrc] = useState<string | null>(objectUrlCache.get(media.url) ?? null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (src) return;
-    const apiClientPromise = import("../api/client").then((m) => m.apiClient);
-    apiClientPromise
-      .then((client) => client.get(media.url, { responseType: "blob" }))
-      .then((res) => {
-        const url = URL.createObjectURL(res.data);
-        objectUrlCache.set(media.url, url);
-        setSrc(url);
-      })
-      .catch(() => setFailed(true));
-  }, [media.url, src]);
-
-  if (failed) return <Typography variant="caption">پخش صوت ممکن نشد</Typography>;
-  if (!src) return <CircularProgress size={18} />;
-  return (
-    <audio controls preload="metadata" src={src} style={{ maxWidth: 240, height: 36 }} data-mine={mine ? 1 : 0} />
-  );
-}
-
+// ---------------------------------------------------------------------------
+// فاز ۱۰۷ — گفتگوی جدید: گفتگوی خصوصی / گروه / کانال
 // ---------------------------------------------------------------------------
 function NewChatDialog({
   open,
@@ -825,7 +1722,11 @@ function NewChatDialog({
   onStarted: (conversationId: string) => void;
   onError: (msg: string) => void;
 }) {
+  const [tab, setTab] = useState(0);
   const [search, setSearch] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [selected, setSelected] = useState<DirectoryUser[]>([]);
   const directory = useQuery({
     queryKey: ["chat-directory", search],
     queryFn: () => fetchChatDirectory(search),
@@ -838,103 +1739,289 @@ function NewChatDialog({
     onError: (e) => onError(errDetail(e)),
   });
 
+  const create = useMutation({
+    mutationFn: () => createGroupOrChannel(tab === 1 ? "group" : "channel", title.trim(), selected.map((u) => u.id), description.trim() || undefined),
+    onSuccess: (c) => onStarted(c.id),
+    onError: (e) => onError(errDetail(e)),
+  });
+
+  const memberIds = new Set(selected.map((u) => u.id));
+
   return (
     <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>شروع گفتگوی دو نفره</DialogTitle>
+      <DialogTitle>گفتگوی جدید</DialogTitle>
       <DialogContent>
-        <TextField
-          autoFocus
-          fullWidth
-          size="small"
-          placeholder="جست‌وجوی نام یا نام کاربری…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <SearchIcon fontSize="small" />
-              </InputAdornment>
-            ),
-          }}
-          sx={{ mt: 1 }}
-        />
-        <Box sx={{ maxHeight: 320, overflowY: "auto", mt: 1 }}>
-          {(directory.data ?? []).map((u) => (
-            <Box
-              key={u.id}
-              onClick={() => start.mutate(u.id)}
-              sx={{ px: 1.5, py: 1, borderRadius: 1, cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}
-            >
-              <Typography variant="body2" fontWeight={600}>
-                {u.display_name}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                {u.username} — {u.roles.map(roleTitle).join("، ") || "بدون نقش"}
-              </Typography>
+        <Tabs value={tab} onChange={(_e, v: number) => setTab(v)} sx={{ mb: 1.5 }}>
+          <Tab label="گفتگوی خصوصی" />
+          <Tab label="گروه" />
+          <Tab label="کانال" />
+        </Tabs>
+
+        {tab === 0 ? (
+          <>
+            <TextField
+              autoFocus
+              fullWidth
+              size="small"
+              placeholder="جست‌وجوی نام یا نام کاربری…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+              }}
+              sx={{ mt: 1 }}
+            />
+            <Box sx={{ maxHeight: 320, overflowY: "auto", mt: 1 }}>
+              {(directory.data ?? []).map((u) => (
+                <Box
+                  key={u.id}
+                  onClick={() => start.mutate(u.id)}
+                  sx={{ px: 1.5, py: 1, borderRadius: 1, cursor: "pointer", display: "flex", alignItems: "center", gap: 1, "&:hover": { bgcolor: "action.hover" } }}
+                >
+                  <Box sx={{
+                    width: 9, height: 9, borderRadius: "50%", flexShrink: 0,
+                    bgcolor: u.online ? "success.main" : "grey.400",
+                  }} />
+                  <Box sx={{ minWidth: 0 }}>
+                    <Typography variant="body2" fontWeight={600}>{u.display_name}</Typography>
+                    <Typography variant="caption" color="text.secondary">
+                      {u.username} — {u.roles.map(roleTitle).join("، ") || "بدون نقش"}
+                    </Typography>
+                  </Box>
+                </Box>
+              ))}
+              {directory.data?.length === 0 && (
+                <Typography variant="body2" color="text.secondary" sx={{ p: 2, textAlign: "center" }}>
+                  کاربری یافت نشد.
+                </Typography>
+              )}
             </Box>
-          ))}
-          {directory.data?.length === 0 && (
-            <Typography variant="body2" color="text.secondary" sx={{ p: 2, textAlign: "center" }}>
-              کاربری یافت نشد.
-            </Typography>
-          )}
-        </Box>
+          </>
+        ) : (
+          <>
+            <Alert severity="info" sx={{ mt: 1, mb: 1.5 }}>
+              {tab === 1
+                ? "گروه گفتگوی چندنفره است؛ همهٔ اعضا پیام می‌گذارند و مدیران اعضا را مدیریت می‌کنند."
+                : "کانال برای اطلاع‌رسانی است؛ فقط مدیران پیام می‌گذارند و همه پیام را می‌بینند."}
+            </Alert>
+            <TextField
+              autoFocus
+              fullWidth
+              size="small"
+              label={tab === 1 ? "نام گروه" : "نام کانال"}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              sx={{ mb: 1.5 }}
+            />
+            <TextField
+              fullWidth
+              size="small"
+              label="توضیحات (اختیاری)"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              sx={{ mb: 1.5 }}
+            />
+            <TextField
+              fullWidth
+              size="small"
+              placeholder="جست‌وجوی اعضا…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              InputProps={{
+                startAdornment: (
+                  <InputAdornment position="start">
+                    <SearchIcon fontSize="small" />
+                  </InputAdornment>
+                ),
+              }}
+            />
+            {selected.length > 0 && (
+              <Stack direction="row" spacing={0.5} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap>
+                {selected.map((u) => (
+                  <Chip
+                    key={u.id}
+                    size="small"
+                    label={u.display_name}
+                    onDelete={() => setSelected((prev) => prev.filter((x) => x.id !== u.id))}
+                  />
+                ))}
+              </Stack>
+            )}
+            <Box sx={{ maxHeight: 220, overflowY: "auto", mt: 1 }}>
+              {(directory.data ?? [])
+                .filter((u) => !memberIds.has(u.id))
+                .map((u) => (
+                  <Box
+                    key={u.id}
+                    onClick={() => setSelected((prev) => [...prev, u])}
+                    sx={{ px: 1.5, py: 1, borderRadius: 1, cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}
+                  >
+                    <Typography variant="body2" fontWeight={600}>{u.display_name}</Typography>
+                    <Typography variant="caption" color="text.secondary">{u.username}</Typography>
+                  </Box>
+                ))}
+            </Box>
+          </>
+        )}
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>بستن</Button>
+        {tab > 0 && (
+          <Button
+            variant="contained"
+            disabled={!title.trim() || create.isPending}
+            onClick={() => create.mutate()}
+          >
+            {create.isPending ? "در حال ساخت…" : tab === 1 ? "ساخت گروه" : "ساخت کانال"}
+          </Button>
+        )}
       </DialogActions>
     </Dialog>
   );
 }
 
 // ---------------------------------------------------------------------------
-function InviteDialog({
+// فاز ۱۰۷ — مدیریت گفتگو: نام/توضیحات + اعضا + نقش‌ها + خروج
+// ---------------------------------------------------------------------------
+function ManageDialog({
   open,
   conversation,
+  meId,
   onClose,
-  onDone,
+  onChanged,
+  onLeave,
   onError,
 }: {
   open: boolean;
   conversation: Conversation;
+  meId: string;
   onClose: () => void;
-  onDone: (r: { added: { id: string; display_name: string }[]; was_dm: boolean }) => void;
+  onChanged: () => void;
+  onLeave: (userId: string) => void;
   onError: (msg: string) => void;
 }) {
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<DirectoryUser[]>([]);
-  const [note, setNote] = useState("");
+  const [title, setTitle] = useState(conversation.title);
+  const [description, setDescription] = useState(conversation.description ?? "");
+  const [saved, setSaved] = useState(false);
+  const isDm = conversation.kind === "dm";
+  const canEditInfo = conversation.my_role === "owner" || conversation.my_role === "admin";
+
   const directory = useQuery({
-    queryKey: ["chat-directory-invite", search],
+    queryKey: ["chat-directory-manage", search],
     queryFn: () => fetchChatDirectory(search),
     enabled: open,
   });
-  const memberIds = new Set(conversation.members.map((m) => m.user_id));
 
-  const invite = useMutation({
-    mutationFn: () => inviteToConversation(conversation.id, selected.map((u) => u.id), note.trim() || undefined),
-    onSuccess: (r) => {
-      setSelected([]);
-      setNote("");
-      onDone(r);
+  const saveInfo = useMutation({
+    mutationFn: () => updateConversation(conversation.id, { title: title.trim(), description: description.trim() }),
+    onSuccess: () => {
+      setSaved(true);
+      onChanged();
+      setTimeout(() => setSaved(false), 2500);
     },
     onError: (e) => onError(errDetail(e)),
   });
 
+  const addMut = useMutation({
+    mutationFn: () => addConversationMembers(conversation.id, selected.map((u) => u.id)),
+    onSuccess: () => { setSelected([]); onChanged(); },
+    onError: (e) => onError(errDetail(e)),
+  });
+
+  const roleMut = useMutation({
+    mutationFn: (p: { userId: string; role: "admin" | "member" }) => setMemberRole(conversation.id, p.userId, p.role),
+    onSuccess: onChanged,
+    onError: (e) => onError(errDetail(e)),
+  });
+
+  const memberIds = new Set(conversation.members.map((m) => m.user_id));
+
   return (
-    <Dialog open={open} onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>دعوت نفر دیگر به مشاوره</DialogTitle>
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>
+        مدیریت {KIND_TITLE[conversation.kind]} — «{conversation.title}»
+      </DialogTitle>
       <DialogContent>
-        <Alert severity="info" sx={{ mt: 1, mb: 1.5 }}>
-          با دعوت نفر سوم، این گفتگو به یک «اتاق مشاوره» گروهی تبدیل می‌شود و پیام‌های قبلی برای فرد دعوت‌شده قابل مشاهده است.
-        </Alert>
+        {!isDm && (
+          <>
+            <TextField
+              fullWidth size="small" label="نام" value={title}
+              onChange={(e) => setTitle(e.target.value)} sx={{ mb: 1.5, mt: 1 }}
+              disabled={!canEditInfo}
+            />
+            <TextField
+              fullWidth size="small" label="توضیحات" value={description}
+              onChange={(e) => setDescription(e.target.value)} sx={{ mb: 1.5 }}
+              disabled={!canEditInfo}
+            />
+            {canEditInfo && (
+              <Button size="small" variant="outlined" disabled={saveInfo.isPending || !title.trim()} onClick={() => saveInfo.mutate()}>
+                ذخیرهٔ مشخصات
+              </Button>
+            )}
+            {saved && <Alert severity="success" sx={{ mt: 1 }}>مشخصات ذخیره شد</Alert>}
+          </>
+        )}
+        {isDm && (
+          <Alert severity="info" sx={{ mt: 1, mb: 1 }}>
+            با افزودن نفر سوم، این گفتگو به یک «گروه مشاوره» تبدیل می‌شود.
+          </Alert>
+        )}
+
+        {/* اعضا */}
+        <Typography variant="subtitle2" fontWeight={700} sx={{ mt: 2, mb: 1 }}>
+          اعضا ({conversation.members.length})
+        </Typography>
+        <Box sx={{ maxHeight: 200, overflowY: "auto", border: 1, borderColor: "divider", borderRadius: 1 }}>
+          {conversation.members.map((m) => (
+            <Stack key={m.user_id} direction="row" alignItems="center" spacing={1} sx={{ px: 1.5, py: 0.75, borderBottom: 0.5, borderColor: "divider" }}>
+              <Box sx={{
+                width: 9, height: 9, borderRadius: "50%", flexShrink: 0,
+                bgcolor: m.online ? "success.main" : "grey.400",
+              }} />
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Typography variant="body2" fontWeight={600} noWrap>
+                  {m.display_name} {m.user_id === meId && "(شما)"}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  {ROLE_TITLE[m.role]} — {m.username}
+                </Typography>
+              </Box>
+              {conversation.my_role === "owner" && m.role !== "owner" && (
+                <Tooltip title={m.role === "admin" ? "تنزل به عضو" : "ارتقا به مدیر"}>
+                  <IconButton size="small" onClick={() => roleMut.mutate({ userId: m.user_id, role: m.role === "admin" ? "member" : "admin" })}>
+                    {m.role === "admin" ? <CloseIcon sx={{ fontSize: 16 }} /> : <SettingsRoundedIcon sx={{ fontSize: 16 }} />}
+                  </IconButton>
+                </Tooltip>
+              )}
+              {m.role !== "owner" && (m.user_id === meId || conversation.my_role === "owner" || (conversation.my_role === "admin" && m.role === "member")) && (
+                <Tooltip title={m.user_id === meId ? "خروج از گفتگو" : "حذف عضو"}>
+                  <IconButton size="small" color={m.user_id === meId ? "warning" : "error"}
+                    onClick={() => {
+                      const msg = m.user_id === meId ? "از این گفتگو خارج می‌شوید؟" : `${m.display_name} حذف شود؟`;
+                      if (window.confirm(msg)) onLeave(m.user_id);
+                    }}>
+                    {m.user_id === meId ? <LogoutRoundedIcon sx={{ fontSize: 16 }} /> : <DeleteOutlineRoundedIcon sx={{ fontSize: 16 }} />}
+                  </IconButton>
+                </Tooltip>
+              )}
+            </Stack>
+          ))}
+        </Box>
+
+        {/* افزودن عضو */}
+        <Typography variant="subtitle2" fontWeight={700} sx={{ mt: 2, mb: 1 }}>
+          افزودن عضو
+        </Typography>
         <TextField
-          autoFocus
-          fullWidth
-          size="small"
-          placeholder="جست‌وجوی کاربر…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          fullWidth size="small" placeholder="جست‌وجوی کاربر…"
+          value={search} onChange={(e) => setSearch(e.target.value)}
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
@@ -946,65 +2033,202 @@ function InviteDialog({
         {selected.length > 0 && (
           <Stack direction="row" spacing={0.5} sx={{ mt: 1 }} flexWrap="wrap" useFlexGap>
             {selected.map((u) => (
-              <Chip
-                key={u.id}
-                size="small"
-                label={u.display_name}
-                onDelete={() => setSelected((prev) => prev.filter((x) => x.id !== u.id))}
-              />
+              <Chip key={u.id} size="small" label={u.display_name}
+                onDelete={() => setSelected((prev) => prev.filter((x) => x.id !== u.id))} />
             ))}
           </Stack>
         )}
-        <Box sx={{ maxHeight: 260, overflowY: "auto", mt: 1 }}>
+        <Box sx={{ maxHeight: 160, overflowY: "auto", mt: 1 }}>
           {(directory.data ?? [])
-            .filter((u) => !memberIds.has(u.id))
-            .map((u) => {
-              const isSel = selected.some((s) => s.id === u.id);
-              return (
-                <Box
-                  key={u.id}
-                  onClick={() =>
-                    setSelected((prev) =>
-                      isSel ? prev.filter((x) => x.id !== u.id) : prev.length >= 10 ? prev : [...prev, u],
-                    )
-                  }
-                  sx={{
-                    px: 1.5,
-                    py: 1,
-                    borderRadius: 1,
-                    cursor: "pointer",
-                    bgcolor: isSel ? "action.selected" : "transparent",
-                    "&:hover": { bgcolor: "action.hover" },
-                  }}
-                >
-                  <Typography variant="body2" fontWeight={600}>
-                    {u.display_name}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {u.username} — {u.roles.map(roleTitle).join("، ") || "بدون نقش"}
-                  </Typography>
-                </Box>
-              );
-            })}
+            .filter((u) => !memberIds.has(u.id) && !selected.some((s) => s.id === u.id))
+            .map((u) => (
+              <Box
+                key={u.id}
+                onClick={() => setSelected((prev) => (prev.length >= 50 ? prev : [...prev, u]))}
+                sx={{ px: 1.5, py: 0.75, borderRadius: 1, cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}
+              >
+                <Typography variant="body2">{u.display_name}</Typography>
+                <Typography variant="caption" color="text.secondary">{u.username}</Typography>
+              </Box>
+            ))}
         </Box>
-        <TextField
-          fullWidth
-          size="small"
-          label="یادداشت دعوت (اختیاری)"
-          value={note}
-          onChange={(e) => setNote(e.target.value)}
-          sx={{ mt: 1.5 }}
-        />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>بستن</Button>
+        <Button
+          variant="contained"
+          startIcon={<GroupAddIcon />}
+          disabled={selected.length === 0 || addMut.isPending}
+          onClick={() => addMut.mutate()}
+        >
+          افزودن {selected.length > 0 ? `${selected.length} نفر` : ""}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// فاز ۱۰۷ — فوروارد پیام به گفتگوهای دیگر
+// ---------------------------------------------------------------------------
+function ForwardDialog({
+  message,
+  conversations,
+  onClose,
+  onDone,
+  onError,
+}: {
+  message: ChatMessage | null;
+  conversations: Conversation[];
+  onClose: () => void;
+  onDone: (cid: string) => void;
+  onError: (msg: string) => void;
+}) {
+  const [selected, setSelected] = useState<string[]>([]);
+
+  const forward = useMutation({
+    mutationFn: () => forwardMessage(message!.id, selected),
+    onSuccess: () => onDone(selected[0]),
+    onError: (e) => onError(errDetail(e)),
+  });
+
+  return (
+    <Dialog open={!!message} onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>فوروارد پیام</DialogTitle>
+      <DialogContent>
+        <Typography variant="caption" color="text.secondary" sx={{ display: "block", mb: 1 }}>
+          {message?.body ? message.body.slice(0, 80) : message?.file?.name ?? "رسانه"}
+        </Typography>
+        <Box sx={{ maxHeight: 300, overflowY: "auto" }}>
+          {conversations.map((c) => (
+            <Box
+              key={c.id}
+              onClick={() => setSelected((prev) => (prev.includes(c.id) ? prev.filter((x) => x !== c.id) : [...prev, c.id]))}
+              sx={{
+                px: 1.5, py: 1, borderRadius: 1, cursor: "pointer",
+                bgcolor: selected.includes(c.id) ? "action.selected" : "transparent",
+                "&:hover": { bgcolor: "action.hover" },
+              }}
+            >
+              <Typography variant="body2" fontWeight={600}>
+                {kindIcon(c.kind)} {c.title}
+              </Typography>
+            </Box>
+          ))}
+        </Box>
       </DialogContent>
       <DialogActions>
         <Button onClick={onClose}>انصراف</Button>
-        <Button
-          variant="contained"
-          disabled={selected.length === 0 || invite.isPending}
-          onClick={() => invite.mutate()}
-        >
-          {invite.isPending ? "در حال دعوت…" : `دعوت ${selected.length} نفر`}
+        <Button variant="contained" disabled={selected.length === 0 || forward.isPending} onClick={() => forward.mutate()}>
+          فوروارد به {selected.length} گفتگو
         </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// فاز ۱۰۷ — جست‌وجوی سراسری کاربر/گفتگو/پیام
+// ---------------------------------------------------------------------------
+function SearchDialog({
+  open,
+  onClose,
+  onOpenConversation,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onOpenConversation: (cid: string) => void;
+}) {
+  const [q, setQ] = useState("");
+  const [result, setResult] = useState<Awaited<ReturnType<typeof import("../api/chat").searchChat>> | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open || q.trim().length < 2) {
+      setResult(null);
+      return;
+    }
+    setBusy(true);
+    const t = setTimeout(() => {
+      import("../api/chat").then((m) => m.searchChat(q))
+        .then((r) => setResult(r))
+        .catch(() => setResult(null))
+        .finally(() => setBusy(false));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [q, open]);
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>جست‌وجو در پیام‌رسان</DialogTitle>
+      <DialogContent>
+        <TextField
+          autoFocus fullWidth size="small"
+          placeholder="جست‌وجوی کاربر، گروه/کانال یا متن پیام… (حداقل ۲ نویسه)"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          sx={{ mb: 1.5 }}
+          InputProps={{
+            startAdornment: (
+              <InputAdornment position="start">
+                {busy ? <CircularProgress size={16} /> : <SearchIcon fontSize="small" />}
+              </InputAdornment>
+            ),
+          }}
+        />
+        {result && (
+          <Box sx={{ maxHeight: 380, overflowY: "auto" }}>
+            {result.messages.length > 0 && (
+              <>
+                <Typography variant="subtitle2" fontWeight={700} sx={{ mb: 0.5 }}>پیام‌ها</Typography>
+                {result.messages.map((m) => (
+                  <Box key={m.id} onClick={() => onOpenConversation(m.conversation_id)}
+                    sx={{ px: 1.5, py: 1, borderRadius: 1, cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}>
+                    <Typography variant="caption" color="text.secondary">
+                      {m.conversation_title} — {m.sender_name} — {formatJalaliDateTime(m.created_at)}
+                    </Typography>
+                    <Typography variant="body2" noWrap>
+                      {m.body ?? m.file_name}
+                    </Typography>
+                  </Box>
+                ))}
+              </>
+            )}
+            {result.conversations.length > 0 && (
+              <>
+                <Typography variant="subtitle2" fontWeight={700} sx={{ mt: 1.5, mb: 0.5 }}>گفتگوها</Typography>
+                {result.conversations.map((c) => (
+                  <Box key={c.id} onClick={() => onOpenConversation(c.id)}
+                    sx={{ px: 1.5, py: 1, borderRadius: 1, cursor: "pointer", "&:hover": { bgcolor: "action.hover" } }}>
+                    <Typography variant="body2" fontWeight={600}>{kindIcon(c.kind)} {c.title}</Typography>
+                  </Box>
+                ))}
+              </>
+            )}
+            {result.users.length > 0 && (
+              <>
+                <Typography variant="subtitle2" fontWeight={700} sx={{ mt: 1.5, mb: 0.5 }}>کاربران</Typography>
+                {result.users.map((u) => (
+                  <Box key={u.id} sx={{ px: 1.5, py: 1 }}>
+                    <Typography variant="body2" fontWeight={600}>
+                      {u.online && <Box component="span" sx={{ display: "inline-block", width: 8, height: 8, borderRadius: "50%", bgcolor: "success.main", ml: 1 }} />}
+                      {u.display_name}
+                    </Typography>
+                    <Typography variant="caption" color="text.secondary">{u.username}</Typography>
+                  </Box>
+                ))}
+              </>
+            )}
+            {result.messages.length === 0 && result.conversations.length === 0 && result.users.length === 0 && q.trim().length >= 2 && (
+              <Typography variant="body2" color="text.secondary" sx={{ p: 2, textAlign: "center" }}>
+                نتیجه‌ای یافت نشد.
+              </Typography>
+            )}
+          </Box>
+        )}
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>بستن</Button>
       </DialogActions>
     </Dialog>
   );
@@ -1022,7 +2246,7 @@ function MicHelpDialog({ open, onClose }: { open: boolean; onClose: () => void }
       <DialogContent>
         <Stack spacing={1.5} sx={{ mt: 1 }}>
           <Alert severity="info">
-            مرورگرها ضبط صدا را فقط در نشانی امن (HTTPS یا localhost) مجاز می‌کنند.
+            مرورگرها ضبط صدا و تماس صوتی/تصویری را فقط در نشانی امن (HTTPS یا localhost) مجاز می‌کنند.
             تا زمانی که گواهی HTTPS فعال نشده، از یکی از دو راه زیر استفاده کنید.
           </Alert>
           <Paper variant="outlined" sx={{ p: 1.5 }}>
@@ -1056,12 +2280,6 @@ function MicHelpDialog({ open, onClose }: { open: boolean; onClose: () => void }
 
 // ---------------------------------------------------------------------------
 // فاز ۶۱ - نوار وضعیت تماس تلفنی (زنگ/گفتگو/پایان) — همیشه بالای چت نمایان است
-function fmtDur(sec: number) {
-  const m = Math.floor(sec / 60);
-  const s = sec % 60;
-  return `${m}:${String(s).padStart(2, "0")}`;
-}
-
 function CallBanner({
   call,
   meId,

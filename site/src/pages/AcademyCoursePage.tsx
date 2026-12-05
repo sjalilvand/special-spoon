@@ -41,6 +41,7 @@ function kindEmoji(kind: string): string {
 function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; courseId: string; onClose: () => void }) {
   const [video, setVideo] = useState<{ kind: "mp4" | "embed"; url: string; title: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [noDirectVideo, setNoDirectVideo] = useState(false); // فاز ۱۰۴
   const [watched, setWatched] = useState(false);
   const [files, setFiles] = useState<SessionFileInfo[]>([]);
   const [playing, setPlaying] = useState<{ url: string; kind: string; title: string } | null>(null);
@@ -61,10 +62,18 @@ function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; co
 
   useEffect(() => {
     setVideo(null); setError(null); setWatched(false);
-    setFiles([]); setPlaying(null); setFileErr(null);
+    setFiles([]); setPlaying(null); setFileErr(null); setNoDirectVideo(false);
     fetchVideoAccess(sessionId)
       .then((v) => setVideo(v))
-      .catch((e) => setError(e instanceof Error ? e.message : "خطا"));
+      .catch((e) => {
+        const msg = e instanceof Error ? e.message : "خطا";
+        // فاز ۱۰۴ — نبودِ ویدیوی مستقیم خطا نیست؛ فایل‌های جلسه در همان صفحه پخش می‌شوند
+        if (msg.includes("ویدیویی") && msg.includes("ثبت نشده")) {
+          setNoDirectVideo(true);
+        } else {
+          setError(msg);
+        }
+      });
     fetchSessionFiles(courseId, sessionId).then(setFiles).catch(() => undefined);
   }, [sessionId, courseId]);
 
@@ -78,11 +87,16 @@ function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; co
       <Container maxWidth="md">
         <Stack direction="row" alignItems="center" spacing={1} mb={2}>
           <Typography variant="h6" fontWeight={800} color="#fff" flexGrow={1}>
-            {video?.title ?? "در حال بارگذاری ویدیو..."}
+            {video?.title ?? (noDirectVideo ? "فایل‌های جلسه" : "در حال بارگذاری ویدیو...")}
           </Typography>
           <Button variant="contained" size="small" onClick={onClose}>بستن ✕</Button>
         </Stack>
         {error && <Alert severity="error">{error}</Alert>}
+        {noDirectVideo && !error && (
+          <Alert severity="info">
+            ویدیوی مستقیمی برای این جلسه ثبت نشده است؛ ویدئو/صوت و فایل‌های این جلسه را از فهرست زیر پخش یا دانلود کنید.
+          </Alert>
+        )}
         {video && video.kind === "mp4" && (
           <Box component="video" controls autoPlay src={video.url}
             sx={{ width: "100%", borderRadius: 3, bgcolor: "#000", maxHeight: "72vh" }} />
@@ -157,7 +171,9 @@ function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; co
 
 function EpisodeRow({ ep, onPlay }: { ep: Episode; onPlay: (id: string) => void }) {
   const access = ep.access ?? (ep.is_free ? "free" : "locked");
-  const playable = ep.has_video && (access === "free" || access === "ready");
+  // فاز ۱۰۴ — جلسهٔ دارای فایل ویدئو/صوتِ بارگذاری‌شده (بدون video_url) هم قابل پخش است
+  const hasFiles = (ep.files_count ?? 0) > 0;
+  const playable = (ep.has_video || hasFiles) && (access === "free" || access === "ready");
   const lockedByDrip = access === "coming_soon";
   return (
     <Stack direction="row" alignItems="center" spacing={1.5}
@@ -178,7 +194,8 @@ function EpisodeRow({ ep, onPlay }: { ep: Episode; onPlay: (id: string) => void 
           {fa(ep.duration_minutes)} دقیقه
           {ep.is_free ? " • پیش‌نمایش رایگان" : ""}
           {lockedByDrip ? ` • در دسترس از ${fa(ep.release_after_days)} روز پس از خرید` : ""}
-          {!ep.has_video ? " • ویدیو به‌زودی" : ""}
+          {!ep.has_video && !hasFiles ? " • ویدیو به‌زودی" : ""}
+          {!ep.has_video && hasFiles ? ` • ${fa(ep.files_count ?? 0)} فایل جلسه` : ""}
         </Typography>
         {ep.description && (
           <Typography variant="caption" color="text.secondary" display="block" sx={{ lineHeight: 1.8 }}>
@@ -188,7 +205,7 @@ function EpisodeRow({ ep, onPlay }: { ep: Episode; onPlay: (id: string) => void 
       </Box>
       {playable && (
         <Button size="small" variant="outlined" onClick={() => onPlay(ep.id)}>
-          پخش
+          {ep.has_video ? "پخش" : "مشاهده جلسه"}
         </Button>
       )}
       {ep.watched && <Chip size="small" color="success" label="دیده شد" variant="outlined" />}

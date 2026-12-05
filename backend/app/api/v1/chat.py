@@ -1,15 +1,24 @@
-"""فاز ۵۲ - چت آنلاین داخلی: گفتگوی دو نفره + اتاق مشاورهٔ گروهی.
+"""فاز ۵۲ - چت آنلاین داخلی + فاز ۱۰۷ - ماژول پیام‌رسان رز (الگوی rosemassge).
 
 معماری:
-- REST برای تاریخچه/ارسال/خوانده‌شدن/صوت — منبع حقیقت همیشه دیتابیس است
-  (نگهداری دائمی پیام‌ها و صوت‌ها مطابق نیازمندی)؛
-- WebSocket (``/api/v2/chat/ws``) فقط لایهٔ زنده‌رسانی است: پیام تازه،
-  «در حال نوشتن…» و رسید خواندن؛ قطع WS به عملکرد آسیب نمی‌زند (fail-open
-  مثل بند ۶ ADR-05) — فرانت به‌صورت دوره‌ای sync می‌کند؛
+- REST برای تاریخچه/ارسال/خوانده‌شدن/صوت/فایل — منبع حقیقت همیشه دیتابیس است
+  (نگهداری دائمی پیام‌ها و رسانه‌ها مطابق نیازمندی)؛
+- WebSocket (``/api/v2/chat/ws``) لایهٔ زنده‌رسانی: پیام تازه، «در حال نوشتن…»،
+  رسید خواندن، به‌روزرسانی پیام (ویرایش/حذف/سنجاق) و سیگنالینگ تماس
+  صوتی/تصویری WebRTC؛ قطع WS به عملکرد آسیب نمی‌زند (fail-open) — فرانت
+  به‌صورت دوره‌ای sync می‌کند؛
 - پیام صوتی: آپلود multipart (ogg/webm؛ سقف ۵ مگابایت) → ذخیرهٔ bytea در
   messages.media_data → پخش از ``GET /chat/media/{message_id}`` با احراز
   عضویت؛
-- دعوت به مشاوره: افزودن عضو به گفتگو (dm → group) با پیام سیستمی.
+- فایل ضمیمه (فاز ۱۰۷): تصویر/ویدئو/سند تا ۱۰۰ مگابایت → خط لولهٔ B39
+  (حذف فرادادهٔ تصویر + اسکن AV؛ فایل مشکوک ارسال نمی‌شود) → ذخیره‌ساز
+  پلاگین‌پذیر ADR-04 با ``file_key`` → دانلود از ``GET /chat/files/{id}``؛
+- گروه و کانال (فاز ۱۰۷): نقش owner/admin/member؛ کانال فقط مدیران پیام
+  می‌گذارند؛ تغییر نام/توضیحات و افزودن/حذف/ارتقای عضو با نقش مدیریت؛
+- پاسخ، فوروارد، ویرایش، حذف نرم و سنجاق پیام (فاز ۱۰۷)؛
+- حضور آنلاین: اتصال WS در ``ConnectionManager`` + ``users.last_seen_at``؛
+- تماس صوتی/تصویری تک‌نفره و گروهی (mesh): رلهٔ سیگنال‌های SDP/ICE بین
+  اعضای اتاق روی همان WS + پیام سیستمی تاریخچهٔ تماس در پایان.
 
 نکتهٔ مسیر: کلاینت‌های v2 همین روت‌ها را زیر /api/v2 می‌بینند (سوارشدن
 دوبارهٔ روترها در main.py)؛ WebSocket نیز زیر همان پیشوند سرو می‌شود.
@@ -22,24 +31,32 @@ from datetime import datetime, timezone
 from fastapi import (
     APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, WebSocket, WebSocketDisconnect,
 )
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
+from app.core.config import get_settings
 from app.core.security import decode_access_token
 from app.db.session import SessionLocal, get_db
 from app.models.chat import (
+    FILE_MAX_BYTES,
     TEXT_MAX_LEN,
     VOICE_MAX_BYTES,
     Conversation,
     ConversationKind,
     ConversationMember,
+    MemberRole,
     Message,
     MessageKind,
 )
 from app.models.user import User, UserStatus
+from app.services import av_scan
+from app.services import file_storage as fs
+from app.services import object_storage as objstore
 from app.services.audit import record_audit
+from app.services.image_sanitizer import strip_image_metadata
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
@@ -49,6 +66,25 @@ def _utcnow() -> datetime:
 
 # mime مجاز برای پیام صوتی (فاز ۶۱: بارگذاری فایل صوتی هم مسیر همین پایان‌گاه است)
 VOICE_MIMES = ("audio/webm", "audio/ogg", "audio/mpeg", "audio/mp4", "audio/wav", "audio/x-wav", "audio/x-m4a", "audio/aac", "audio/3gpp")
+
+# فاز ۱۰۷ — پیوست فهرست مجاز فایل پیام‌رسان: هر نوعی جز اجرایی‌های خطرناک
+# خط لولهٔ اسکن (B39) تشخیص بدافزار می‌دهد؛ این پیوست فقط فرمت‌های رایج
+# رسانه‌ای/اداری را «آگاهانه مجاز» ثبت می‌کند تا فیلتر پسوند بستر پایه
+# قرنطینهٔ بی‌دلیل نداشته باشد.
+CHAT_EXTRA_MIMES = (
+    "video/mp4", "video/webm", "video/quicktime",
+    "audio/mpeg", "audio/mp4", "audio/wav", "audio/ogg", "audio/aac",
+    "image/png", "image/jpeg", "image/gif", "image/webp", "image/svg+xml",
+    "text/plain", "text/csv", "text/vtt",
+    "application/pdf", "application/json", "application/zip",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "application/octet-stream",
+)
 
 
 # ---------------------------------------------------------------------------
@@ -71,6 +107,9 @@ class ConnectionManager:
                 conns.discard(ws)
                 if not conns:
                     self._conns.pop(user_id, None)
+
+    def online_ids(self) -> set[uuid.UUID]:
+        return set(self._conns.keys())
 
     async def push_to_users(self, user_ids: set[uuid.UUID], payload: dict) -> None:
         data = json.dumps(payload, ensure_ascii=False)
@@ -107,8 +146,34 @@ def _require_membership(db: Session, conversation_id: uuid.UUID, user: User) -> 
     return m
 
 
+def _require_manage(db: Session, conversation_id: uuid.UUID, user: User) -> ConversationMember:
+    m = _require_membership(db, conversation_id, user)
+    if m.role not in MemberRole.MANAGE:
+        raise HTTPException(status_code=403, detail="فقط مدیران گروه/کانال این کار را می‌توانند انجام دهند")
+    return m
+
+
+def _require_can_post(db: Session, conversation_id: uuid.UUID, user: User, conv: Conversation) -> ConversationMember:
+    """ارسال پیام: عضو معمولی در گروه بله، در کانال فقط مدیران (فاز ۱۰۷)."""
+    m = _require_membership(db, conversation_id, user)
+    if conv.kind == ConversationKind.CHANNEL and m.role not in MemberRole.MANAGE:
+        raise HTTPException(status_code=403, detail="در کانال فقط مدیران می‌توانند پیام بگذارند")
+    return m
+
+
+def _member_or_404(db: Session, conversation_id: uuid.UUID, raw_user_id: str) -> User:
+    try:
+        uid = uuid.UUID(raw_user_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="شناسهٔ کاربر نامعتبر است")
+    target = db.get(User, uid)
+    if target is None or target.status != UserStatus.ACTIVE:
+        raise HTTPException(status_code=404, detail="کاربر یافت نشد یا فعال نیست")
+    return target
+
+
 def _conv_member_users(db: Session, convs: list[Conversation], me: User) -> dict:
-    """شناسنامهٔ اعضا (batch) برای serialize لیست گفتگوها."""
+    """شناسنامهٔ اعضا (batch) برای serialize لیست گفتگوها + نقش/خواندن/حضور."""
     user_ids: set[uuid.UUID] = set()
     for c in convs:
         for m in c.members:
@@ -116,9 +181,12 @@ def _conv_member_users(db: Session, convs: list[Conversation], me: User) -> dict
     users = db.scalars(select(User).where(User.id.in_(user_ids))).all() if user_ids else []
     uinfo = {u.id: u for u in users}
 
-    # آخرین پیام هر گفتگو + شمارندهٔ نخوانده‌ها
+    online = manager.online_ids()
+
+    # آخرین پیام هر گفتگو + شمارندهٔ نخوانده‌ها + زمان آخرین خواندن هر عضو
     last_msgs: dict[uuid.UUID, Message | None] = {}
     unread: dict[uuid.UUID, int] = {}
+    last_read_at: dict[uuid.UUID, datetime | None] = {}
     for c in convs:
         my = next((m for m in c.members if m.user_id == me.id), None)
         q = select(Message).where(Message.conversation_id == c.id)
@@ -132,6 +200,7 @@ def _conv_member_users(db: Session, convs: list[Conversation], me: User) -> dict
                         Message.conversation_id == c.id,
                         Message.created_at > last_read.created_at,
                         Message.sender_id != me.id,
+                        Message.is_deleted.is_(False),
                     )
                 ) or 0
             else:
@@ -141,19 +210,51 @@ def _conv_member_users(db: Session, convs: list[Conversation], me: User) -> dict
                 select(func.count()).select_from(Message).where(
                     Message.conversation_id == c.id,
                     Message.sender_id != me.id,
+                    Message.is_deleted.is_(False),
                 )
             ) or 0
-    return {"users": uinfo, "last": last_msgs, "unread": unread}
+        # زمان آخرین خواندن همهٔ اعضا (تیک خواندن پیام‌های من)
+        for m in c.members:
+            if m.last_read_message_id is not None:
+                lr = db.get(Message, m.last_read_message_id)
+                last_read_at[(c.id, m.user_id)] = lr.created_at if lr else None
+            else:
+                last_read_at[(c.id, m.user_id)] = None
+    return {"users": uinfo, "last": last_msgs, "unread": unread, "read_at": last_read_at, "online": online}
 
 
-def _serialize_member(m: ConversationMember, uinfo: dict) -> dict:
+def _serialize_member(m: ConversationMember, uinfo: dict, ctx: dict | None = None, conv_id: uuid.UUID | None = None) -> dict:
     u = uinfo.get(m.user_id)
+    online = False
+    last_read_at = None
+    if ctx is not None and conv_id is not None:
+        online = m.user_id in ctx["online"]
+        last_read_at = ctx["read_at"].get((conv_id, m.user_id))
+        if last_read_at is not None:
+            last_read_at = last_read_at.isoformat()
     return {
         "user_id": str(m.user_id),
         "username": u.username if u else None,
         "display_name": u.display_name if u else None,
         "roles": sorted(r.code for r in u.roles) if u else [],
+        "role": m.role,
+        "online": online,
+        "last_seen_at": u.last_seen_at.isoformat() if u and u.last_seen_at else None,
+        "last_read_at": last_read_at,
     }
+
+
+def _pinned_message(db: Session, conversation_id: uuid.UUID) -> Message | None:
+    return db.scalars(
+        select(Message)
+        .where(
+            Message.conversation_id == conversation_id,
+            Message.pinned_at.is_not(None),
+            Message.is_deleted.is_(False),
+        )
+        .order_by(Message.pinned_at.desc())
+        .limit(1)
+    ).first()
 
 
 def _serialize_conversation(db: Session, c: Conversation, me: User, ctx: dict) -> dict:
@@ -177,15 +278,30 @@ def _serialize_conversation(db: Session, c: Conversation, me: User, ctx: dict) -
             "sender_name": sender.display_name if sender else None,
             "created_at": last.created_at.isoformat(),
         }
+    my_member = next((m for m in c.members if m.user_id == me.id), None)
+    pinned = _pinned_message(db, c.id)
+    pinned_out = None
+    if pinned is not None:
+        psender = uinfo.get(pinned.sender_id)
+        pinned_out = {
+            "id": str(pinned.id),
+            "kind": pinned.kind,
+            "body": pinned.body,
+            "sender_name": psender.display_name if psender else None,
+            "created_at": pinned.created_at.isoformat(),
+        }
     return {
         "id": str(c.id),
         "kind": c.kind,
         "title": title,
-        "members": [_serialize_member(m, uinfo) for m in c.members],
+        "description": c.description,
+        "members": [_serialize_member(m, uinfo, ctx, c.id) for m in c.members],
+        "my_role": my_member.role if my_member else MemberRole.MEMBER,
         "unread": ctx["unread"].get(c.id, 0),
         "last_message": last_out,
         "last_message_at": c.last_message_at.isoformat() if c.last_message_at else None,
         "created_at": c.created_at.isoformat(),
+        "pinned_message": pinned_out,
     }
 
 
@@ -195,10 +311,14 @@ def _serialize_message(m: Message, uinfo: dict) -> dict:
         "id": str(m.id),
         "conversation_id": str(m.conversation_id),
         "kind": m.kind,
-        "body": m.body,
+        "body": None if m.is_deleted else m.body,
         "sender_id": str(m.sender_id) if m.sender_id else None,
         "sender_name": sender.display_name if sender else "سامانه",
         "created_at": m.created_at.isoformat(),
+        "edited_at": m.edited_at.isoformat() if m.edited_at else None,
+        "is_deleted": bool(m.is_deleted),
+        "pinned": bool(m.pinned_at),
+        "forwarded_from": m.forwarded_from,
     }
     if m.kind == MessageKind.VOICE:
         out["media"] = {
@@ -207,7 +327,33 @@ def _serialize_message(m: Message, uinfo: dict) -> dict:
             "duration_ms": m.media_duration_ms,
             "url": f"/api/v2/chat/media/{m.id}",
         }
+    if m.kind in (MessageKind.IMAGE, MessageKind.VIDEO, MessageKind.FILE):
+        out["file"] = {
+            "name": m.file_name,
+            "mime": m.file_mime,
+            "bytes": int(m.file_bytes or 0),
+            "url": f"/api/v2/chat/files/{m.id}",
+        }
+    if m.reply_to_id is not None:
+        r = m.reply_to
+        rsender = uinfo.get(r.sender_id) if r is not None else None
+        out["reply_to"] = (
+            {
+                "id": str(r.id),
+                "kind": r.kind,
+                "body": r.body if r.kind == MessageKind.TEXT else (r.file_name or "رسانه"),
+                "sender_name": rsender.display_name if rsender else None,
+            }
+            if r is not None and not r.is_deleted
+            else {"id": str(m.reply_to_id), "kind": "deleted", "body": None, "sender_name": None}
+        )
     return out
+
+
+def _load_uinfo(db: Session, ids: set) -> dict:
+    if not ids:
+        return {}
+    return {u.id: u for u in db.scalars(select(User).where(User.id.in_(ids))).all()}
 
 
 async def _broadcast_message(db: Session, msg: Message, conv: Conversation, exclude: set[uuid.UUID] | None = None) -> None:
@@ -215,8 +361,7 @@ async def _broadcast_message(db: Session, msg: Message, conv: Conversation, excl
     targets = _member_ids(db, conv.id)
     if exclude:
         targets -= exclude
-    uinfo_rows = db.scalars(select(User).where(User.id.in_(targets | {msg.sender_id}))).all() if targets else []
-    uinfo = {u.id: u for u in uinfo_rows}
+    uinfo = _load_uinfo(db, targets | {msg.sender_id})
     payload = {
         "type": "message",
         "conversation_id": str(conv.id),
@@ -225,16 +370,40 @@ async def _broadcast_message(db: Session, msg: Message, conv: Conversation, excl
     await manager.push_to_users(targets, payload)
 
 
+async def _broadcast_conv_event(db: Session, conv: Conversation, event_type: str, extra: dict | None = None) -> None:
+    """زنده‌رسانی تغییر ساختار گفتگو (اعضا/عنوان/سنجاق/ویرایش پیام)."""
+    payload = {"type": event_type, "conversation_id": str(conv.id)}
+    if extra:
+        payload.update(extra)
+    await manager.push_to_users(_member_ids(db, conv.id), payload)
+
+
+# ---------------------------------------------------------------------------
+# مدل‌های درخواست
+# ---------------------------------------------------------------------------
 class StartConversationRequest(BaseModel):
     peer_id: str = Field(min_length=36, max_length=36)
 
 
+class CreateGroupRequest(BaseModel):
+    kind: str = Field(pattern="^(group|channel)$")
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=1000)
+    member_ids: list[str] = Field(default_factory=list, max_length=100)
+
+
+class ConversationUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    description: str | None = Field(default=None, max_length=1000)
+
+
 class TextMessageRequest(BaseModel):
     body: str = Field(min_length=1, max_length=TEXT_MAX_LEN)
+    reply_to_id: str | None = Field(default=None, max_length=36)
 
 
 class InviteRequest(BaseModel):
-    user_ids: list[str] = Field(min_length=1, max_length=10)
+    user_ids: list[str] = Field(min_length=1, max_length=100)
     note: str | None = Field(default=None, max_length=500)
 
 
@@ -242,6 +411,29 @@ class ReadRequest(BaseModel):
     message_id: str
 
 
+class AddMembersRequest(BaseModel):
+    user_ids: list[str] = Field(min_length=1, max_length=100)
+
+
+class MemberRoleUpdate(BaseModel):
+    role: str = Field(pattern="^(admin|member)$")
+
+
+class MessageEdit(BaseModel):
+    body: str = Field(min_length=1, max_length=TEXT_MAX_LEN)
+
+
+class ForwardRequest(BaseModel):
+    conversation_ids: list[str] = Field(min_length=1, max_length=20)
+
+
+class NoteRequest(BaseModel):
+    note: str | None = Field(default=None, max_length=500)
+
+
+# ---------------------------------------------------------------------------
+# گفتگوها
+# ---------------------------------------------------------------------------
 @router.get("/conversations")
 def list_conversations(
     db: Session = Depends(get_db),
@@ -306,6 +498,270 @@ def start_conversation(
     return _serialize_conversation(db, conv, actor, ctx)
 
 
+@router.post("/conversations/group", status_code=201)
+def create_group_or_channel(
+    payload: CreateGroupRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """ساخت گروه یا کانال (فاز ۱۰۷) — سازنده owner؛ اعضای اولیه اختیاری."""
+    conv = Conversation(
+        kind=payload.kind,
+        title=payload.title.strip(),
+        description=(payload.description or "").strip() or None,
+        created_by_id=actor.id,
+    )
+    db.add(conv)
+    db.flush()
+    db.add(ConversationMember(
+        conversation_id=conv.id, user_id=actor.id,
+        role=MemberRole.OWNER, last_read_message_id=None,
+    ))
+    added: list[User] = []
+    for raw in payload.member_ids[:100]:
+        try:
+            uid = uuid.UUID(raw)
+        except ValueError:
+            continue
+        if uid == actor.id:
+            continue
+        target = db.get(User, uid)
+        if target is not None and target.status == UserStatus.ACTIVE and db.get(ConversationMember, (conv.id, uid)) is None:
+            db.add(ConversationMember(conversation_id=conv.id, user_id=uid, invited_by_id=actor.id))
+            added.append(target)
+    body = "کانال ساخته شد" if payload.kind == ConversationKind.CHANNEL else "گروه ساخته شد"
+    sys_msg = Message(
+        conversation_id=conv.id, kind=MessageKind.SYSTEM,
+        body=f"{actor.display_name} {body}: «{conv.title}»", created_at=_utcnow(),
+    )
+    conv.last_message_at = sys_msg.created_at
+    db.add(sys_msg)
+    db.commit()
+    record_audit(
+        db, action="chat.group_created", actor_user_id=actor.id,
+        entity_type="conversation", entity_id=str(conv.id),
+        detail={"kind": conv.kind, "title": conv.title, "members": len(added) + 1},
+    )
+    ctx = _conv_member_users(db, [conv], actor)
+    return _serialize_conversation(db, conv, actor, ctx)
+
+
+@router.get("/conversations/{conversation_id}")
+def conversation_detail(
+    conversation_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    _require_membership(db, conversation_id, actor)
+    conv = db.get(Conversation, conversation_id)
+    ctx = _conv_member_users(db, [conv], actor)
+    return _serialize_conversation(db, conv, actor, ctx)
+
+
+@router.patch("/conversations/{conversation_id}")
+async def update_conversation(
+    conversation_id: uuid.UUID,
+    payload: ConversationUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """ویرایش نام/توضیحات گروه یا کانال (فقط مدیران)."""
+    _require_manage(db, conversation_id, actor)
+    conv = db.get(Conversation, conversation_id)
+    if payload.title is not None:
+        conv.title = payload.title.strip()
+    if payload.description is not None:
+        conv.description = payload.description.strip() or None
+    sys_body = f"{actor.display_name} مشخصات «{conv.title}» را به‌روزرسانی کرد"
+    sys_msg = Message(conversation_id=conv.id, kind=MessageKind.SYSTEM, body=sys_body, created_at=_utcnow())
+    conv.last_message_at = sys_msg.created_at
+    db.add(sys_msg)
+    db.commit()
+    await _broadcast_conv_event(db, conv, "conversation-updated")
+    ctx = _conv_member_users(db, [conv], actor)
+    return _serialize_conversation(db, conv, actor, ctx)
+
+
+# ---------------------------------------------------------------------------
+# عضویت
+# ---------------------------------------------------------------------------
+async def _add_members_and_notify(db: Session, conv: Conversation, targets: list[User], actor: User, note: str | None) -> list[User]:
+    added: list[User] = []
+    for target in targets:
+        if db.get(ConversationMember, (conv.id, target.id)) is None:
+            db.add(ConversationMember(
+                conversation_id=conv.id, user_id=target.id, invited_by_id=actor.id,
+            ))
+            added.append(target)
+    if not added:
+        raise HTTPException(status_code=409, detail="این کاربران از قبل عضو گفتگو هستند")
+
+    was_dm = conv.kind == ConversationKind.DM
+    conv.kind = ConversationKind.GROUP if conv.kind == ConversationKind.DM else conv.kind
+    names = "، ".join(u.display_name for u in added)
+    sys_body = f"{actor.display_name} {names} را اضافه کرد"
+    if note:
+        sys_body += f" — {note}"
+    sys_msg = Message(
+        conversation_id=conv.id, kind=MessageKind.SYSTEM,
+        body=sys_body, created_at=_utcnow(),
+    )
+    conv.last_message_at = sys_msg.created_at
+    db.add(sys_msg)
+    db.commit()
+
+    old_members = _member_ids(db, conv.id) - {a.id for a in added}
+    uinfo = _load_uinfo(db, old_members)
+    await manager.push_to_users(old_members, {
+        "type": "message",
+        "conversation_id": str(conv.id),
+        "message": _serialize_message(sys_msg, uinfo),
+    })
+    await manager.push_to_users({a.id for a in added} | {actor.id}, {
+        "type": "conversation-updated",
+        "conversation_id": str(conv.id),
+    })
+    record_audit(
+        db, action="chat.member_added", actor_user_id=actor.id,
+        entity_type="conversation", entity_id=str(conv.id),
+        detail={"added": [str(a.id) for a in added], "kind": conv.kind},
+    )
+    return added
+
+
+@router.post("/conversations/{conversation_id}/members", status_code=201)
+async def add_members(
+    conversation_id: uuid.UUID,
+    payload: AddMembersRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """افزودن عضو به گروه/کانال (مدیران) یا به dm (هر عضو → تبدیل به گروه)."""
+    conv = db.get(Conversation, conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
+    me = _require_membership(db, conversation_id, actor)
+    if conv.kind != ConversationKind.DM and me.role not in MemberRole.MANAGE:
+        raise HTTPException(status_code=403, detail="فقط مدیران گروه/کانال می‌توانند عضو اضافه کنند")
+    targets: list[User] = []
+    for raw in payload.user_ids[:100]:
+        targets.append(_member_or_404(db, conversation_id, raw))
+    added = await _add_members_and_notify(db, conv, targets, actor, None)
+    ctx = _conv_member_users(db, [conv], actor)
+    return {
+        "conversation": _serialize_conversation(db, conv, actor, ctx),
+        "added": [{"id": str(a.id), "display_name": a.display_name} for a in added],
+    }
+
+
+@router.post("/conversations/{conversation_id}/invite")
+async def invite_to_conversation(
+    conversation_id: uuid.UUID,
+    payload: InviteRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """دعوت یک/چند نفر دیگر به گفتگو (سازگار با فاز ۵۲ — dm به گروه تبدیل می‌شود)."""
+    conv = db.get(Conversation, conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
+    _require_membership(db, conversation_id, actor)
+    targets: list[User] = []
+    for raw in payload.user_ids[:100]:
+        targets.append(_member_or_404(db, conversation_id, raw))
+    added = await _add_members_and_notify(db, conv, targets, actor, payload.note)
+    ctx = _conv_member_users(db, [conv], actor)
+    return {
+        "conversation": _serialize_conversation(db, conv, actor, ctx),
+        "added": [{"id": str(a.id), "display_name": a.display_name} for a in added],
+        "was_dm": True,
+    }
+
+
+@router.delete("/conversations/{conversation_id}/members/{user_id}", status_code=204)
+async def remove_member(
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> Response:
+    """حذف عضو (مدیران) یا خروج خودِ عضو از گروه/کانال. سازنده نمی‌تواند خارج شود."""
+    conv = db.get(Conversation, conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
+    me = _require_membership(db, conversation_id, actor)
+    target_member = db.get(ConversationMember, (conversation_id, user_id))
+    if target_member is None:
+        raise HTTPException(status_code=404, detail="این کاربر عضو گفتگو نیست")
+    is_self = user_id == actor.id
+    if not is_self and me.role not in MemberRole.MANAGE:
+        raise HTTPException(status_code=403, detail="فقط مدیران می‌توانند عضو حذف کنند")
+    if target_member.role == MemberRole.OWNER:
+        raise HTTPException(status_code=403, detail="سازندهٔ گروه/کانال قابل حذف یا خروج نیست؛ ابتدا نقش مدیر بدهید و سپس خارج شوید")
+    target_user = db.get(User, user_id)
+    db.delete(target_member)
+    sys_msg = Message(
+        conversation_id=conversation_id, kind=MessageKind.SYSTEM,
+        created_at=_utcnow(),
+        body=(
+            f"{target_user.display_name} گروه/کانال را ترک کرد"
+            if is_self else f"{actor.display_name} {target_user.display_name} را حذف کرد"
+        ),
+    )
+    conv.last_message_at = sys_msg.created_at
+    db.add(sys_msg)
+    db.commit()
+    await _broadcast_conv_event(db, conv, "conversation-updated")
+    return Response(status_code=204)
+
+
+@router.patch("/conversations/{conversation_id}/members/{user_id}")
+async def change_member_role(
+    conversation_id: uuid.UUID,
+    user_id: uuid.UUID,
+    payload: MemberRoleUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """ارتقا/تنزل نقش عضو (فقط سازنده) — admin می‌تواند در کانال پیام بگذارد."""
+    conv = db.get(Conversation, conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
+    me = _require_membership(db, conversation_id, actor)
+    if me.role != MemberRole.OWNER:
+        raise HTTPException(status_code=403, detail="فقط سازندهٔ گروه/کانال نقش‌ها را تغییر می‌دهد")
+    target = db.get(ConversationMember, (conversation_id, user_id))
+    if target is None:
+        raise HTTPException(status_code=404, detail="این کاربر عضو گفتگو نیست")
+    if target.role == MemberRole.OWNER:
+        raise HTTPException(status_code=422, detail="نقش سازنده قابل تغییر نیست")
+    target.role = payload.role
+    target_user = db.get(User, user_id)
+    db.add(Message(
+        conversation_id=conversation_id, kind=MessageKind.SYSTEM, created_at=_utcnow(),
+        body=f"{target_user.display_name} «{('مدیر' if payload.role == 'admin' else 'عضو')}» شد",
+    ))
+    db.commit()
+    await _broadcast_conv_event(db, conv, "conversation-updated")
+    return {"user_id": str(user_id), "role": target.role}
+
+
+# ---------------------------------------------------------------------------
+# پیام‌ها
+# ---------------------------------------------------------------------------
+def _resolve_reply(db: Session, conversation_id: uuid.UUID, reply_to_id: str | None) -> uuid.UUID | None:
+    if not reply_to_id:
+        return None
+    try:
+        rid = uuid.UUID(reply_to_id)
+    except ValueError:
+        raise HTTPException(status_code=422, detail="شناسهٔ پیام پاسخ نامعتبر است")
+    target = db.get(Message, rid)
+    if target is None or target.conversation_id != conversation_id:
+        raise HTTPException(status_code=404, detail="پیام موردنظر برای پاسخ یافت نشد")
+    return rid
+
+
 @router.get("/conversations/{conversation_id}/messages")
 def list_messages(
     conversation_id: uuid.UUID,
@@ -327,7 +783,7 @@ def list_messages(
     rows = db.scalars(q.order_by(Message.created_at.desc()).limit(limit)).all()
     rows = list(reversed(rows))
     sender_ids = {m.sender_id for m in rows if m.sender_id is not None}
-    uinfo = {u.id: u for u in db.scalars(select(User).where(User.id.in_(sender_ids))).all()} if sender_ids else {}
+    uinfo = _load_uinfo(db, sender_ids)
     return {"items": [_serialize_message(m, uinfo) for m in rows]}
 
 
@@ -338,13 +794,16 @@ async def send_text(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ) -> dict:
-    _require_membership(db, conversation_id, actor)
     conv = db.get(Conversation, conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
+    _require_can_post(db, conversation_id, actor, conv)
     msg = Message(
         conversation_id=conversation_id,
         sender_id=actor.id,
         kind=MessageKind.TEXT,
         body=payload.body.strip(),
+        reply_to_id=_resolve_reply(db, conversation_id, payload.reply_to_id),
         created_at=_utcnow(),
     )
     conv.last_message_at = msg.created_at
@@ -366,8 +825,10 @@ async def send_voice(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ) -> dict:
-    _require_membership(db, conversation_id, actor)
     conv = db.get(Conversation, conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
+    _require_can_post(db, conversation_id, actor, conv)
 
     mime = (file.content_type or "").split(";")[0].strip().lower()
     if mime not in VOICE_MIMES:
@@ -398,6 +859,75 @@ async def send_voice(
     return _serialize_message(msg, {actor.id: actor})
 
 
+def _guess_chat_kind(name: str, mime: str) -> str:
+    ext = name.lower().rsplit(".", 1)[-1] if "." in name else ""
+    if mime.startswith("image/") or ext in ("png", "jpg", "jpeg", "gif", "webp", "svg"):
+        return MessageKind.IMAGE
+    if mime.startswith("video/") or ext in ("mp4", "webm", "mov", "m4v", "mkv"):
+        return MessageKind.VIDEO
+    return MessageKind.FILE
+
+
+@router.post("/conversations/{conversation_id}/files", status_code=201)
+async def send_file_message(
+    conversation_id: uuid.UUID,
+    file: UploadFile = File(...),
+    caption: str | None = Form(default=None),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """ارسال فایل ضمیمه (تصویر/ویدئو/سند) — خط لولهٔ B39: حذف فرادادهٔ تصویر +
+    اسکن AV (مشکوک → ارسال نمی‌شود) + ذخیره‌ساز پلاگین‌پذیر ADR-04."""
+    conv = db.get(Conversation, conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
+    _require_can_post(db, conversation_id, actor, conv)
+
+    mime = (file.content_type or "application/octet-stream").split(";")[0].strip().lower()
+    name = (file.filename or "بدون‌نام")[:255]
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="فایل خالی است")
+    if len(data) > FILE_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="حجم فایل بیش از ۱۰۰ مگابایت است")
+
+    data, _stripped = strip_image_metadata(data, mime)
+    settings = get_settings()
+    allowed = list(settings.allowed_mime_list) + list(CHAT_EXTRA_MIMES)
+    scan = av_scan.scan_bytes(name, mime, data, allowed)
+    if scan.status == "quarantined":
+        raise HTTPException(status_code=422, detail="فایل مشکوک تشخیص داده شد و ارسال نشد (اسکن امنیتی)")
+
+    provider, storage_key, sha, _fallback = objstore.store(data, settings)
+    kind = _guess_chat_kind(name, mime)
+    msg = Message(
+        conversation_id=conversation_id,
+        sender_id=actor.id,
+        kind=kind,
+        body=(caption or "").strip()[:TEXT_MAX_LEN] or None,
+        file_key=storage_key,
+        file_provider=provider,
+        file_name=name,
+        file_mime=mime,
+        file_bytes=len(data),
+        created_at=_utcnow(),
+    )
+    conv.last_message_at = msg.created_at
+    db.add(msg)
+    member = db.get(ConversationMember, (conversation_id, actor.id))
+    if member:
+        member.last_read_message_id = msg.id
+    db.commit()
+    record_audit(
+        db, action="chat.file_sent", actor_user_id=actor.id,
+        entity_type="message", entity_id=str(msg.id),
+        detail={"name": name, "mime": mime, "size": len(data), "sha256": sha[:16],
+                "storage": provider, "kind": kind},
+    )
+    await _broadcast_message(db, msg, conv)
+    return _serialize_message(msg, {actor.id: actor})
+
+
 @router.get("/media/{message_id}")
 def get_media(
     message_id: uuid.UUID,
@@ -414,6 +944,202 @@ def get_media(
         media_type=msg.media_mime or "application/octet-stream",
         headers={"Cache-Control": "private, max-age=31536000, immutable"},
     )
+
+
+@router.get("/files/{message_id}")
+def get_message_file(
+    message_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> Response:
+    """دانلود/پخش فایل ضمیمهٔ پیام — فقط اعضای گفتگو؛ تصویر/ویدئو inline."""
+    msg = db.get(Message, message_id)
+    if msg is None or msg.kind not in (MessageKind.IMAGE, MessageKind.VIDEO, MessageKind.FILE) or not msg.file_key:
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    _require_membership(db, msg.conversation_id, actor)
+    settings = get_settings()
+    inline = msg.kind in (MessageKind.IMAGE, MessageKind.VIDEO)
+    try:
+        if msg.file_provider == "s3":
+            data = objstore.open_bytes(settings.upload_dir, "s3", msg.file_key, settings)
+            headers = {"Cache-Control": "private, max-age=31536000, immutable"}
+            if inline:
+                headers["Content-Disposition"] = "inline"
+            return Response(content=data, media_type=msg.file_mime or "application/octet-stream", headers=headers)
+        path = fs.storage_path(settings.upload_dir, msg.file_key)
+        return FileResponse(
+            path,
+            media_type=msg.file_mime or "application/octet-stream",
+            filename=msg.file_name,
+            headers={"Cache-Control": "private, max-age=31536000, immutable"} | ({"Content-Disposition": "inline"} if inline else {}),
+        )
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="محتوای فایل در فضای ذخیره‌سازی یافت نشد")
+    except Exception:
+        raise HTTPException(status_code=502, detail="خواندن از سرویس ذخیره‌سازی ممکن نشد")
+
+
+def _can_touch_message(db: Session, msg: Message, actor: User) -> None:
+    """ویرایش/حذف: فرستنده یا مدیر گروه/کانال."""
+    if msg.sender_id == actor.id:
+        return
+    m = db.get(ConversationMember, (msg.conversation_id, actor.id))
+    if m is None or m.role not in MemberRole.MANAGE:
+        raise HTTPException(status_code=403, detail="فقط فرستنده یا مدیر می‌تواند این پیام را تغییر دهد")
+
+
+@router.patch("/messages/{message_id}")
+async def edit_message(
+    message_id: uuid.UUID,
+    payload: MessageEdit,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """ویرایش متن پیام — فقط فرستنده و فقط پیام متنی."""
+    msg = db.get(Message, message_id)
+    if msg is None or msg.is_deleted:
+        raise HTTPException(status_code=404, detail="پیام یافت نشد")
+    if msg.kind != MessageKind.TEXT:
+        raise HTTPException(status_code=422, detail="فقط پیام متنی قابل ویرایش است")
+    if msg.sender_id != actor.id:
+        raise HTTPException(status_code=403, detail="فقط فرستنده می‌تواند پیام را ویرایش کند")
+    msg.body = payload.body.strip()
+    msg.edited_at = _utcnow()
+    conv = db.get(Conversation, msg.conversation_id)
+    db.commit()
+    await _broadcast_conv_event(db, conv, "message-updated", {"message_id": str(msg.id)})
+    return _serialize_message(msg, {actor.id: actor})
+
+
+@router.delete("/messages/{message_id}", status_code=204)
+async def delete_message(
+    message_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> Response:
+    """حذف نرم پیام — فرستنده یا مدیر گروه/کانال؛ ردیف برای تاریخچه می‌ماند."""
+    msg = db.get(Message, message_id)
+    if msg is None or msg.is_deleted:
+        raise HTTPException(status_code=404, detail="پیام یافت نشد")
+    if msg.kind == MessageKind.SYSTEM:
+        raise HTTPException(status_code=422, detail="پیام سیستمی قابل حذف نیست")
+    _can_touch_message(db, msg, actor)
+    msg.is_deleted = True
+    msg.pinned_at = None
+    conv = db.get(Conversation, msg.conversation_id)
+    db.commit()
+    await _broadcast_conv_event(db, conv, "message-updated", {"message_id": str(msg.id)})
+    return Response(status_code=204)
+
+
+@router.post("/messages/{message_id}/pin")
+async def pin_message(
+    message_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """سنجاق پیام — مدیر گروه/کانال؛ در dm هر عضو می‌تواند سنجاق کند."""
+    msg = db.get(Message, message_id)
+    if msg is None or msg.is_deleted:
+        raise HTTPException(status_code=404, detail="پیام یافت نشد")
+    conv = db.get(Conversation, msg.conversation_id)
+    me = _require_membership(db, msg.conversation_id, actor)
+    if conv.kind != ConversationKind.DM and me.role not in MemberRole.MANAGE:
+        raise HTTPException(status_code=403, detail="فقط مدیران می‌توانند پیام را سنجاق کنند")
+    msg.pinned_at = _utcnow()
+    conv.last_message_at = msg.pinned_at
+    db.add(Message(
+        conversation_id=msg.conversation_id, kind=MessageKind.SYSTEM, created_at=_utcnow(),
+        body=f"{actor.display_name} یک پیام را سنجاق کرد",
+    ))
+    db.commit()
+    await _broadcast_conv_event(db, conv, "message-updated", {"message_id": str(msg.id)})
+    return {"message_id": str(msg.id), "pinned": True}
+
+
+@router.delete("/messages/{message_id}/pin", status_code=204)
+async def unpin_message(
+    message_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> Response:
+    msg = db.get(Message, message_id)
+    if msg is None or msg.pinned_at is None:
+        raise HTTPException(status_code=404, detail="پیام سنجاق‌شده یافت نشد")
+    conv = db.get(Conversation, msg.conversation_id)
+    me = _require_membership(db, msg.conversation_id, actor)
+    if conv.kind != ConversationKind.DM and me.role not in MemberRole.MANAGE:
+        raise HTTPException(status_code=403, detail="فقط مدیران می‌توانند سنجاق را بردارند")
+    msg.pinned_at = None
+    db.commit()
+    await _broadcast_conv_event(db, conv, "message-updated", {"message_id": str(msg.id)})
+    return Response(status_code=204)
+
+
+@router.post("/messages/{message_id}/forward", status_code=201)
+async def forward_message(
+    message_id: uuid.UUID,
+    payload: ForwardRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """فوروارد پیام به گفتگوهای دیگر — متن و فایل (ارجاع به همان storage_key)."""
+    msg = db.get(Message, message_id)
+    if msg is None or msg.is_deleted:
+        raise HTTPException(status_code=404, detail="پیام یافت نشد")
+    if msg.kind == MessageKind.SYSTEM:
+        raise HTTPException(status_code=422, detail="پیام سیستمی قابل فوروارد نیست")
+    _require_membership(db, msg.conversation_id, actor)  # باید به پیام دسترسی داشته باشد
+
+    origin_conv = db.get(Conversation, msg.conversation_id)
+    origin_sender = db.get(User, msg.sender_id) if msg.sender_id else None
+    if origin_sender is not None:
+        fwd_label = f"{origin_sender.display_name} — {origin_conv.title or 'گفتگو'}"
+    else:
+        fwd_label = origin_conv.title or "گفتگو"
+
+    forwarded: list[dict] = []
+    for raw in payload.conversation_ids[:20]:
+        try:
+            cid = uuid.UUID(raw)
+        except ValueError:
+            raise HTTPException(status_code=422, detail="شناسهٔ گفتگو نامعتبر است")
+        conv = db.get(Conversation, cid)
+        if conv is None:
+            raise HTTPException(status_code=404, detail="گفتگوی مقصد یافت نشد")
+        _require_can_post(db, cid, actor, conv)
+        new = Message(
+            conversation_id=cid,
+            sender_id=actor.id,
+            kind=msg.kind,
+            body=msg.body,
+            media_data=msg.media_data,
+            media_mime=msg.media_mime,
+            media_bytes=msg.media_bytes,
+            media_duration_ms=msg.media_duration_ms,
+            file_key=msg.file_key,
+            file_provider=msg.file_provider,
+            file_name=msg.file_name,
+            file_mime=msg.file_mime,
+            file_bytes=msg.file_bytes,
+            forwarded_from=fwd_label,
+            created_at=_utcnow(),
+        )
+        conv.last_message_at = new.created_at
+        db.add(new)
+        member = db.get(ConversationMember, (cid, actor.id))
+        if member:
+            member.last_read_message_id = new.id
+        db.flush()
+        forwarded.append({"message_id": str(new.id), "conversation_id": str(cid)})
+        await _broadcast_message(db, new, conv)
+    record_audit(
+        db, action="chat.forwarded", actor_user_id=actor.id,
+        entity_type="message", entity_id=str(msg.id),
+        detail={"targets": [f["conversation_id"] for f in forwarded]},
+    )
+    db.commit()
+    return {"forwarded": forwarded}
 
 
 @router.post("/conversations/{conversation_id}/read")
@@ -440,75 +1166,9 @@ async def mark_read(
     return {"ok": True}
 
 
-@router.post("/conversations/{conversation_id}/invite")
-async def invite_to_conversation(
-    conversation_id: uuid.UUID,
-    payload: InviteRequest,
-    db: Session = Depends(get_db),
-    actor: User = Depends(get_current_user),
-) -> dict:
-    """دعوت یک/چند نفر دیگر به گفتگو — گفتگوی دو نفره به «اتاق مشاوره» تبدیل می‌شود."""
-    _require_membership(db, conversation_id, actor)
-    conv = db.get(Conversation, conversation_id)
-
-    added: list[User] = []
-    for raw in payload.user_ids[:10]:
-        try:
-            uid = uuid.UUID(raw)
-        except ValueError:
-            raise HTTPException(status_code=422, detail="شناسهٔ کاربر نامعتبر است")
-        target = db.get(User, uid)
-        if target is None or target.status != UserStatus.ACTIVE:
-            raise HTTPException(status_code=404, detail="کاربر دعوت‌شده یافت نشد یا فعال نیست")
-        existing = db.get(ConversationMember, (conversation_id, uid))
-        if existing is None:
-            db.add(ConversationMember(
-                conversation_id=conversation_id, user_id=uid, invited_by_id=actor.id,
-            ))
-            added.append(target)
-    if not added:
-        raise HTTPException(status_code=409, detail="این کاربران از قبل عضو گفتگو هستند")
-
-    # dm → گروه (اتاق مشاوره) پس از اولین دعوت
-    was_dm = conv.kind == ConversationKind.DM
-    conv.kind = ConversationKind.GROUP
-    names = "، ".join(u.display_name for u in added)
-    sys_body = f"{actor.display_name} {names} را به مشاوره دعوت کرد"
-    if payload.note:
-        sys_body += f" — {payload.note}"
-    sys_msg = Message(
-        conversation_id=conversation_id, kind=MessageKind.SYSTEM,
-        body=sys_body, created_at=_utcnow(),
-    )
-    conv.last_message_at = sys_msg.created_at
-    db.add(sys_msg)
-    db.commit()
-
-    # زنده‌رسانی: به اعضای قدیم (پیام) + به دعوت‌شدگان (تا لیست‌شان تازه شود)
-    old_members = _member_ids(db, conversation_id) - {a.id for a in added}
-    uinfo = {u.id: u for u in db.scalars(select(User).where(User.id.in_(old_members))).all()}
-    await manager.push_to_users(old_members, {
-        "type": "message",
-        "conversation_id": str(conversation_id),
-        "message": _serialize_message(sys_msg, uinfo),
-    })
-    await manager.push_to_users({a.id for a in added} | {actor.id}, {
-        "type": "conversation-updated",
-        "conversation_id": str(conversation_id),
-    })
-    ctx = _conv_member_users(db, [conv], actor)
-    record_audit(
-        db, action="chat.invited", actor_user_id=actor.id,
-        entity_type="conversation", entity_id=str(conversation_id),
-        detail={"added": [str(a.id) for a in added]},
-    )
-    return {
-        "conversation": _serialize_conversation(db, conv, actor, ctx),
-        "added": [{"id": str(a.id), "display_name": a.display_name} for a in added],
-        "was_dm": was_dm,
-    }
-
-
+# ---------------------------------------------------------------------------
+# فهرست مخاطبین، جست‌وجو، حضور
+# ---------------------------------------------------------------------------
 @router.get("/directory")
 def chat_directory(
     search: str = "",
@@ -521,6 +1181,7 @@ def chat_directory(
         like = f"%{search.strip()}%"
         q = q.where(or_(User.username.ilike(like), User.display_name.ilike(like)))
     rows = db.scalars(q.order_by(User.display_name).limit(50)).all()
+    online = manager.online_ids()
     return {
         "items": [
             {
@@ -528,16 +1189,96 @@ def chat_directory(
                 "username": u.username,
                 "display_name": u.display_name,
                 "roles": sorted(r.code for r in u.roles),
+                "online": u.id in online,
+                "last_seen_at": u.last_seen_at.isoformat() if u.last_seen_at else None,
             }
             for u in rows
         ]
     }
 
 
+@router.get("/search")
+def search_chat(
+    q: str = "",
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """جست‌وجوی هم‌زمان: کاربران، عنوان گفتگوها و متن پیام‌های گفتگوهای من."""
+    term = (q or "").strip()
+    if len(term) < 2:
+        return {"users": [], "conversations": [], "messages": []}
+    like = f"%{term}%"
+
+    my_conv_ids = (
+        select(ConversationMember.conversation_id).where(ConversationMember.user_id == actor.id)
+    )
+    users = db.scalars(
+        select(User).where(
+            User.status == UserStatus.ACTIVE,
+            User.id != actor.id,
+            or_(User.username.ilike(like), User.display_name.ilike(like)),
+        ).limit(10)
+    ).all()
+    convs = db.scalars(
+        select(Conversation).where(
+            Conversation.id.in_(my_conv_ids),
+            or_(Conversation.title.ilike(like), Conversation.description.ilike(like)),
+        ).limit(10)
+    ).all()
+    msgs = db.scalars(
+        select(Message).where(
+            Message.conversation_id.in_(my_conv_ids),
+            Message.is_deleted.is_(False),
+            or_(Message.body.ilike(like), Message.file_name.ilike(like)),
+        ).order_by(Message.created_at.desc()).limit(30)
+    ).all()
+    uinfo = _load_uinfo(db, {m.sender_id for m in msgs if m.sender_id})
+    conv_titles = {c.id: c.title for c in db.scalars(select(Conversation).where(Conversation.id.in_(my_conv_ids))).all()}
+    return {
+        "users": [
+            {"id": str(u.id), "username": u.username, "display_name": u.display_name,
+             "roles": sorted(r.code for r in u.roles),
+             "online": u.id in manager.online_ids()}
+            for u in users
+        ],
+        "conversations": [
+            {"id": str(c.id), "kind": c.kind, "title": c.title or "گفتگو"} for c in convs
+        ],
+        "messages": [
+            {"id": str(m.id), "conversation_id": str(m.conversation_id),
+             "conversation_title": conv_titles.get(m.conversation_id) or "گفتگو",
+             "kind": m.kind, "body": m.body, "file_name": m.file_name,
+             "sender_name": uinfo[m.sender_id].display_name if m.sender_id in uinfo else None,
+             "created_at": m.created_at.isoformat()}
+            for m in msgs
+        ],
+    }
+
+
+@router.get("/presence")
+def chat_presence(
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """حضور آنلاین: شناسهٔ کاربران متصل (در-فرایند) + آخرین بازدید همهٔ فعال‌ها."""
+    online = manager.online_ids()
+    rows = db.scalars(select(User).where(User.status == UserStatus.ACTIVE)).all()
+    return {
+        "online": [str(u.id) for u in rows if u.id in online],
+        "users": [
+            {"id": str(u.id), "last_seen_at": u.last_seen_at.isoformat() if u.last_seen_at else None}
+            for u in rows
+        ],
+    }
+
+
 # ---------------------------------------------------------------------------
 # WebSocket زنده‌رسانی — ws://…/api/v2/chat/ws?token=<access_token>
-# پیام‌های کلاینت: {"type":"typing","conversation_id":…}
-# پیام‌های سرور:  message / read / typing / conversation-updated
+# پیام‌های کلاینت: {"type":"typing","conversation_id":…} |
+#   {"type":"call-signal","conversation_id":…,"event":"offer|answer|ice|join|leave|hangup|decline",
+#    "media":"audio|video","to":<اختیاری>,"payload":{…}}
+# پیام‌های سرور:  message / read / typing / conversation-updated /
+#   message-updated / call-signal / pong
 # ---------------------------------------------------------------------------
 def _ws_user(ws: WebSocket, db: Session) -> User | None:
     token = ws.query_params.get("token") or ""
@@ -556,14 +1297,23 @@ def _ws_user(ws: WebSocket, db: Session) -> User | None:
     return user
 
 
+def _fmt_duration(sec: int) -> str:
+    m, s = divmod(max(0, int(sec)), 60)
+    return f"{m:02d}:{s:02d}"
+
+
 @router.websocket("/ws")
 async def chat_ws(ws: WebSocket) -> None:
     db = SessionLocal()
+    user = None
     try:
         user = _ws_user(ws, db)
         if user is None:
             await ws.close(code=4401)
             return
+        # فاز ۱۰۷ — حضور: ثبت زمان آخرین بازدید در اتصال
+        user.last_seen_at = _utcnow()
+        db.commit()
         # فقط اعضای گفتگوهای موجود را ثبت می‌کنیم؛ هر اتصال شنوندهٔ خودش است
         await manager.connect(user.id, ws)
         try:
@@ -587,6 +1337,55 @@ async def chat_ws(ws: WebSocket) -> None:
                         {"type": "typing", "conversation_id": str(cid),
                          "user_id": str(user.id), "display_name": user.display_name},
                     )
+                elif mtype == "call-signal":
+                    # فاز ۱۰۷ — سیگنالینگ WebRTC: رلهٔ offer/answer/ice/join/leave/hangup
+                    try:
+                        cid = uuid.UUID(str(data.get("conversation_id")))
+                    except ValueError:
+                        continue
+                    member = db.get(ConversationMember, (cid, user.id))
+                    if member is None:
+                        continue
+                    conv = db.get(Conversation, cid)
+                    if conv is None:
+                        continue
+                    event = str(data.get("event") or "")
+                    if event not in ("offer", "answer", "ice", "join", "leave", "hangup", "decline"):
+                        continue
+                    targets = _member_ids(db, cid) - {user.id}
+                    to_raw = data.get("to")
+                    if to_raw:
+                        try:
+                            targets &= {uuid.UUID(str(to_raw))}
+                        except ValueError:
+                            continue
+                    await manager.push_to_users(targets, {
+                        "type": "call-signal",
+                        "conversation_id": str(cid),
+                        "event": event,
+                        "media": data.get("media") or "audio",
+                        "from_user_id": str(user.id),
+                        "from_name": user.display_name,
+                        "payload": data.get("payload") or {},
+                    })
+                    if event == "hangup":
+                        # پیام سیستمی تاریخچهٔ تماس (مدت از کلاینت آغازگر)
+                        payload_data = data.get("payload") or {}
+                        media_label = "تصویری" if (data.get("media") or "audio") == "video" else "صوتی"
+                        dur = _fmt_duration(int(payload_data.get("duration_sec") or 0))
+                        sys_msg = Message(
+                            conversation_id=cid, kind=MessageKind.SYSTEM, created_at=_utcnow(),
+                            body=f"تماس {media_label} پایان یافت — مدت {dur}",
+                        )
+                        conv.last_message_at = sys_msg.created_at
+                        db.add(sys_msg)
+                        db.commit()
+                        uinfo = _load_uinfo(db, _member_ids(db, cid))
+                        await manager.push_to_users(_member_ids(db, cid), {
+                            "type": "message",
+                            "conversation_id": str(cid),
+                            "message": _serialize_message(sys_msg, uinfo),
+                        })
                 elif mtype == "ping":
                     await ws.send_text(json.dumps({"type": "pong"}))
         except WebSocketDisconnect:
@@ -599,4 +1398,10 @@ async def chat_ws(ws: WebSocket) -> None:
         except Exception:
             pass
     finally:
+        if user is not None:
+            try:
+                user.last_seen_at = _utcnow()
+                db.commit()
+            except Exception:
+                db.rollback()
         db.close()
