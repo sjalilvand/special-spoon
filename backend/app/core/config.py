@@ -31,13 +31,17 @@ class Settings(BaseSettings):
     # برمی‌گردد و توکن را به این سامانه می‌فرستد. مقصد قبلی (launch مستقیم)
     # برای کاربر واردنشده 307 به http://localhost:8082/login می‌داد که در
     # مرورگر کاربر باز نمی‌شود و جریان SSO می‌شکست.
-    rose_hub_client_id: str = "rose-psy-5c3f9b"
-    rose_hub_client_secret: str = "1d5f9b3e7a0c4e82f6b0d2a8c4e1f735a9d0c6e2b8f4a0d6c2e8b1f5a3d7c940"
-    # فاز ۱۰۴ — جریان SSO روی دامنهٔ رسمی: آدرس‌بار مرورگر باید rosedoctor.ir را
-    # نشان دهد نه IP خام (الزام کارفرما). کلاینت سمت رز هاب هم باید با آدرس پایه
-    # http://rosedoctor.ir ثبت شده باشد تا پرش نهایی پس از launch روی دامنه بماند.
+    # فاز ۱۰۶-ب — اصلاح نشانی درگاه: درگاه رز هاب (اپ node) روی نشانی واقعی
+    # 130.185.73.157:8082 اجرا می‌شود؛ فاز ۱۰۴ مقصد را اشتباهی روی دامنهٔ
+    # rosedoctor.ir:8082 برد که به درگاه نمی‌رسد (دامنهٔ رسمی فقط برای سمتِ
+    # همین سامانه — یعنی آدرس پایهٔ ثبت‌شدهٔ رز دکتر در رز هاب — درست است).
+    # به‌علاوه کلاینت قبلی (rose-psy-5c3f9b) جای کلاینت تازهٔ کارفرما را گرفت:
+    # Client ID: rose-c9c785f7-178749 — Secret از env قابل بازنویسی است
+    # (ROSE_HUB_CLIENT_ID / ROSE_HUB_CLIENT_SECRET / ROSE_HUB_LAUNCH_URL).
+    rose_hub_client_id: str = "rose-c9c785f7-178749"
+    rose_hub_client_secret: str = "da7b03a419a820632c893519c02f97654daee54421e81eb4"
     rose_hub_launch_url: str = (
-        "http://rosedoctor.ir:8082/login?next=%2Fapi%2Fsso%2Flaunch%3FclientId%3Drose-psy-5c3f9b"
+        "http://130.185.73.157:8082/login?next=%2Fapi%2Fsso%2Flaunch%3FclientId%3Drose-c9c785f7-178749"
     )
 
 

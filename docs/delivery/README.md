@@ -194,7 +194,7 @@
 
 | شناسه | بند تحویل | Commit | فایل تغییرکرده | API | تست | تصویر خروجی | وضعیت |
 |---|---|---|---|---|---|---|---|
-| INT-01 | زیرساخت پایه SSO | 1b7d6e5 + فاز ۱۰۴ | `rose_sso.py`، `config.py`، `main.py`، `LoginPage.tsx` | GET /api/v1/auth/rose-sso (launch امضاشده) \| POST /auth/rose-sso — فاز ۱۰۴: کل جریان مرورگری روی دامنهٔ رسمی rosedoctor.ir (درگاه رز هاب :8082 روی دامنه)؛ یادآوری: آدرس پایهٔ کلاینت rose-psy-5c3f9b سمت رز هاب هم باید http://rosedoctor.ir ثبت شود | `test_phase72_sso_entry.py`؛ `test_phase65_rose_sso_profile.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
+| INT-01 | زیرساخت پایه SSO | 1b7d6e5 + فاز ۱۰۴ | `rose_sso.py`، `config.py`، `main.py`، `LoginPage.tsx` | GET /api/v1/auth/rose-sso (launch امضاشده) \| POST /auth/rose-sso — فاز ۱۰۶-ب: مقصد درگاه روی نشانی واقعی 130.185.73.157:8082 + کلاینت تازهٔ rose-c9c785f7-178749؛ آدرس پایهٔ ثبت‌شدهٔ رز دکتر سمت رز هاب باید http://rosedoctor.ir بماند | `test_phase72_sso_entry.py`؛ `test_phase65_rose_sso_profile.py` | در انتظار شواهد محیط پذیرش | انجام‌شده |
 | INT-02 | اتصال کامل به SSO رز | 1b7d6e5 | `rose_sso.py` | GET /auth/rose-sso \| ابطال نشست متقابل ثبت نشده | `test_phase72_sso_entry.py` | در انتظار شواهد محیط پذیرش | ناقص |
 | INT-03 | یکپارچگی با تکنورز، رزسنتر و حضور و غیاب | 1b7d6e5 | `integrations.py`، `integrations.py`، `integration.py` | اسکلت صف/نگاشت در integrations — اتصال واقعی ثبت نشده | — | در انتظار شواهد محیط پذیرش | انجام‌نشده |
 | INT-04 | اتصال سامانه آزمون، مالی، پیامک و درگاه پرداخت | 1b7d6e5, f675c43 | `payments.py`، `notifications.py` | درگاه: معماری پلاگین‌پذیر D02 (شبیه‌ساز پیش‌فرض، زرین‌پال در تولید) \| پیامک: کلید سرویس fail-soft | `test_phase34.py`؛ `test_notifications.py` | در انتظار شواهد محیط پذیرش | ناقص |

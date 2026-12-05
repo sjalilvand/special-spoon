@@ -14,16 +14,18 @@ import type { OtpRequestResponse } from "../api/auth";
 // می‌فرستد. مقصد قبلی (launch مستقیم) برای کاربرِ واردنشده در رز هاب 307 به
 // localhost:8082 می‌داد که در مرورگر کاربر باز نمی‌شود — همان «SSO وارد
 // برنامه نمی‌شود».
-// فاز ۱۰۴ — الزام کارفرما: در جریان SSO آدرس‌بار باید دامنهٔ رسمی را نشان دهد،
-// نه IP خام؛ همهٔ مقصدها روی rosedoctor.ir سوار شدند و با متغیر build
-// (VITE_ROSE_HUB_PORTAL_URL) قابل بازنویسی‌اند. توجه: در تنظیمات کلاینت
-// rose-psy-5c3f9b سمت رز هاب هم باید آدرس پایه http://rosedoctor.ir ثبت شود
-// تا پرش نهایی پس از launch روی دامنه بماند.
+// فاز ۱۰۶-ب — اصلاح نشانی درگاه: درگاه واقعی رز هاب (اپ node) روی
+// 130.185.73.157:8082 اجرا می‌شود؛ فاز ۱۰۴ مقصد را اشتباهی روی
+// rosedoctor.ir:8082 برد که به درگاه نمی‌رسد. کلاینت تازهٔ کارفرما در رز هاب:
+// rose-c9c785f7-178749 (با VITE_ROSE_HUB_PORTAL_URL / VITE_ROSE_HUB_LAUNCH_URL /
+// VITE_ROSE_HUB_CLIENT_ID قابل بازنویسی). آدرس پایهٔ ثبت‌شدهٔ رز دکتر سمت رز هاب
+// باید http://rosedoctor.ir بماند تا پرش نهایی پس از launch روی دامنه برگردد.
 const ROSE_HUB_ENV = (import.meta as unknown as { env?: Record<string, string> }).env ?? {};
-export const ROSE_HUB_PORTAL_URL = ROSE_HUB_ENV.VITE_ROSE_HUB_PORTAL_URL || "http://rosedoctor.ir:8082";
+export const ROSE_HUB_PORTAL_URL = ROSE_HUB_ENV.VITE_ROSE_HUB_PORTAL_URL || "http://130.185.73.157:8082";
+export const ROSE_HUB_CLIENT_ID = ROSE_HUB_ENV.VITE_ROSE_HUB_CLIENT_ID || "rose-c9c785f7-178749";
 export const ROSE_HUB_LAUNCH_URL =
   ROSE_HUB_ENV.VITE_ROSE_HUB_LAUNCH_URL ||
-  `${ROSE_HUB_PORTAL_URL}/login?next=%2Fapi%2Fsso%2Flaunch%3FclientId%3Drose-psy-5c3f9b`;
+  `${ROSE_HUB_PORTAL_URL}/login?next=%2Fapi%2Fsso%2Flaunch%3FclientId%3D${ROSE_HUB_CLIENT_ID}`;
 
 type LoginMode = "password" | "otp";
 

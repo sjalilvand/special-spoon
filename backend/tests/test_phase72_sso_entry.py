@@ -64,16 +64,17 @@ def test_session_probe_anonymous_is_200_not_401(client):
 
 
 def test_rose_hub_launch_url_targets_portal_login_not_localhost():
-    """مقصد SSO باید صفحهٔ ورود درگاه روی نشانی عمومی باشد — نه localhost.
+    """مقصد SSO باید صفحهٔ ورود درگاه روی نشانی واقعی درگاه باشد — نه localhost.
 
-    فاز ۱۰۶: با فاز ۱۰۴ مقصد SSO از IP خام به دامنهٔ رسمی منتقل شد؛
-    تست نام را از ثابت تنظیمات می‌خواند تا هر دو نسل سازگار بمانند.
+    فاز ۱۰۶-ب: درگاه رز هاب (اپ node) روی 130.185.73.157:8082 اجرا می‌شود؛
+    فاز ۱۰۴ مقصد را اشتباهی روی rosedoctor.ir:8082 برد که به درگاه نمی‌رسد.
+    کلاینت هم به ثبت تازهٔ کارفرما (rose-c9c785f7-178749) تغییر کرد.
     """
     url = settings.rose_hub_launch_url
     assert "localhost" not in url
-    assert url.startswith("http://rosedoctor.ir:8082/login?next=")
+    assert url.startswith("http://130.185.73.157:8082/login?next=")
     # مسیر launch در next حفظ شده (رز هاب پس از ورود به آن برمی‌گردد)
-    assert "clientId%3Drose-psy-5c3f9b" in url
+    assert "clientId%3Drose-c9c785f7-178749" in url
 
 
 def test_sso_full_chain_cookie_probe_refresh_me(client):
