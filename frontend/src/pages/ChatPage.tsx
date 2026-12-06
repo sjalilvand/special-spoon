@@ -29,6 +29,8 @@ import CallEndRoundedIcon from "@mui/icons-material/CallEndRounded";
 import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
 import CloseIcon from "@mui/icons-material/Close";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import DoneAllRoundedIcon from "@mui/icons-material/DoneAllRounded";
+import DoneRoundedIcon from "@mui/icons-material/DoneRounded";
 import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import EditRoundedIcon from "@mui/icons-material/EditRounded";
 import ForwardRoundedIcon from "@mui/icons-material/ForwardRounded";
@@ -399,11 +401,11 @@ function MessageBubble({
           <Typography variant="caption" sx={{ opacity: 0.7, fontSize: 10 }}>
             {formatJalaliDateTime(m.created_at)}
           </Typography>
-          {mine && !m.is_deleted && (
-            <Typography variant="caption" sx={{ fontSize: 11, opacity: 0.9 }} title={readByOthers ? "خوانده شد" : "ارسال شد"}>
-              {readByOthers ? "✓✓" : "✓"}
-            </Typography>
-          )}
+          {mine && !m.is_deleted && (readByOthers ? (
+            <DoneAllRoundedIcon sx={{ fontSize: 14, color: "#4FC3F7" }} titleAccess="خوانده شد (✓✓ آبی)" />
+          ) : (
+            <DoneRoundedIcon sx={{ fontSize: 14, opacity: 0.75 }} titleAccess="ارسال شد" />
+          ))}
         </Stack>
 
         {/* اقدام‌های پیام — نمایان با hover یا راست‌کلیک */}
@@ -642,6 +644,8 @@ export default function ChatPage() {
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [rtcState, setRtcState] = useState<"idle" | "ringing" | "active">("idle");
   const [rtcMedia, setRtcMedia] = useState<CallMedia>("audio");
+  const [callNotice, setCallNotice] = useState<string | null>(null);
+  const [rtcBlockedOpen, setRtcBlockedOpen] = useState(false);
   const meId = user?.id ?? "";
   const rtcRef = useRef<CallManager | null>(null);
   if (!rtcRef.current) rtcRef.current = new CallManager();
@@ -663,6 +667,10 @@ export default function ChatPage() {
     rtc.onPeersChanged = (list) => setPeers(list);
     rtc.onLocalStream = (s) => setLocalStream(s);
     rtc.onStateChange = (s) => setRtcState(s);
+    rtc.onEnded = (reason) => {
+      setCallNotice(reason);
+      setTimeout(() => setCallNotice((cur) => (cur === reason ? null : cur)), 8000);
+    };
   }, []);
 
   const convs = useQuery({
@@ -749,12 +757,27 @@ export default function ChatPage() {
             // فاز ۱۰۷ — سیگنالینگ WebRTC
             const sig = data as CallSignalMessage;
             if (rtcRef.current?.active) {
-              void rtcRef.current.handleSignal(sig);
+              if (sig.event === "join" && sig.conversation_id !== rtcRef.current.conversationId) {
+                // فاز ۱۰۹ — مشغول در تماس دیگر: رد خودکار تا زنگ آغازگر بی‌پایان نماند
+                const busyWs = wsRef.current;
+                if (busyWs && busyWs.readyState === WebSocket.OPEN) {
+                  busyWs.send(JSON.stringify({
+                    type: "call-signal", conversation_id: sig.conversation_id,
+                    event: "decline", media: sig.media, to: sig.from_user_id,
+                  }));
+                }
+              } else {
+                void rtcRef.current.handleSignal(sig);
+              }
             } else if (sig.event === "join") {
               setIncoming({ conversationId: sig.conversation_id, fromName: sig.from_name, media: (sig.media as CallMedia) || "audio" });
               playIncomingBeep();
             }
-          } else if (data.type === "read" || data.type === "typing") {
+          } else if (data.type === "read") {
+            // فاز ۱۰۹ — تیک آبی هم‌زمان: آخرین خواندن عضو بلافاصله رفرش می‌شود
+            queryClient.invalidateQueries({ queryKey: ["chat-conversations"] });
+            window.dispatchEvent(new CustomEvent("rosepsy-chat-event", { detail: data }));
+          } else if (data.type === "typing") {
             window.dispatchEvent(new CustomEvent("rosepsy-chat-event", { detail: data }));
           }
         } catch {
@@ -873,7 +896,7 @@ export default function ChatPage() {
   const startRtc = async (media: CallMedia) => {
     if (!active) return;
     if (!canWebRtc()) {
-      setError("مرورگر شما از تماس صوتی/تصویری پشتیبانی نمی‌کند (HTTPS یا localhost لازم است).");
+      setRtcBlockedOpen(true);
       return;
     }
     try {
@@ -912,6 +935,13 @@ export default function ChatPage() {
     }
     setIncoming(null);
   };
+
+  // فاز ۱۰۹ — زنگ بی‌پاسخ ورودی: پس از ۴۵ ثانیه رد خودکار (آغازگر «پاسخی داده نشد» می‌بیند)
+  useEffect(() => {
+    if (!incoming) return;
+    const t = setTimeout(() => declineIncoming(), 45_000);
+    return () => clearTimeout(t);
+  }, [incoming]);
 
   const declineIncoming = () => {
     if (incoming) {
@@ -1143,6 +1173,34 @@ export default function ChatPage() {
         />
       )}
 
+      {/* فاز ۱۰۹ — اعلان پایان تماس با دلیل (رد شد / پاسخی داده نشد / پایان از طرف مقابل) */}
+      {callNotice && (
+        <Alert severity="info" onClose={() => setCallNotice(null)} sx={{ position: "fixed", bottom: 16, insetInlineStart: 16, zIndex: 1500, maxWidth: 380 }}>
+          {callNotice}
+        </Alert>
+      )}
+
+      {/* فاز ۱۰۹ — مرورگر/نشانی بدون پشتیبانی رسانه: راهنمای واضح به‌جای سکوت */}
+      <Dialog open={rtcBlockedOpen} onClose={() => setRtcBlockedOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>تماس وب در این نشانی ممکن نیست</DialogTitle>
+        <DialogContent>
+          <DialogContentText component="div">
+            <Typography variant="body2" component="div" sx={{ mb: 1 }}>
+              تماس صوتی/تصویری وب به‌دلیل سیاست امنیتی مرورگرها فقط روی <b>HTTPS</b> (یا localhost) کار می‌کند و رز دکتر فعلاً روی HTTP سرو می‌شود.
+            </Typography>
+            <Typography variant="body2" component="div" sx={{ mb: 1 }}>
+              <b>راه‌حل:</b> روی سرور، پس از باز کردن TCP 443 در پنل هاستینگ، اسکریپت <code>deploy\windows\rosepsy-server-tls.ps1</code> را اجرا کنید و سپس پنل را با نشانی <code>https://rosedoctor.ir/panel/</code> باز کنید.
+            </Typography>
+            <Typography variant="body2" component="div">
+              تا فعال‌شدن HTTPS می‌توانید از دکمهٔ <b>«تماس تلفنی مدیریت‌شده»</b> (آیکون صوتی در سربرگ) استفاده کنید؛ تماس وب را در محیط آزمایشی localhost هم می‌توانید بیازمایید.
+            </Typography>
+          </DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRtcBlockedOpen(false)}>فهمیدم</Button>
+        </DialogActions>
+      </Dialog>
+
       {/* بزرگ‌نمایی تصویر پیام */}
       <Dialog open={!!imagePreview} onClose={() => setImagePreview(null)} maxWidth="lg" fullWidth>
         <DialogContent sx={{ p: 1, textAlign: "center", bgcolor: "#111" }}>
@@ -1316,18 +1374,14 @@ function Thread({
         {conversation.kind !== "channel" && (
           <>
             <Tooltip title="تماس صوتی (وب)">
-              <span>
-                <IconButton color="success" onClick={() => onRtcStart("audio")} disabled={!canWebRtc()}>
-                  <PhoneRoundedIcon />
-                </IconButton>
-              </span>
+              <IconButton color="success" onClick={() => onRtcStart("audio")}>
+                <PhoneRoundedIcon />
+              </IconButton>
             </Tooltip>
             <Tooltip title="تماس تصویری (وب)">
-              <span>
-                <IconButton color="success" onClick={() => onRtcStart("video")} disabled={!canWebRtc()}>
-                  <VideocamRoundedIcon />
-                </IconButton>
-              </span>
+              <IconButton color="success" onClick={() => onRtcStart("video")}>
+                <VideocamRoundedIcon />
+              </IconButton>
             </Tooltip>
           </>
         )}

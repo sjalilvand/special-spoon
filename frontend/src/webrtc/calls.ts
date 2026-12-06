@@ -56,11 +56,14 @@ export class CallManager {
   private peers = new Map<string, { pc: RTCPeerConnection; stream: MediaStream; name: string }>();
   private pendingIce = new Map<string, RTCIceCandidateInit[]>();
   private greeted = new Set<string>(); // اعضایی که به آن‌ها join (هدایت‌شده) فرستاده‌ام
+  private ringTimer: ReturnType<typeof setTimeout> | null = null;
   private send: (msg: Record<string, unknown>) => void = () => undefined;
 
   onLocalStream?: (stream: MediaStream | null) => void;
   onPeersChanged?: (peers: CallPeerInfo[]) => void;
   onStateChange?: (state: "idle" | "ringing" | "active") => void;
+  /** فاز ۱۰۹ — پایان تماس با دلیل (زنگ بی‌پاسخ، رد شدن، پایان از طرف مقابل) */
+  onEnded?: (reason: string) => void;
 
   get active(): boolean {
     return this.conversationId !== null;
@@ -79,6 +82,11 @@ export class CallManager {
     }));
     this.onPeersChanged?.(list);
     this.onStateChange?.(list.length > 0 ? "active" : "ringing");
+    // فاز ۱۰۹ — اتصال نخستین شرکت‌کننده: زمان‌سنج زنگ بی‌پاسخ متوقف می‌شود
+    if (list.length > 0 && this.ringTimer) {
+      clearTimeout(this.ringTimer);
+      this.ringTimer = null;
+    }
   }
 
   private emitLocal() {
@@ -127,6 +135,14 @@ export class CallManager {
     // اگر کسی در تماس نبود (تماس تک‌نفره تازه) فقط حالت زنگ است؛ هنگام رسیدن
     // join طرف مقابل، offer می‌سازیم (قاعده: پیونددهندهٔ بعدی آفر می‌دهد).
     void members;
+    // فاز ۱۰۹ — زنگ بی‌پاسخ: پس از ۴۵ ثانیه بدون هیچ پاسخی تماس قطع می‌شود
+    if (this.ringTimer) clearTimeout(this.ringTimer);
+    this.ringTimer = setTimeout(() => {
+      if (this.peers.size === 0) {
+        this.teardown();
+        this.onEnded?.("پاسخی داده نشد — تماس از دست رفته ثبت شد");
+      }
+    }, 45_000);
   }
 
   private ensurePeer(peerId: string, peerName: string, initiator: boolean): RTCPeerConnection {
@@ -236,8 +252,19 @@ export class CallManager {
       }
       case "leave":
       case "decline":
+        // فاز ۱۰۹ — رد شدن: اگر کسی دیگر باقی نماند تماس با پیام ردشدن بسته می‌شود
+        this.dropPeer(sig.from_user_id);
+        if (this.peers.size === 0) {
+          this.teardown();
+          this.onEnded?.(sig.event === "decline" ? "تماس رد شد" : "تماس پایان یافت");
+        }
+        break;
       case "hangup":
         this.dropPeer(sig.from_user_id);
+        if (this.peers.size === 0) {
+          this.teardown();
+          this.onEnded?.("تماس از طرف مقابل پایان یافت");
+        }
         break;
     }
   }
@@ -264,6 +291,10 @@ export class CallManager {
   }
 
   private teardown() {
+    if (this.ringTimer) {
+      clearTimeout(this.ringTimer);
+      this.ringTimer = null;
+    }
     this.peers.forEach((p, id) => {
       try {
         p.pc.close();
