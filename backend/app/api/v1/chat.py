@@ -233,6 +233,10 @@ def _serialize_member(m: ConversationMember, uinfo: dict, ctx: dict | None = Non
         last_read_at = ctx["read_at"].get((conv_id, m.user_id))
         if last_read_at is not None:
             last_read_at = last_read_at.isoformat()
+    avatar_url = None
+    if u is not None and u.avatar_key:
+        # فاز ۱۱۰ — تصویر پروفایل با نسخه (شکستن کش)
+        avatar_url = f"/api/v2/users/{u.id}/avatar?v={u.avatar_ver}"
     return {
         "user_id": str(m.user_id),
         "username": u.username if u else None,
@@ -242,6 +246,7 @@ def _serialize_member(m: ConversationMember, uinfo: dict, ctx: dict | None = Non
         "online": online,
         "last_seen_at": u.last_seen_at.isoformat() if u and u.last_seen_at else None,
         "last_read_at": last_read_at,
+        "avatar_url": avatar_url,
     }
 
 
@@ -1368,6 +1373,46 @@ def _fmt_duration(sec: int) -> str:
     return f"{m:02d}:{s:02d}"
 
 
+@router.get("/users/{user_id}/avatar")
+def get_user_avatar(
+    user_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> Response:
+    """فاز ۱۱۰ — سرو تصویر پروفایل برای کاربران واردشده (بیرون از گیت منوی کاربران)."""
+    user = db.get(User, user_id)
+    if user is None or not user.avatar_key:
+        raise HTTPException(status_code=404, detail="تصویر پروفایلی ثبت نشده است")
+    settings = get_settings()
+    try:
+        if user.avatar_provider == "s3":
+            data = objstore.open_bytes(settings.upload_dir, "s3", user.avatar_key, settings)
+            return Response(
+                content=data, media_type=user.avatar_mime or "image/jpeg",
+                headers={"Cache-Control": "private, max-age=300"},
+            )
+        return FileResponse(
+            fs.storage_path(settings.upload_dir, user.avatar_key),
+            media_type=user.avatar_mime or "image/jpeg",
+            headers={"Cache-Control": "private, max-age=300"},
+        )
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="تصویر پروفایل یافت نشد")
+
+
+def _presence_targets(db: Session, user_id: uuid.UUID) -> set[uuid.UUID]:
+    """فاز ۱۱۰ — اعضای همهٔ گفتگوهای کاربر (اهداف رویداد حضور)."""
+    cids = set(db.scalars(
+        select(ConversationMember.conversation_id).where(
+            ConversationMember.user_id == user_id
+        )
+    ).all())
+    out: set[uuid.UUID] = set()
+    for cid in cids:
+        out |= _member_ids(db, cid)
+    return out
+
+
 @router.websocket("/ws")
 async def chat_ws(ws: WebSocket) -> None:
     db = SessionLocal()
@@ -1382,6 +1427,14 @@ async def chat_ws(ws: WebSocket) -> None:
         db.commit()
         # فقط اعضای گفتگوهای موجود را ثبت می‌کنیم؛ هر اتصال شنوندهٔ خودش است
         await manager.connect(user.id, ws)
+        # فاز ۱۱۰ — اعلام آنلاین شدن به اعضای گفتگوهای من
+        try:
+            await manager.push_to_users(
+                _presence_targets(db, user.id) - {user.id},
+                {"type": "presence", "user_id": str(user.id), "online": True},
+            )
+        except Exception:
+            pass
         try:
             while True:
                 raw = await ws.receive_text()
@@ -1458,6 +1511,16 @@ async def chat_ws(ws: WebSocket) -> None:
             pass
         finally:
             await manager.disconnect(user.id, ws)
+            # فاز ۱۱۰ — اعلام آفلاین شدن به اعضای گفتگوهای من
+            user.last_seen_at = _utcnow()
+            db.commit()
+            try:
+                await manager.push_to_users(
+                    _presence_targets(db, user.id) - {user.id},
+                    {"type": "presence", "user_id": str(user.id), "online": False},
+                )
+            except Exception:
+                pass
     except Exception:
         try:
             await ws.close()

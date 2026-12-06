@@ -1,21 +1,39 @@
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import require_roles
+from app.api.deps import get_current_user, require_roles
 from app.core.config import get_settings
 from app.core.security import create_access_token, generate_activation_token
 from app.db.session import get_db
 from app.models.org_contract import Organization
 from app.models.user import ROLE_CODES, ActivationToken, AuthSession, Role, User, UserStatus
 from app.schemas.user import ActivationTokenOut, ResetPasswordRequest, RolesUpdate, UserCreate, UserUpdate
+from app.services import av_scan
+from app.services import object_storage as objstore
 from app.services.audit import record_audit
+from app.services.image_sanitizer import strip_image_metadata
 
 router = APIRouter(prefix="/users", tags=["users"])
 settings = get_settings()
+
+
+# فاز ۱۱۰ - پروفایل
+AVATAR_MAX_BYTES = 5 * 1024 * 1024
+AVATAR_MIMES = {"image/jpeg", "image/png", "image/webp"}
+BIO_MAX_LEN = 600
+
+
+def avatar_url_of(user: User) -> str | None:
+    """نشانی تصویر پروفایل با نسخه (شکستن کش پس از هر بارگذاری)."""
+    if not user.avatar_key:
+        return None
+    return f"/api/v2/chat/users/{user.id}/avatar?v={user.avatar_ver}"
 
 
 def _user_out(db: Session, user: User) -> dict:
@@ -24,6 +42,9 @@ def _user_out(db: Session, user: User) -> dict:
         "id": str(user.id),
         "username": user.username,
         "display_name": user.display_name,
+        # فاز ۱۱۰: پروفایل
+        "bio": user.bio,
+        "avatar_url": avatar_url_of(user),
         "email": user.email,
         "mobile": user.mobile,
         "status": user.status,
@@ -137,6 +158,94 @@ def create_user(
         detail={"username": username, "roles": payload.roles},
     )
     return _user_out(db, user)
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۱۰ — پروفایل خود کاربر (مشخصات + تصویر پروفایل)
+# توجه: مسیرهای /me باید پیش از مسیرهای /{user_id} ثبت شوند تا «me» به‌عنوان
+# شناسه تفسیر نشود.
+# ---------------------------------------------------------------------------
+
+class MyProfileUpdate(BaseModel):
+    display_name: str | None = Field(default=None, min_length=1, max_length=120)
+    bio: str | None = Field(default=None, max_length=BIO_MAX_LEN)
+
+
+@router.get("/me")
+def get_my_profile(
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    return _user_out(db, actor)
+
+
+@router.patch("/me")
+def update_my_profile(
+    payload: MyProfileUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """ویرایش مشخصات خود کاربر — فقط نام نمایشی و معرفی کوتاه."""
+    if payload.display_name is not None:
+        actor.display_name = payload.display_name.strip()
+    if payload.bio is not None:
+        actor.bio = payload.bio.strip() or None
+    db.commit()
+    record_audit(
+        db, action="user.profile_updated", actor_user_id=actor.id,
+        entity_type="user", entity_id=str(actor.id),
+        detail={"display_name": actor.display_name, "bio": bool(actor.bio)},
+    )
+    return _user_out(db, actor)
+
+
+@router.post("/me/avatar", status_code=201)
+async def upload_my_avatar(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """بارگذاری تصویر پروفایل — فقط تصویر تا ۵ مگابایت با حذف فراداده + اسکن AV."""
+    mime = (file.content_type or "application/octet-stream").split(";")[0].strip().lower()
+    if mime not in AVATAR_MIMES:
+        raise HTTPException(status_code=422, detail="فقط تصویر JPEG/PNG/WebP مجاز است")
+    data = await file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="فایل خالی است")
+    if len(data) > AVATAR_MAX_BYTES:
+        raise HTTPException(status_code=413, detail="حجم تصویر بیش از ۵ مگابایت است")
+    data, _ = strip_image_metadata(data, mime)
+    scan = av_scan.scan_bytes("avatar", mime, data, list(AVATAR_MIMES))
+    if scan.status == "quarantined":
+        raise HTTPException(status_code=422, detail="تصویر مشکوک تشخیص داده شد و ذخیره نشد (اسکن امنیتی)")
+    settings = get_settings()
+    provider, key, _sha, _fb = objstore.store(data, settings)
+    actor.avatar_key = key
+    actor.avatar_provider = provider
+    actor.avatar_mime = mime
+    actor.avatar_bytes = len(data)
+    actor.avatar_ver = (actor.avatar_ver or 0) + 1
+    db.commit()
+    record_audit(
+        db, action="user.avatar_updated", actor_user_id=actor.id,
+        entity_type="user", entity_id=str(actor.id),
+        detail={"mime": mime, "size": len(data), "provider": provider},
+    )
+    return _user_out(db, actor)
+
+
+@router.delete("/me/avatar", status_code=204)
+def delete_my_avatar(
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> Response:
+    actor.avatar_key = None
+    actor.avatar_provider = None
+    actor.avatar_mime = None
+    actor.avatar_bytes = None
+    actor.avatar_ver = (actor.avatar_ver or 0) + 1
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.patch("/{user_id}")
@@ -333,6 +442,7 @@ def chat_directory(
                 "username": u.username,
                 "display_name": u.display_name,
                 "roles": sorted(r.code for r in u.roles),
+                "avatar_url": avatar_url_of(u),
             }
             for u in rows
         ]

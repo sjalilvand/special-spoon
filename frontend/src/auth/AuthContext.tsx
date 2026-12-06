@@ -20,6 +20,8 @@ interface AuthContextValue {
   impersonation: ImpersonationInfo | null;
   /** فاز ۶۰: بازگشت تمیز به حساب مدیر — بدون ورود مجدد (کوکی refresh مدیر سرجاست) */
   exitImpersonation: () => void;
+  /** فاز ۱۱۰: بازخوانی کاربر جاری از سرور (پس از ویرایش پروفایل/آواتار) */
+  refreshMe: () => Promise<Me>;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -128,9 +130,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     window.location.href = info?.returnPath || `${base}/users`;
   }, []);
 
+  // فاز ۱۱۰ — بازخوانی کاربر جاری (پس از ویرایش پروفایل/آواتار)
+  const refreshMe = useCallback(async () => {
+    const me = await authApi.fetchMe();
+    setUser(me ?? null);
+    return me;
+  }, []);
+
   const value = useMemo(
-    () => ({ user, loading, login, loginOtp, logout, impersonation, exitImpersonation }),
-    [user, loading, login, loginOtp, logout, impersonation, exitImpersonation]
+    () => ({ user, loading, login, loginOtp, logout, impersonation, exitImpersonation, refreshMe }),
+    [user, loading, login, loginOtp, logout, impersonation, exitImpersonation, refreshMe]
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

@@ -29,8 +29,11 @@ import CallEndRoundedIcon from "@mui/icons-material/CallEndRounded";
 import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
 import CloseIcon from "@mui/icons-material/Close";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
+import Avatar from "@mui/material/Avatar";
+import AccountCircleRoundedIcon from "@mui/icons-material/AccountCircleRounded";
 import DoneAllRoundedIcon from "@mui/icons-material/DoneAllRounded";
 import DoneRoundedIcon from "@mui/icons-material/DoneRounded";
+import PhotoCameraRoundedIcon from "@mui/icons-material/PhotoCameraRounded";
 import DeleteOutlineRoundedIcon from "@mui/icons-material/DeleteOutlineRounded";
 import EditRoundedIcon from "@mui/icons-material/EditRounded";
 import ForwardRoundedIcon from "@mui/icons-material/ForwardRounded";
@@ -92,6 +95,9 @@ import {
   fetchMessages,
   forwardMessage,
   markRead,
+  updateMyProfile,
+  uploadMyAvatar,
+  deleteMyAvatar,
   pinMessage,
   removeConversationMember,
   sendFileMessage,
@@ -335,9 +341,16 @@ function MessageBubble({
         }}
       >
         {!mine && !m.is_deleted && (
-          <Typography variant="caption" sx={{ display: "block", fontWeight: 700, mb: 0.5 }}>
-            {m.sender_name}
-          </Typography>
+          <Box sx={{ display: "flex", alignItems: "center", gap: 0.75, mb: 0.5 }}>
+            <AvatarImg
+              url={conversation.members.find((mm) => mm.user_id === m.sender_id)?.avatar_url}
+              name={m.sender_name}
+              size={22}
+            />
+            <Typography variant="caption" sx={{ fontWeight: 700 }}>
+              {m.sender_name}
+            </Typography>
+          </Box>
         )}
         {m.forwarded_from && !m.is_deleted && (
           <Typography variant="caption" sx={{ display: "block", opacity: 0.85, fontStyle: "italic", mb: 0.5 }}>
@@ -452,6 +465,29 @@ function VoicePlayer({ media, mine }: { media: { url: string; duration_ms: numbe
   if (!src) return <CircularProgress size={18} />;
   return (
     <audio controls preload="metadata" src={src} style={{ maxWidth: 240, height: 36 }} data-mine={mine ? 1 : 0} />
+  );
+}
+
+// ---------------------------------------------------------------------------
+// فاز ۱۱۰ — تصویر پروفایل: بارگذاری با احراز هویت (کش سراسری objectURL) + جانشین حرف اول نام
+// ---------------------------------------------------------------------------
+function AvatarImg({ url, name, size = 32 }: { url?: string | null; name?: string | null; size?: number }) {
+  const { src } = useAuthMediaUrl(url ?? null);
+  if (!url || !src) {
+    return (
+      <Avatar sx={{ width: size, height: size, bgcolor: "#7C2257", fontSize: size * 0.45 }}>
+        {(name ?? "").trim().charAt(0) || <AccountCircleRoundedIcon sx={{ fontSize: size * 0.8 }} />}
+      </Avatar>
+    );
+  }
+  return (
+    <Avatar
+      src={src}
+      alt={name ?? "تصویر پروفایل"}
+      sx={{ width: size, height: size, bgcolor: "#7C2257", fontSize: size * 0.45 }}
+    >
+      {(name ?? "").trim().charAt(0)}
+    </Avatar>
   );
 }
 
@@ -622,7 +658,7 @@ function fmtDur(sec: number) {
 
 // ---------------------------------------------------------------------------
 export default function ChatPage() {
-  const { user } = useAuth();
+  const { user, refreshMe } = useAuth();
   const queryClient = useQueryClient();
   const [activeId, setActiveId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -646,6 +682,14 @@ export default function ChatPage() {
   const [rtcMedia, setRtcMedia] = useState<CallMedia>("audio");
   const [callNotice, setCallNotice] = useState<string | null>(null);
   const [rtcBlockedOpen, setRtcBlockedOpen] = useState(false);
+  // فاز ۱۱۰ — پروفایل من
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [profileName, setProfileName] = useState("");
+  const [profileBio, setProfileBio] = useState("");
+  const [profileFile, setProfileFile] = useState<File | null>(null);
+  const [profilePreview, setProfilePreview] = useState<string | null>(null);
+  const [profileSaving, setProfileSaving] = useState(false);
+  const profileInputRef = useRef<HTMLInputElement | null>(null);
   const meId = user?.id ?? "";
   const rtcRef = useRef<CallManager | null>(null);
   if (!rtcRef.current) rtcRef.current = new CallManager();
@@ -779,6 +823,22 @@ export default function ChatPage() {
             window.dispatchEvent(new CustomEvent("rosepsy-chat-event", { detail: data }));
           } else if (data.type === "typing") {
             window.dispatchEvent(new CustomEvent("rosepsy-chat-event", { detail: data }));
+          } else if (data.type === "presence") {
+            // فاز ۱۱۰ — وضعیت آنلاین/آفلاین هم‌زمان (روی حافظهٔ فهرست گفتگوها)
+            queryClient.setQueryData<Conversation[]>(["chat-conversations"], (cs) =>
+              cs?.map((c) => ({
+                ...c,
+                members: c.members.map((mm) =>
+                  mm.user_id === data.user_id
+                    ? {
+                        ...mm,
+                        online: !!data.online,
+                        last_seen_at: data.online ? mm.last_seen_at : new Date().toISOString(),
+                      }
+                    : mm,
+                ),
+              })),
+            );
           }
         } catch {
           /* پیام غیر JSON نادیده گرفته می‌شود */
@@ -959,6 +1019,49 @@ export default function ChatPage() {
     setIncoming(null);
   };
 
+  // ---------- فاز ۱۱۰ — ذخیرهٔ پروفایل (آواتار + نام + معرفی) ----------
+  const openProfile = () => {
+    setProfileName(user?.display_name ?? "");
+    setProfileBio(user?.bio ?? "");
+    setProfileFile(null);
+    setProfilePreview(null);
+    setProfileOpen(true);
+  };
+
+  const pickAvatar = (f: File | null) => {
+    if (!f) return;
+    if (!f.type.startsWith("image/")) {
+      setCallNotice("فقط تصویر JPEG/PNG/WebP مجاز است");
+      return;
+    }
+    if (f.size > 5 * 1024 * 1024) {
+      setCallNotice("حجم تصویر باید کمتر از ۵ مگابایت باشد");
+      return;
+    }
+    setProfileFile(f);
+    setProfilePreview(URL.createObjectURL(f));
+  };
+
+  const saveProfile = async () => {
+    setProfileSaving(true);
+    try {
+      if (profileFile) await uploadMyAvatar(profileFile);
+      await updateMyProfile({
+        display_name: profileName.trim() || undefined,
+        bio: profileBio.trim(),
+      });
+      await refreshMe();
+      queryClient.invalidateQueries({ queryKey: ["chat-conversations"] });
+      setProfileOpen(false);
+      setCallNotice("پروفایل ذخیره شد");
+      setTimeout(() => setCallNotice((cur) => (cur === "پروفایل ذخیره شد" ? null : cur)), 4000);
+    } catch (e) {
+      setError(errDetail(e));
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
   const filtered = filter === "all" ? conversations : conversations.filter((c) => c.kind === filter);
 
   return (
@@ -968,6 +1071,12 @@ export default function ChatPage() {
           پیام‌رسان رز — گفتگو، گروه و کانال
         </Typography>
         <Stack direction="row" spacing={1} alignItems="center">
+          {/* فاز ۱۱۰ — پروفایل من: تصویر + مشخصات */}
+          <Tooltip title="پروفایل من (تصویر و مشخصات)">
+            <IconButton onClick={() => openProfile()} sx={{ p: 0.5 }}>
+              <AvatarImg url={user?.avatar_url} name={user?.display_name} size={30} />
+            </IconButton>
+          </Tooltip>
           <Chip
             size="small"
             color={live ? "success" : "default"}
@@ -1035,7 +1144,11 @@ export default function ChatPage() {
               >
                 <Box display="flex" justifyContent="space-between" alignItems="center">
                   <Typography variant="body2" fontWeight={700} noWrap sx={{ display: "flex", alignItems: "center", gap: 0.5 }}>
-                    <span>{kindIcon(c.kind)}</span>
+                    {peer ? (
+                      <AvatarImg url={peer.avatar_url} name={peer.display_name} size={26} />
+                    ) : (
+                      <span>{kindIcon(c.kind)}</span>
+                    )}
                     {peer && peer.online && (
                       <Box component="span" sx={{ width: 8, height: 8, borderRadius: "50%", bgcolor: "success.main", display: "inline-block" }} />
                     )}
@@ -1213,6 +1326,74 @@ export default function ChatPage() {
         </DialogActions>
       </Dialog>
 
+      {/* فاز ۱۱۰ — دیالوگ پروفایل من: تصویر پروفایل + مشخصات */}
+      <Dialog open={profileOpen} onClose={() => setProfileOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>پروفایل من</DialogTitle>
+        <DialogContent>
+          <Stack alignItems="center" spacing={1} sx={{ mt: 1 }}>
+            <Box sx={{ position: "relative" }}>
+              <AvatarImg url={profilePreview ?? user?.avatar_url} name={profileName || user?.display_name} size={84} />
+              <Tooltip title="انتخاب تصویر">
+                <IconButton
+                  size="small"
+                  onClick={() => profileInputRef.current?.click()}
+                  sx={{ position: "absolute", bottom: -4, insetInlineEnd: -4, bgcolor: "background.paper", boxShadow: 1 }}
+                >
+                  <PhotoCameraRoundedIcon sx={{ fontSize: 18 }} />
+                </IconButton>
+              </Tooltip>
+            </Box>
+            {profileFile && (
+              <Button size="small" color="error" onClick={() => { setProfileFile(null); setProfilePreview(null); }}>
+                حذف تصویر انتخاب‌شده
+              </Button>
+            )}
+            {user?.avatar_url && !profileFile && (
+              <Button size="small" color="error" onClick={() => { void deleteMyAvatar().then(() => refreshMe()); }}>
+                حذف تصویر پروفایل فعلی
+              </Button>
+            )}
+            <input
+              ref={profileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              hidden
+              onChange={(e) => pickAvatar(e.target.files?.[0] ?? null)}
+            />
+          </Stack>
+          <TextField
+            label="نام نمایشی"
+            value={profileName}
+            onChange={(e) => setProfileName(e.target.value)}
+            fullWidth
+            size="small"
+            margin="normal"
+            inputProps={{ maxLength: 120 }}
+          />
+          <TextField
+            label="معرفی کوتاه (بیو)"
+            value={profileBio}
+            onChange={(e) => setProfileBio(e.target.value)}
+            fullWidth
+            size="small"
+            margin="normal"
+            multiline
+            minRows={3}
+            inputProps={{ maxLength: 600 }}
+            helperText={`${profileBio.length}/600`}
+          />
+          <Typography variant="caption" color="text.secondary">
+            نام کاربری: {user?.username}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setProfileOpen(false)}>انصراف</Button>
+          <Button variant="contained" disabled={profileSaving} onClick={() => void saveProfile()}>
+            {profileSaving ? "در حال ذخیره…" : "ذخیره"}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
       {/* فاز ۶۱: نظرسنجی پس از پایان تماس تلفنی */}
       <PostCallSurveyDialog
         templateId={surveyCtx?.templateId ?? null}
@@ -1298,14 +1479,20 @@ function Thread({
     }
   }, [items]);
 
-  // علامت‌گذاری خوانده‌شدن
+  // علامت‌گذاری خوانده‌شدن — فاز ۱۱۰: بدون شرط فرستنده (تا آخرین پیامِ هر کسی)
+  // و با پاک شدن «فوری» نشان نخواندهٔ فهرست (باگ گزارش‌شده: نشان ۱۲ باقی می‌ماند)
+  const qc = useQueryClient();
   useEffect(() => {
     const last = items[items.length - 1];
     if (!last) return;
-    if (last.sender_id && last.sender_id !== meId) {
-      markRead(conversation.id, last.id).catch(() => undefined);
-    }
-  }, [items, conversation.id, meId]);
+    markRead(conversation.id, last.id)
+      .then(() => {
+        qc.setQueryData<Conversation[]>(["chat-conversations"], (cs) =>
+          cs?.map((c) => (c.id === conversation.id ? { ...c, unread: 0 } : c)),
+        );
+      })
+      .catch(() => undefined);
+  }, [items, conversation.id, meId, qc]);
 
   // شنوندهٔ رویدادهای typing/read از WS (از طریق CustomEvent)
   useEffect(() => {
@@ -1359,6 +1546,14 @@ function Thread({
         <IconButton sx={{ display: { md: "none" } }} onClick={onBack}>
           <ArrowBackIcon />
         </IconButton>
+        {/* فاز ۱۱۰ — تصویر پروفایل گفتگوی دو نفره */}
+        {conversation.kind === "dm" && (
+          <AvatarImg
+            url={otherMembers[0]?.avatar_url}
+            name={otherMembers[0]?.display_name}
+            size={38}
+          />
+        )}
         <Box sx={{ minWidth: 0 }}>
           <Typography variant="subtitle1" fontWeight={700} noWrap sx={{ display: "flex", alignItems: "center", gap: 0.75 }}>
             <span>{kindIcon(conversation.kind)}</span>
@@ -1368,6 +1563,21 @@ function Thread({
           <Typography variant="caption" color="text.secondary" noWrap sx={{ display: "block" }}>
             {conversation.description || membersLabel}
           </Typography>
+          {/* فاز ۱۱۰ — وضعیت آنلاین/غیرآنلاین */}
+          {conversation.kind === "dm" && otherMembers[0] && (
+            <Typography variant="caption" noWrap sx={{ display: "block", color: otherMembers[0].online ? "success.main" : "text.disabled", fontWeight: otherMembers[0].online ? 700 : 400 }}>
+              {otherMembers[0].online
+                ? "● آنلاین"
+                : otherMembers[0].last_seen_at
+                  ? `آخرین بازدید: ${formatJalaliDateTime(otherMembers[0].last_seen_at)}`
+                  : "غیرآنلاین"}
+            </Typography>
+          )}
+          {conversation.kind !== "dm" && otherMembers.some((m) => m.online) && (
+            <Typography variant="caption" noWrap sx={{ display: "block", color: "success.main" }}>
+              ● {otherMembers.filter((m) => m.online).length} نفر آنلاین
+            </Typography>
+          )}
         </Box>
         <Box sx={{ flex: 1 }} />
         {/* تماس صوتی/تصویری WebRTC — تک‌نفره و گروهی */}

@@ -189,7 +189,10 @@ MENU_GROUPS: list[dict] = [
                       self_service=True),
             MenuEntry(key="integrations", title="یکپارچه‌سازی‌ها", path="/integrations",
                       prefixes=["/integrations", "/sms-outbox"]),
-            MenuEntry(key="users", title="کاربران", path="/users", prefixes=["/users"]),
+            # فاز ۱۱۰ — پروفایل خود کاربر (/users/me*) هر کاربر واردشده مجاز است؛
+            # فقط مدیریت کاربران زیر گیت منوی «کاربران» می‌ماند.
+            MenuEntry(key="users", title="کاربران", path="/users", prefixes=["/users"],
+                      public_prefixes=["/users/me", "/users/directory"]),
             MenuEntry(key="roles-permissions", title="نقش‌ها و دسترسی‌ها",
                       path="/roles-permissions", prefixes=["/rbac"],
                       public_prefixes=["/rbac/me/permissions"]),

@@ -16,6 +16,8 @@ export interface ChatMember {
   online: boolean;
   last_seen_at: string | null;
   last_read_at: string | null;
+  /** فاز ۱۱۰ — تصویر پروفایل (با نسخهٔ کش‌شکن) */
+  avatar_url?: string | null;
 }
 
 export interface ChatLastMessage {
@@ -280,4 +282,39 @@ export function chatWsUrl(token: string | null): string {
   const base = import.meta.env.VITE_WS_BASE_URL ?? "";
   const host = base ? base.replace(/^https?:\/\//, "").replace(/\/$/, "") : window.location.host;
   return `${proto}://${host}/api/v2/chat/ws${token ? `?token=${encodeURIComponent(token)}` : ""}`;
+}
+
+// ---------------------------------------------------------------------------
+// فاز ۱۱۰ — پروفایل پیام‌رسان: نام نمایشی، معرفی کوتاه و تصویر پروفایل
+// ---------------------------------------------------------------------------
+
+export interface MyChatProfile {
+  id: string;
+  username: string;
+  display_name: string;
+  bio: string | null;
+  avatar_url: string | null;
+}
+
+export async function fetchMyChatProfile(): Promise<MyChatProfile> {
+  const res = await apiClient.get<MyChatProfile>("/users/me");
+  return res.data;
+}
+
+export async function updateMyProfile(payload: { display_name?: string; bio?: string }): Promise<MyChatProfile> {
+  const res = await apiClient.patch<MyChatProfile>("/users/me", payload);
+  return res.data;
+}
+
+export async function uploadMyAvatar(file: File): Promise<MyChatProfile> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await apiClient.post<MyChatProfile>("/users/me/avatar", form, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return res.data;
+}
+
+export async function deleteMyAvatar(): Promise<void> {
+  await apiClient.delete("/users/me/avatar");
 }

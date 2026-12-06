@@ -17,6 +17,9 @@ export interface Me {
   id: string;
   username: string;
   display_name: string;
+  /** فاز ۱۱۰ — پروفایل: معرفی کوتاه + تصویر */
+  bio?: string | null;
+  avatar_url?: string | null;
   email: string | null;
   mobile: string | null;
   status: string;
