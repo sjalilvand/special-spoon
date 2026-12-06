@@ -870,6 +870,86 @@ def download_session_file(
         raise HTTPException(status_code=502, detail="خواندن از سرویس ذخیره‌سازی ممکن نشد")
 
 
+@router.get("/session-files/{file_id}/play")
+def play_session_file_ticket(
+    file_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> dict:
+    """فاز ۱۰۸ — بلیت پخش کوتاه‌مدت برای ویدئو/صوت حجیم.
+
+    دانلود کامل فایل به‌صورت blob در مرورگر برای ویدئوهای حجیم کُند و
+    ناموفق است (بارگذاری کل فایل پیش از پخش + نبود seek و فشار حافظه).
+    این endpoint پس از کنترل کامل دسترسی (همان قواعد دانلود)، یک URL
+    امضاشدهٔ کوتاه‌مدت می‌دهد تا ``<video>`` مرورگر با درخواست‌های Range
+    مستقیم و پخش فوری استریم کند.
+    """
+    f = db.get(CourseSessionFile, file_id)
+    if f is None:
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    s = db.get(CourseSession, f.session_id)
+    if s is None:
+        raise HTTPException(status_code=404, detail="جلسه یافت نشد")
+    _manager_or_learner_access(db, s, user)
+    if f.scan_status == "quarantined":
+        raise HTTPException(status_code=403, detail="فایل در قرنطینه است و قابل پخش نیست")
+    settings = get_settings()
+    token, expires = fs.make_download_ticket(
+        settings.auth_secret_key, str(f.id), str(user.id), settings.download_ticket_seconds
+    )
+    record_audit(
+        db, action="academy.session_file.play_ticket", actor_user_id=user.id,
+        entity_type="course_session_file", entity_id=str(f.id),
+    )
+    return {
+        "url": f"/api/v1/academy/session-files/{f.id}/stream?ticket={url_quote(token)}",
+        "expires_at": expires,
+    }
+
+
+@router.get("/session-files/{file_id}/stream")
+def stream_session_file(
+    file_id: uuid.UUID,
+    ticket: str = Query(...),
+    dl: int = Query(default=0),
+    db: Session = Depends(get_db),
+) -> Response:
+    """فاز ۱۰۸ — استریم فایل جلسه فقط با بلیت امضاشده (بدون هدر Authorization).
+
+    مناسب ``<video>/<audio>`` مرورگر: بستر local با FileResponse درخواست‌های
+    Range را با 206 پاسخ می‌دهد → جابه‌جایی (seek) در ویدئوی حجیم بدون
+    دانلود کامل. ``?dl=1`` فایل را به‌جای پخش دانلود می‌کند (attachment).
+    """
+    settings = get_settings()
+    verified = fs.verify_download_ticket(settings.auth_secret_key, ticket)
+    if verified is None:
+        raise HTTPException(status_code=401, detail="بلیت پخش نامعتبر یا منقضی است")
+    tid, _uid = verified
+    if str(file_id) != tid:
+        raise HTTPException(status_code=401, detail="بلیت متعلق به این فایل نیست")
+    f = db.get(CourseSessionFile, file_id)
+    if f is None:
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    if f.scan_status == "quarantined":
+        raise HTTPException(status_code=403, detail="فایل در قرنطینه است")
+    disposition = "attachment" if dl else "inline"
+    headers = {
+        "Content-Disposition": f"{disposition}; filename*=UTF-8''{url_quote(f.original_name)}",
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "private, max-age=3600",
+    }
+    try:
+        if f.storage == "s3":
+            data = objstore.open_bytes(settings.upload_dir, "s3", f.storage_key, settings)
+            return Response(content=data, media_type=f.mime, headers=headers)
+        path = fs.storage_path(settings.upload_dir, f.storage_key)
+        return FileResponse(path, media_type=f.mime, headers=headers)
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="محتوای فایل در فضای ذخیره‌سازی یافت نشد")
+    except Exception:
+        raise HTTPException(status_code=502, detail="خواندن از سرویس ذخیره‌سازی ممکن نشد")
+
+
 class SessionFileUpdate(BaseModel):
     title: str | None = Field(default=None, max_length=300)
     kind: str | None = None

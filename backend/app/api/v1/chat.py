@@ -27,9 +27,10 @@ import asyncio
 import json
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import quote as url_quote
 
 from fastapi import (
-    APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, WebSocket, WebSocketDisconnect,
+    APIRouter, Depends, File, Form, HTTPException, Query, Response, UploadFile, WebSocket, WebSocketDisconnect,
 )
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -973,6 +974,71 @@ def get_message_file(
             filename=msg.file_name,
             headers={"Cache-Control": "private, max-age=31536000, immutable"} | ({"Content-Disposition": "inline"} if inline else {}),
         )
+    except FileNotFoundError:
+        raise HTTPException(status_code=404, detail="محتوای فایل در فضای ذخیره‌سازی یافت نشد")
+    except Exception:
+        raise HTTPException(status_code=502, detail="خواندن از سرویس ذخیره‌سازی ممکن نشد")
+
+
+@router.get("/files/{message_id}/play")
+def play_message_file_ticket(
+    message_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """فاز ۱۰۸ — بلیت پخش کوتاه‌مدت برای فایل ضمیمهٔ پیام (ویدئوی حجیم).
+
+    به‌جای دانلود کامل blob در مرورگر، URL امضاشدهٔ کوتاه‌مدت می‌دهد تا
+    ``<video>`` با درخواست‌های Range مستقیم استریم کند (پخش فوری + seek).
+    """
+    msg = db.get(Message, message_id)
+    if msg is None or msg.kind not in (MessageKind.IMAGE, MessageKind.VIDEO, MessageKind.FILE) or not msg.file_key:
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    _require_membership(db, msg.conversation_id, actor)
+    settings = get_settings()
+    token, expires = fs.make_download_ticket(
+        settings.auth_secret_key, str(msg.id), str(actor.id), settings.download_ticket_seconds
+    )
+    return {
+        "url": f"/api/v2/chat/files/{msg.id}/stream?ticket={url_quote(token)}",
+        "expires_at": expires,
+    }
+
+
+@router.get("/files/{message_id}/stream")
+def stream_message_file(
+    message_id: uuid.UUID,
+    ticket: str = Query(...),
+    dl: int = Query(default=0),
+    db: Session = Depends(get_db),
+) -> Response:
+    """فاز ۱۰۸ — استریم فایل پیام فقط با بلیت (بدون هدر Authorization).
+
+    بستر local با FileResponse درخواست‌های Range را با 206 پاسخ می‌دهد؛
+    ``?dl=1`` فایل را به‌جای پخش دانلود می‌کند (Content-Disposition: attachment).
+    """
+    settings = get_settings()
+    verified = fs.verify_download_ticket(settings.auth_secret_key, ticket)
+    if verified is None:
+        raise HTTPException(status_code=401, detail="بلیت پخش نامعتبر یا منقضی است")
+    tid, _uid = verified
+    if str(message_id) != tid:
+        raise HTTPException(status_code=401, detail="بلیت متعلق به این فایل نیست")
+    msg = db.get(Message, message_id)
+    if msg is None or msg.kind not in (MessageKind.IMAGE, MessageKind.VIDEO, MessageKind.FILE) or not msg.file_key:
+        raise HTTPException(status_code=404, detail="فایل یافت نشد")
+    disposition = "attachment" if dl else "inline"
+    headers = {
+        "Content-Disposition": f"{disposition}; filename*=UTF-8''{url_quote(msg.file_name or 'file')}",
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "private, max-age=3600",
+    }
+    try:
+        if msg.file_provider == "s3":
+            data = objstore.open_bytes(settings.upload_dir, "s3", msg.file_key, settings)
+            return Response(content=data, media_type=msg.file_mime or "application/octet-stream", headers=headers)
+        path = fs.storage_path(settings.upload_dir, msg.file_key)
+        return FileResponse(path, media_type=msg.file_mime or "application/octet-stream", headers=headers)
     except FileNotFoundError:
         raise HTTPException(status_code=404, detail="محتوای فایل در فضای ذخیره‌سازی یافت نشد")
     except Exception:

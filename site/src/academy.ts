@@ -262,7 +262,13 @@ export async function fetchVideoAccess(
   sessionId: string,
 ): Promise<{ kind: "mp4" | "embed"; url: string; title: string }> {
   const r = await fetch(`/api/v1/academy/videos/${sessionId}`, { headers: { ...authHeaders() } });
-  if (!r.ok) await detail(r, "دسترسی به این ویدیو مجاز نیست");
+  if (!r.ok) {
+    // فاز ۱۰۸ — جزئیات واقعی بک‌اند حفظ می‌شود + کد وضعیت برای تشخیص
+    // «ویدیوی مستقیم ثبت نشده» (جلسات فقط-فایلی) در پخش‌کننده
+    const d = await r.json().catch(() => null);
+    const msg = (d && d.detail) || "دسترسی به این ویدیو مجاز نیست";
+    throw Object.assign(new Error(msg), { status: r.status });
+  }
   return r.json();
 }
 
@@ -312,6 +318,22 @@ async function sessionFileBlob(file: SessionFileInfo): Promise<Blob> {
 export async function sessionFileBlobUrl(file: SessionFileInfo): Promise<string> {
   const blob = await sessionFileBlob(file);
   return URL.createObjectURL(blob);
+}
+
+/**
+ * فاز ۱۰۸ — URL پخش جریانی ویدئو/صوت حجیم: بلیت امضاشدهٔ کوتاه‌مدت می‌گیرد
+ * تا ``<video>`` مرورگر بدون هدر Authorization و با درخواست‌های Range مستقیم
+ * استریم کند (پخش فوری + seek بدون دانلود کل فایل).
+ */
+export async function sessionFilePlayUrl(file: SessionFileInfo): Promise<{ url: string; expires_at: string }> {
+  const r = await fetch(`/api/v1/academy/session-files/${file.id}/play`, {
+    headers: { ...authHeaders() },
+  });
+  if (!r.ok) {
+    const d = await r.json().catch(() => null);
+    throw new Error((d && d.detail) || "دریافت بلیت پخش ممکن نشد");
+  }
+  return r.json();
 }
 
 function triggerDownload(url: string, name: string): void {

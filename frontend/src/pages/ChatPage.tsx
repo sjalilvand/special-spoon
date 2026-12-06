@@ -221,9 +221,21 @@ function InlineImage({ url, name, onOpen }: { url: string; name: string | null; 
   );
 }
 
-/** ویدئو درون‌خطی پیام با احراز هویت (blob) */
+/** ویدئو درون‌خطی پیام — فاز ۱۰۸: استریم با بلیت امضاشده (Range/seek) به‌جای
+ *  دانلود کامل blob؛ برای ویدئوهای حجیم پخش فوری می‌شود. */
 function InlineVideo({ url }: { url: string }) {
-  const { src, failed } = useAuthMediaUrl(url);
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    setSrc(null);
+    setFailed(false);
+    import("../api/chat")
+      .then((m) => m.chatFilePlayUrl(messageIdFromUrl(url)))
+      .then((p) => alive && setSrc(p.url))
+      .catch(() => alive && setFailed(true));
+    return () => { alive = false; };
+  }, [url]);
   if (failed) return <Typography variant="caption">پخش ویدئو ممکن نشد</Typography>;
   if (!src) return <CircularProgress size={20} sx={{ display: "block", my: 1 }} />;
   return (
@@ -231,24 +243,28 @@ function InlineVideo({ url }: { url: string }) {
       component="video"
       controls
       preload="metadata"
+      playsInline
       src={src}
       sx={{ maxWidth: "100%", maxHeight: 320, borderRadius: 2, display: "block", mt: 0.5 }}
     />
   );
 }
 
-/** دانلود فایل پیام با احراز هویت */
+/** استخراج شناسهٔ پیام از url رسانهٔ پیام — شکل آدرس: /api/v2/chat/files/{id} */
+function messageIdFromUrl(url: string): string {
+  return url.split("/").pop() ?? "";
+}
+
+/** دانلود فایل پیام با بلیت امضاشده (بدون دانلود کامل در حافظه — فاز ۱۰۸) */
 async function downloadMessageFile(url: string, name: string): Promise<void> {
-  const client = await import("../api/client").then((m) => m.apiClient);
-  const res = await client.get(url, { responseType: "blob" });
-  const blobUrl = URL.createObjectURL(res.data);
+  const id = messageIdFromUrl(url);
+  const p = await import("../api/chat").then((m) => m.chatFilePlayUrl(id));
   const a = document.createElement("a");
-  a.href = blobUrl;
+  a.href = `${p.url}&dl=1`;
   a.download = name || "فایل";
   document.body.appendChild(a);
   a.click();
   a.remove();
-  setTimeout(() => URL.revokeObjectURL(blobUrl), 4000);
 }
 
 // ---------------------------------------------------------------------------
@@ -305,7 +321,7 @@ function MessageBubble({
           setMenuOpen({ x: e.clientX, y: e.clientY });
         }}
         sx={{
-          maxWidth: "76%",
+          maxWidth: { xs: "88%", md: "76%" },
           px: 1.5,
           py: 1,
           borderRadius: 2.5,
@@ -397,6 +413,7 @@ function MessageBubble({
             sx={{
               position: "absolute", top: -10, left: mine ? 6 : undefined, right: mine ? undefined : 6,
               opacity: 0, pointerEvents: "none", transition: "opacity .15s",
+              "@media (hover: none)": { opacity: 1, pointerEvents: "auto" },
               bgcolor: "background.paper", borderRadius: 2, boxShadow: 2, display: "flex",
             }}
           >
@@ -915,7 +932,7 @@ export default function ChatPage() {
   const filtered = filter === "all" ? conversations : conversations.filter((c) => c.kind === filter);
 
   return (
-    <Stack spacing={2} sx={{ height: "calc(100vh - 140px)", minHeight: 480 }}>
+    <Stack spacing={2} sx={{ height: { xs: "calc(100dvh - 132px)", md: "calc(100vh - 140px)" }, minHeight: 480 }}>
       <Box display="flex" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
         <Typography variant="h6" fontWeight={700}>
           پیام‌رسان رز — گفتگو، گروه و کانال
@@ -963,7 +980,7 @@ export default function ChatPage() {
 
       <Stack direction="row" spacing={2} sx={{ flex: 1, minHeight: 0 }}>
         {/* لیست گفتگوها */}
-        <Paper variant="outlined" sx={{ width: 340, flexShrink: 0, overflowY: "auto", display: { xs: active ? "none" : "block", md: "block" } }}>
+        <Paper variant="outlined" sx={{ width: { xs: "100%", md: 340 }, flexShrink: 0, overflowY: "auto", display: { xs: active ? "none" : "block", md: "block" } }}>
           {convs.isLoading && <CircularProgress size={24} sx={{ mx: "auto", display: "block", mt: 4 }} />}
           {!convs.isLoading && filtered.length === 0 && (
             <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: "center" }}>

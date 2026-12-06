@@ -267,6 +267,13 @@ export async function fetchPresence(): Promise<{ online: string[] }> {
   return res.data;
 }
 
+/** فاز ۱۰۸ — بلیت پخش کوتاه‌مدت فایل پیام: ویدئوی حجیم با Range/seek مستقیم
+ *  استریم می‌شود (بدون دانلود کامل blob)؛ آدرس بدون هدر Authorization کار می‌کند. */
+export async function chatFilePlayUrl(messageId: string): Promise<{ url: string; expires_at: string }> {
+  const res = await apiClient.get<{ url: string; expires_at: string }>(`/chat/files/${messageId}/play`);
+  return res.data;
+}
+
 /** آدرس WebSocket با توکن در query (توکن فقط در حافظه است — بند ۴.۲) */
 export function chatWsUrl(token: string | null): string {
   const proto = window.location.protocol === "https:" ? "wss" : "ws";

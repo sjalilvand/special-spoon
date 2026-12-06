@@ -13,7 +13,7 @@ import AcademyAuthDialog from "../components/AcademyAuthDialog";
 import {
   addToCart, cartCount, fetchAcademyCourse, fetchAcademyMe, fetchAcademyMyCourse,
   fetchSessionFiles, fetchVideoAccess, getStoredUser, getToken, markWatched,
-  openSessionFile, sessionFileBlobUrl,
+  openSessionFile, sessionFileBlobUrl, sessionFilePlayUrl,
   CART_EVENT,
   type AcademyCourseDetail, type AcademyMyCourse, type MyCourseDetail, type SessionFileInfo,
 } from "../academy";
@@ -51,6 +51,13 @@ function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; co
   const playFile = async (f: SessionFileInfo) => {
     setFileErr(null);
     try {
+      if (f.kind === "video" || f.kind === "audio") {
+        // فاز ۱۰۸ — پخش جریانی با بلیت امضاشده (Range/seek) به‌جای دانلود کامل
+        // blob: برای ویدئوهای حجیم پخش فوری می‌شود و خطای حافظه/زمان ندارد
+        const p = await sessionFilePlayUrl(f);
+        setPlaying({ url: p.url, kind: f.kind, title: f.title || f.original_name });
+        return;
+      }
       const url = await sessionFileBlobUrl(f);
       if (blobRef.current) URL.revokeObjectURL(blobRef.current);
       blobRef.current = url;
@@ -67,8 +74,10 @@ function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; co
       .then((v) => setVideo(v))
       .catch((e) => {
         const msg = e instanceof Error ? e.message : "خطا";
-        // فاز ۱۰۴ — نبودِ ویدیوی مستقیم خطا نیست؛ فایل‌های جلسه در همان صفحه پخش می‌شوند
-        if (msg.includes("ویدیویی") && msg.includes("ثبت نشده")) {
+        const status = (e as { status?: number }).status;
+        // فاز ۱۰۴/۱۰۸ — نبودِ ویدیوی مستقیم (۴۰۴: جلسهٔ فقط-فایلی) خطا نیست؛
+        // فایل‌های جلسه در همان صفحه پخش می‌شوند
+        if (status === 404 || (msg.includes("ویدیویی") && msg.includes("ثبت نشده"))) {
           setNoDirectVideo(true);
         } else {
           setError(msg);
@@ -153,11 +162,11 @@ function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; co
         )}
 
         {playing && playing.kind === "video" && (
-          <Box component="video" controls src={playing.url}
+          <Box component="video" controls autoPlay playsInline preload="metadata" src={playing.url}
             sx={{ width: "100%", borderRadius: 3, bgcolor: "#000", maxHeight: "60vh", mt: 2 }} />
         )}
         {playing && playing.kind === "audio" && (
-          <Box component="audio" controls src={playing.url} sx={{ width: "100%", mt: 2 }} />
+          <Box component="audio" controls preload="metadata" src={playing.url} sx={{ width: "100%", mt: 2 }} />
         )}
         {playing && (playing.kind === "video" || playing.kind === "audio") && (
           <Typography variant="caption" sx={{ color: "#94A3B8", display: "block", mt: 0.5, textAlign: "center" }}>
