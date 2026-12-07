@@ -108,8 +108,14 @@ def list_users(
 ) -> dict:
     q = select(User)
     if search.strip():
+        # فاز ۱۱۱ — جست‌وجو با موبایل/ایمیل هم ممکن می‌شود
         like = f"%{search.strip()}%"
-        q = q.where(or_(User.username.ilike(like), User.display_name.ilike(like)))
+        q = q.where(or_(
+            User.username.ilike(like),
+            User.display_name.ilike(like),
+            User.mobile.ilike(like),
+            User.email.ilike(like),
+        ))
     total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
     items = db.scalars(
         q.order_by(User.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
@@ -433,9 +439,19 @@ def chat_directory(
     like = f"%{search.strip()}%"
     q = select(User).where(User.status == UserStatus.ACTIVE, User.id != actor.id)
     if search.strip():
-        q = q.where(or_(User.username.ilike(like), User.display_name.ilike(like)))
-    rows = db.scalars(q.order_by(User.display_name).limit(50)).all()
+        # فاز ۱۱۱ — جست‌وجو در نام کاربری، نام نمایشی، موبایل و ایمیل
+        q = q.where(or_(
+            User.username.ilike(like),
+            User.display_name.ilike(like),
+            User.mobile.ilike(like),
+            User.email.ilike(like),
+        ))
+    # فاز ۱۱۱ — سقف ۵۰ ناکافی بود (گزارش: «اسامی همه کاربران نمی‌آد»)؛
+    # اکنون تا ۵۰۰ حساب فعال + شمارندهٔ کل برای رابط کاربری.
+    total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
+    rows = db.scalars(q.order_by(User.display_name).limit(500)).all()
     return {
+        "total": total,
         "items": [
             {
                 "id": str(u.id),

@@ -137,15 +137,42 @@ def _decode_rose_hub_token(raw: str) -> dict:
 
 
 def _find_or_create_user(db: Session, claims: dict) -> User:
-    email = (claims.get("email") or "").strip().lower()
-    if not email:
-        raise HTTPException(status_code=422, detail="توکن ورود یکپارچه فاقد ایمیل است")
+    """یافتن یا ساختن حساب از هویت تأییدشدهٔ رز هاب.
 
-    user = db.scalar(select(User).where(User.email == email))
+    فاز ۱۱۱ — گزارش: بعضی کاربران هدایت‌شده با خطای SSO روبه‌رو می‌شدند؛
+    علت، الزام ``email`` در توکن بود و حساب‌هایی که در رز هاب ایمیل ندارند
+    با ۴۲۲ رد می‌شدند. اکنون ترتیب شناسایی: ایمیل ← کد ملی (پروندهٔ مشاور
+    متصل) ← موبایل ← ساخت حساب جدید. ایمیل دیگر الزامی نیست.
+    """
+    email = (claims.get("email") or "").strip().lower()
+    mobile = (claims.get("mobile") or "").strip()
+    national_id = (claims.get("nationalId") or "").strip()
+    name = (claims.get("name") or "").strip()
+
+    user: User | None = None
+    if email:
+        user = db.scalar(select(User).where(User.email == email))
+    if user is None and national_id:
+        counselor = db.scalar(select(Counselor).where(Counselor.national_id == national_id))
+        if counselor is not None and counselor.user_id is not None:
+            user = db.get(User, counselor.user_id)
+    if user is None and mobile:
+        user = db.scalar(select(User).where(User.mobile == mobile))
+
     if user is None:
+        if not (email or mobile or national_id):
+            raise HTTPException(
+                status_code=422,
+                detail="توکن ورود یکپارچه فاقد ایمیل/موبایل/کد ملی است؛ پروفایل خود را در رز هاب کامل کنید",
+            )
         # ساخت خودکار حساب بر اساس هویت تأییدشده رز هاب؛ گذرواژه تصادفی
         # غیرقابل حدس (ورود فقط از مسیر SSO/بازیابی رمز ممکن است)
-        base = email.split("@")[0][:80].replace(" ", "") or "rosehub"
+        if email:
+            base = email.split("@")[0][:80].replace(" ", "") or "rosehub"
+        elif mobile:
+            base = mobile.replace(" ", "")[:80]
+        else:
+            base = f"u{national_id}"[:80]
         username = base
         i = 1
         while db.scalar(select(User).where(User.username == username)) is not None:
@@ -153,8 +180,9 @@ def _find_or_create_user(db: Session, claims: dict) -> User:
             username = f"{base}{i}"
         user = User(
             username=username,
-            display_name=(claims.get("name") or email)[:200],
-            email=email,
+            display_name=(name or email or mobile or "کاربر رز هاب")[:200],
+            email=(email or None),
+            mobile=(mobile or None),
             password_hash=hash_password(os.urandom(24).hex()),
             status=UserStatus.ACTIVE,
             must_change_password=False,

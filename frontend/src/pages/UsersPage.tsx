@@ -10,6 +10,7 @@ import {
   DialogContent,
   DialogTitle,
   FormControlLabel,
+  IconButton,
   MenuItem,
   Paper,
   Stack,
@@ -24,6 +25,14 @@ import {
   Tooltip,
   Typography,
 } from "@mui/material";
+import BlockRoundedIcon from "@mui/icons-material/BlockRounded";
+import HowToRegRoundedIcon from "@mui/icons-material/HowToRegRounded";
+import LockResetRoundedIcon from "@mui/icons-material/LockResetRounded";
+import LoginRoundedIcon from "@mui/icons-material/LoginRounded";
+import ManageAccountsRoundedIcon from "@mui/icons-material/ManageAccountsRounded";
+import TimerRoundedIcon from "@mui/icons-material/TimerRounded";
+import VpnKeyRoundedIcon from "@mui/icons-material/VpnKeyRounded";
+import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 import { errDetail } from "../api/client";
@@ -89,7 +98,7 @@ export default function UsersPage() {
 
   const { data, isLoading } = useQuery({
     queryKey: ["users", page, search],
-    queryFn: () => fetchUsers({ page: page + 1, page_size: 10, search: search || undefined }),
+    queryFn: () => fetchUsers({ page: page + 1, page_size: 25, search: search || undefined }),
   });
 
   const toggleStatus = useMutation({
@@ -155,18 +164,20 @@ export default function UsersPage() {
             <TableRow>
               <TableCell>نام کاربری</TableCell>
               <TableCell>نام نمایشی</TableCell>
+              <TableCell>ایمیل</TableCell>
+              <TableCell>موبایل</TableCell>
               <TableCell>نقش‌ها</TableCell>
               <TableCell>سازمان</TableCell>
               <TableCell>توکن</TableCell>
               <TableCell>وضعیت</TableCell>
               <TableCell>آخرین ورود</TableCell>
-              <TableCell>عملیات</TableCell>
+              <TableCell align="center">عملیات</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={8} align="center">
+                <TableCell colSpan={10} align="center">
                   <CircularProgress size={24} />
                 </TableCell>
               </TableRow>
@@ -177,6 +188,17 @@ export default function UsersPage() {
                 <TableRow key={row.id}>
                   <TableCell>{row.username}</TableCell>
                   <TableCell>{row.display_name}</TableCell>
+                  {/* فاز ۱۱۱ — نمایش کامل مشخصات (ایمیل/موبایل) در همهٔ صفحات و جست‌وجوها */}
+                  <TableCell>
+                    <Typography variant="body2" noWrap sx={{ maxWidth: 180 }}>
+                      {row.email || "—"}
+                    </Typography>
+                  </TableCell>
+                  <TableCell>
+                    <Typography variant="body2" noWrap sx={{ maxWidth: 120 }} dir="ltr">
+                      {row.mobile || "—"}
+                    </Typography>
+                  </TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
                       {row.roles.length === 0 && <Typography variant="caption">—</Typography>}
@@ -209,15 +231,15 @@ export default function UsersPage() {
                   <TableCell>
                     {row.last_login_at ? formatJalaliDateTime(row.last_login_at) : "—"}
                   </TableCell>
-                  <TableCell>
-                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+                  {/* فاز ۱۱۱ — عملیات آیکونی در یک خط (به‌جای دکمه‌های چندخطی) */}
+                  <TableCell align="center">
+                    <Stack direction="row" spacing={0.25} alignItems="center" justifyContent="center" sx={{ flexWrap: "nowrap" }}>
                       {/* فاز ۶۰: ورود واقعی با هویت این کاربر — کل پنل از نقطهٔ نظر او */}
-                      <Tooltip title="ورود با هویت این کاربر — همهٔ بخش‌ها از نقطهٔ نظر خودش">
+                      <Tooltip title="ورود با هویت این کاربر (کارتابل از نقطهٔ نظر او)">
                         <span>
-                          <Button
+                          <IconButton
                             size="small"
                             color="primary"
-                            variant="contained"
                             disabled={
                               impersonate.isPending ||
                               row.status !== "active" ||
@@ -225,34 +247,50 @@ export default function UsersPage() {
                             }
                             onClick={() => impersonate.mutate(row)}
                           >
-                            {impersonate.isPending ? "در حال ورود…" : "ورود به کارتابل"}
-                          </Button>
+                            <LoginRoundedIcon fontSize="small" />
+                          </IconButton>
                         </span>
                       </Tooltip>
-                      {/* نمای خلاصهٔ فقط-مشاهده (نسخهٔ قبل) همچنان در دسترس است */}
-                      <Button size="small" onClick={() => navigate(`/cartable/${row.id}`)}>
-                        خلاصه
-                      </Button>
-                      <Button
-                        size="small"
-                        onClick={() => {
-                          if (window.confirm("تغییر وضعیت این حساب؟")) toggleStatus.mutate(row);
-                        }}
-                      >
-                        {row.status === "disabled" ? "فعال‌سازی" : "غیرفعال"}
-                      </Button>
-                      <Button size="small" onClick={() => makeToken.mutate(row)}>
-                        توکن فعال‌سازی
-                      </Button>
-                      <Button size="small" onClick={() => setRolesTarget(row)}>
-                        نقش‌ها/سازمان
-                      </Button>
-                      <Button size="small" onClick={() => setAccessTarget(row)}>
-                        توکن
-                      </Button>
-                      <Button size="small" color="warning" onClick={() => setPwTarget(row)}>
-                        بازنشانی رمز
-                      </Button>
+                      <Tooltip title="خلاصهٔ حساب (فقط مشاهده)">
+                        <IconButton size="small" onClick={() => navigate(`/cartable/${row.id}`)}>
+                          <VisibilityRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title={row.status === "disabled" ? "فعال‌سازی حساب" : "غیرفعال‌سازی حساب"}>
+                        <IconButton
+                          size="small"
+                          color={row.status === "disabled" ? "success" : "default"}
+                          onClick={() => {
+                            if (window.confirm("تغییر وضعیت این حساب؟")) toggleStatus.mutate(row);
+                          }}
+                        >
+                          {row.status === "disabled" ? (
+                            <HowToRegRoundedIcon fontSize="small" />
+                          ) : (
+                            <BlockRoundedIcon fontSize="small" />
+                          )}
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="ساخت توکن فعال‌سازی">
+                        <IconButton size="small" onClick={() => makeToken.mutate(row)}>
+                          <VpnKeyRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="نقش‌ها / سازمان">
+                        <IconButton size="small" onClick={() => setRolesTarget(row)}>
+                          <ManageAccountsRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="تنظیم توکن/سریال">
+                        <IconButton size="small" onClick={() => setAccessTarget(row)}>
+                          <TimerRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                      <Tooltip title="بازنشانی رمز عبور">
+                        <IconButton size="small" color="warning" onClick={() => setPwTarget(row)}>
+                          <LockResetRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
                     </Stack>
                   </TableCell>
                 </TableRow>
