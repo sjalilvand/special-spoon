@@ -9,6 +9,7 @@ import PsychologyRoundedIcon from "@mui/icons-material/PsychologyRounded";
 import ForumRoundedIcon from "@mui/icons-material/ForumRounded";
 import { useAuth } from "../auth/AuthContext";
 import { errDetail } from "../api/client";
+import TiltCard3D from "../components/ui3d/TiltCard3D";
 import { CASE_STATUS_META, CONSENT_META } from "../api/cases";
 import { fetchMyTaskAssignments, type MyTaskRow } from "../api/me";
 import { APPOINTMENT_STATUS_META } from "../api/schedule";
@@ -210,27 +211,25 @@ export default function MyPanelPage() {
         </Stack>
       </Paper>
 
-      {/* فاز ۴۷ - دسترسی سریع به مرکز آزمون */}
-      <Paper
-        onClick={() => navigate("/psych-tests")}
-        sx={{ p: 2, cursor: "pointer", border: "1px solid #ede7f6", display: "flex", alignItems: "center", gap: 2, flexWrap: "wrap",
-          background: "linear-gradient(135deg,#fdf3f4,#faf6fb)", transition: "box-shadow .2s", "&:hover": { boxShadow: 3 } }}
-      >
-        <PsychologyRoundedIcon color="primary" sx={{ fontSize: 34 }} />
-        <Box flexGrow={1} minWidth={200}>
-          <Typography variant="subtitle1" fontWeight={800}>مرکز آزمون روان‌شناسی</Typography>
-          <Typography variant="body2" color="text.secondary">
-            آزمون‌های استاندارد (افسردگی بک، اضطراب، استرس، هوش، عزت نفس و…) را انجام دهید و نتیجه و ریزنمره‌ها را ببینید.
-          </Typography>
-        </Box>
-        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
-          <Button variant="contained">شروع آزمون‌ها</Button>
-          {/* فاز ۱۱۵ — گفتگوی آنلاین با مشاور */}
-          <Button variant="outlined" startIcon={<ForumRoundedIcon />} onClick={(e) => { e.stopPropagation(); navigate("/chat"); }}>
-            گفتگوی آنلاین
-          </Button>
-        </Stack>
-      </Paper>
+      {/* فاز ۴۷ - دسترسی سریع به مرکز آزمون — فاز ۱۲۳: کارت‌های شیشه‌ای سه‌بعدی Tilt */}
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={2} useFlexGap>
+        <TiltCard3D
+          title="مرکز آزمون روان‌شناسی"
+          subtitle="آزمون‌های استاندارد (افسردگی بک، اضطراب، استرس، هوش، عزت نفس و…) را انجام دهید و نتیجه و ریزنمره‌ها را ببینید."
+          icon={<PsychologyRoundedIcon sx={{ fontSize: 34 }} />}
+          accent="#4F46E5"
+          onClick={() => navigate("/psych-tests")}
+          action={<Button variant="contained">شروع آزمون‌ها</Button>}
+        />
+        <TiltCard3D
+          title="گفتگوی آنلاین با مشاور"
+          subtitle="جلسهٔ گفتگوی آنلاین خود را آغاز کنید یا پیام‌های گفتگوی جاری را ببینید (فاز ۱۱۵)."
+          icon={<ForumRoundedIcon sx={{ fontSize: 34 }} />}
+          accent="#0F766E"
+          onClick={() => navigate("/chat")}
+          action={<Button variant="outlined">ورود به گفتگو</Button>}
+        />
+      </Stack>
 
       {/* فاز ۱۱۵ — آزمون‌های تخصیص‌یافته به من (کارتابل من) */}
       {pendingTests.length > 0 && (

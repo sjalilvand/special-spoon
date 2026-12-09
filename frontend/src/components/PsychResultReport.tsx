@@ -7,6 +7,7 @@ import {
 import StarRoundedIcon from "@mui/icons-material/StarRounded";
 import type { PsychAttempt, ReportPayload, ReportScale } from "../api/psych";
 import { formatJalaliDateTime } from "../utils/jalali";
+import PsychRadar3DChart from "./ui3d/PsychRadar3DChart";
 
 const fa = (n: number | string) => Number(n).toLocaleString("fa-IR");
 
@@ -365,6 +366,22 @@ export default function PsychResultReport({
           </Stack>
         </Paper>
       ) : null}
+
+      {/* فاز ۱۲۳ — نمای فضایی سه‌بعدی پروفایل (بند ۳.۱ سند بازطراحی) — فقط برای پروفایل چندعاملی */}
+      {topCount >= 3 && (
+        <Paper sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3, background: "rgba(255,255,255,.82)", backdropFilter: "blur(16px)" }}>
+          <PsychRadar3DChart
+            title="نمای فضایی سه‌بعدی پروفایل — با نشانگر بچرخانید"
+            slices={scales.map((s) => ({
+              title: s.title,
+              percent: s.percent,
+              levelLabel: s.level?.label ?? null,
+              color: s.color ?? null,
+              direction: s.direction,
+            }))}
+          />
+        </Paper>
+      )}
 
       {/* بخش‌های تفصیلی هر بعد */}
       {scales.map((s, i) => (

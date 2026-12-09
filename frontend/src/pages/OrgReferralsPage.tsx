@@ -13,6 +13,10 @@ import {
 } from "../api/orgReferrals";
 import { formatJalali } from "../utils/jalali";
 import { Flash3DFlowPipeline } from "../components/three/Flash3DCharts";
+// فاز ۱۲۳ — نمودارهای سه‌بعدی سند بازطراحی: مسیر جلسات + چرخهٔ زندگی معرفی‌نامه
+import OrgVoucher3DFlow from "../components/ui3d/OrgVoucher3DFlow";
+import FlashFlowStepper from "../components/ui3d/FlashFlowStepper";
+import type { FlowStep } from "../components/ui3d/FlashFlowStepper";
 
 export default function OrgReferralsPage() {
   const qc = useQueryClient();
@@ -22,6 +26,30 @@ export default function OrgReferralsPage() {
   const [createOpen, setCreateOpen] = useState(false);
   const [bookVoucher, setBookVoucher] = useState<OrgVoucher | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  // فاز ۱۲۳ — ردیف جزئیات قابل‌باز شدن: نمودار سه‌بعدی جلسات هر معرفی‌نامه
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // چرخهٔ زندگی معرفی‌نامه — گام‌های فلش‌دار بر پایهٔ وضعیت فعلی
+  const lifecycleSteps = (v: OrgVoucher): FlowStep[] => {
+    const done = (arr: FlowStep[]) => arr;
+    const base: FlowStep[] = [
+      { title: "ثبت", hint: formatJalali(v.issue_date), status: "done" },
+      { title: "دعوت مراجع", hint: v.sms_sent_at ? "پیامک ارسال شد" : "بدون پیامک", status: v.sms_sent_at ? "done" : "pending" },
+      { title: "احراز و رزرو", status: v.case_id ? "done" : "pending" },
+      {
+        title: "جلسات",
+        hint: `${v.used_sessions} از ${v.max_sessions}`,
+        status: v.case_id
+          ? (v.used_sessions >= v.max_sessions && v.max_sessions > 0 ? "done" : "active")
+          : "pending",
+      },
+      {
+        title: "تکمیل",
+        status: (["completed", "settled"].includes(v.status) ? "done" : "pending"),
+      },
+    ];
+    return done(base);
+  };
 
   const [form, setForm] = useState<Record<string, string>>({
     patient_relation: "self",
@@ -132,16 +160,27 @@ export default function OrgReferralsPage() {
             )}
             {(vouchersQ.data?.items ?? []).map((v) => {
               const st = VOUCHER_STATUS_META[v.status] ?? { label: v.status, color: "default" as const };
+              const expanded = expandedId === v.id;
               return (
-                <TableRow key={v.id}>
-                  <TableCell><strong>{v.voucher_number}</strong><br /><small>{formatJalali(v.issue_date)}</small></TableCell>
+                <TableRow
+                  key={v.id}
+                  hover
+                  onClick={() => setExpandedId(expanded ? null : v.id)}
+                  sx={{ cursor: "pointer", "& > *": { borderBottom: expanded ? "none" : undefined } }}
+                >
+                  <TableCell>
+                    <strong>{v.voucher_number}</strong><br /><small>{formatJalali(v.issue_date)}</small>
+                    <Typography variant="caption" display="block" sx={{ color: expanded ? "primary.main" : "text.secondary", fontWeight: expanded ? 700 : 400 }}>
+                      {expanded ? "▲ بستن جزئیات" : "▼ نمایش مسیر جلسات"}
+                    </Typography>
+                  </TableCell>
                   <TableCell>{v.organization_name}</TableCell>
                   <TableCell>{v.employee_full_name}<br /><small>{v.employee_national_id}</small></TableCell>
                   <TableCell>{v.patient_full_name} ({v.patient_relation_label})</TableCell>
                   <TableCell>{v.patient_mobile}</TableCell>
                   <TableCell>{v.used_sessions} / {v.max_sessions}</TableCell>
                   <TableCell><Chip size="small" color={st.color} label={st.label} /></TableCell>
-                  <TableCell>
+                  <TableCell onClick={(e) => e.stopPropagation()}>
                     <Stack direction="row" spacing={1}>
                       {!v.case_id && (
                         <Button size="small" variant="contained" onClick={() => setBookVoucher(v)}>
@@ -158,6 +197,19 @@ export default function OrgReferralsPage() {
                 </TableRow>
               );
             })}
+            {/* فاز ۱۲۳ — ردیف جزئیات: نمودار سه‌بعدی مسیر جلسات + چرخهٔ زندگی */}
+            {vouchersQ.data?.items.filter((v) => v.id === expandedId).map((v) => (
+              <TableRow key={v.id + "-detail"}>
+                <TableCell colSpan={8} sx={{ bgcolor: "#F8FAFC", borderLeft: "3px solid", borderColor: "primary.main" }}>
+                  <Stack spacing={1.5} py={1}>
+                    <FlashFlowStepper title={`چرخهٔ زندگی معرفی‌نامه ${v.voucher_number}`} steps={lifecycleSteps(v)} />
+                    <Paper variant="outlined" sx={{ p: 2, borderRadius: 3, bgcolor: "rgba(255,255,255,.8)", backdropFilter: "blur(12px)" }}>
+                      <OrgVoucher3DFlow voucher={v} />
+                    </Paper>
+                  </Stack>
+                </TableCell>
+              </TableRow>
+            ))}
           </TableBody>
         </Table>
       </TableContainer>

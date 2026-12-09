@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useEffect, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { errDetail } from "../api/client";
+import DigitalPass3D from "./ui3d/DigitalPass3D";
 import {
   APPOINTMENT_STATUS_META, createAppointment, fetchAppointments, updateAppointment,
 } from "../api/schedule";
@@ -80,6 +81,11 @@ export default function CaseAppointments({ caseId }: { caseId: string }) {
   const set = (k: string) => (e: { target: { value: string } }) =>
     setForm((p) => ({ ...p, [k]: e.target.value }));
 
+  // فاز ۱۲۳ — کارت نوبت دیجیتال سه‌بعدی برای نزدیک‌ترین نوبت برنامه‌ریزی‌شده (بند ۲.۲ سند)
+  const nextAppt = (data?.items ?? [])
+    .filter((r) => r.status === "scheduled")
+    .sort((a, b) => a.scheduled_at.localeCompare(b.scheduled_at))[0];
+
   return (
     <Paper sx={{ p: 2 }}>
       <Box display="flex" alignItems="center" justifyContent="space-between" mb={1}>
@@ -89,6 +95,16 @@ export default function CaseAppointments({ caseId }: { caseId: string }) {
         )}
       </Box>
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+      {nextAppt && (
+        <DigitalPass3D
+          code={(nextAppt.case_number || nextAppt.id.slice(0, 8)).toUpperCase()}
+          patientName={nextAppt.applicant_name || "مراجع محترم"}
+          counselorName={nextAppt.counselor_name || "مشاور"}
+          scheduledAtIso={nextAppt.scheduled_at}
+          roomLabel={nextAppt.location}
+          note="برای چرخش کارت روی آن کلیک کنید"
+        />
+      )}
       <TableContainer>
         <Table size="small">
           <TableHead>

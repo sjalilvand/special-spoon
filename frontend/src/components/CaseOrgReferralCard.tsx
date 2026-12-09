@@ -12,6 +12,7 @@ import {
 import { fetchPublicPsychTests } from "../api/psych";
 import { formatJalali, formatJalaliDateTime } from "../utils/jalali";
 import { Flash3DFlowPipeline, Bar3DChart } from "./three/Flash3DCharts";
+import OrgVoucher3DFlow from "./ui3d/OrgVoucher3DFlow";
 
 export default function CaseOrgReferralCard({ caseId }: { caseId: string }) {
   const qc = useQueryClient();
@@ -171,6 +172,11 @@ export default function CaseOrgReferralCard({ caseId }: { caseId: string }) {
               { label: "آزمون باقیمانده", value: voucher.remaining_tests, max: Math.max(1, voucher.max_tests), color: "#d97706" },
             ]}
           />
+
+          {/* فاز ۱۲۳ — مسیر گره‌ای سه‌بعدی جلسات (بند ۳.۲ سند بازطراحی) */}
+          <Paper sx={{ p: 2, borderRadius: 3, border: "1px solid", borderColor: "divider", bgcolor: "rgba(255,255,255,.8)", backdropFilter: "blur(12px)" }}>
+            <OrgVoucher3DFlow voucher={voucher} />
+          </Paper>
 
           <Paper sx={{ p: 2, borderRadius: 3, border: "1px solid", borderColor: "primary.light" }}>
             <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} mb={1.5}>

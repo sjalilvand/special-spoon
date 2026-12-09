@@ -7,6 +7,7 @@ import { useAuth } from "../auth/AuthContext";
 import { errDetail } from "../api/client";
 import { requestOtp } from "../api/auth";
 import type { OtpRequestResponse } from "../api/auth";
+import Hero3DScene from "../components/ui3d/Hero3DScene";
 
 // ورود یکپارچه (SSO) با رز هاب — Rose Hub
 // فاز ۷۲: مقصد دکمهٔ SSO صفحهٔ ورود خودِ درگاه رز هاب است با next= مسیر launch؛
@@ -93,8 +94,17 @@ export default function LoginPage() {
   };
 
   return (
-    <Box display="flex" justifyContent="center" alignItems="center" minHeight="100vh" bgcolor="grey.100">
-      <Card sx={{ minWidth: 380 }}>
+    <Box display="flex" justifyContent="center" alignItems="center" minHeight="100vh" bgcolor="grey.100" position="relative" overflow="hidden">
+      {/* فاز ۱۲۳ — صحنهٔ سه‌بعدی خوش‌آمد (بند ۲.۱ سند بازطراحی): پشت کارت ورود، بدون تداخل */}
+      <Hero3DScene />
+      <Card
+        sx={{
+          minWidth: 380, mx: 2, position: "relative",
+          background: "rgba(255,255,255,.85)", backdropFilter: "blur(16px)",
+          boxShadow: "0 20px 40px -15px rgba(15, 118, 110, 0.15)",
+          borderRadius: "20px",
+        }}
+      >
         <CardContent sx={{ p: 4 }}>
           <Typography variant="h5" fontWeight={700} gutterBottom>
             رز دکتر
