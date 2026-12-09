@@ -57,7 +57,9 @@ class MessageKind:
     IMAGE = "image"
     VIDEO = "video"
     FILE = "file"
-    ALL = (TEXT, VOICE, SYSTEM, IMAGE, VIDEO, FILE)
+    # فاز ۱۱۳ — لینک آزمون/پرسشنامه در گفتگو (بند ۸ سند پذیرش سازمانی)
+    LINK = "link"
+    ALL = (TEXT, VOICE, SYSTEM, IMAGE, VIDEO, FILE, LINK)
 
 
 class Conversation(Base):
@@ -112,7 +114,10 @@ class ConversationMember(Base):
 class Message(Base):
     __tablename__ = "messages"
     __table_args__ = (
-        CheckConstraint("kind IN ('text','voice','system','image','video','file')", name="ck_messages_kind"),
+        CheckConstraint(
+            "kind IN ('text','voice','system','image','video','file','link')",
+            name="ck_messages_kind",
+        ),
         Index("ix_messages_conv_created", "conversation_id", "created_at"),
     )
 
@@ -136,6 +141,10 @@ class Message(Base):
     file_name: Mapped[str | None] = mapped_column(String(300), nullable=True)
     file_mime: Mapped[str | None] = mapped_column(String(120), nullable=True)
     file_bytes: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # فاز ۱۱۳ — لینک آزمون/پرسشنامه (kind="link"): هدف + عنوان نمایشی
+    link_kind: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    link_ref: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    link_title: Mapped[str | None] = mapped_column(String(300), nullable=True)
     # فاز ۱۰۷ — پاسخ به پیام (self-reference) + ویژگی‌های پیام‌رسان
     reply_to_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("messages.id", ondelete="SET NULL"), nullable=True

@@ -36,8 +36,10 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user
 from app.core.config import get_settings
 from app.db.session import get_db
+from app.models.appointment import Appointment
+from app.models.case import Case
 from app.models.consultation import ConsultationRequest
-from app.models.org_contract import Organization
+from app.models.org_contract import Contract, ContractTest, Organization
 from app.models.org_intake import (
     INTAKE_TYPES,
     REFERRAL_METHODS,
@@ -49,7 +51,8 @@ from app.models.org_intake import (
     OrganizationServiceRecord,
     ReferralVerification,
 )
-from app.models.people import Applicant
+from app.models.people import Applicant, Counselor
+from app.models.psych_test import PsychTest
 from app.models.user import User, UserStatus
 from app.services.audit import record_audit
 from app.services import av_scan
@@ -108,6 +111,11 @@ def _get_policy(db: Session, org_id: uuid.UUID) -> OrganizationIntakePolicy:
 def _referral_out(db: Session, r: OrganizationReferral) -> dict:
     applicant = db.get(Applicant, r.applicant_id) if r.applicant_id else None
     org = db.get(Organization, r.organization_id)
+    # فاز ۱۱۳ — شفافیت زنجیرهٔ خدمت: وضعیت درخواست مشاوره، پرونده و نوبت
+    cr = db.get(ConsultationRequest, r.consultation_request_id) if r.consultation_request_id else None
+    case = db.get(Case, cr.case_id) if cr is not None and cr.case_id else None
+    booking = _booking_out(db, cr.case_id) if cr is not None and cr.case_id else None
+    consult_status = cr.status if cr is not None else None
     return {
         "id": str(r.id),
         "organization_id": str(r.organization_id),
@@ -117,10 +125,16 @@ def _referral_out(db: Session, r: OrganizationReferral) -> dict:
         "applicant_national_id": applicant.national_id if applicant else None,
         "applicant_mobile": applicant.mobile if applicant else None,
         "consultation_request_id": str(r.consultation_request_id) if r.consultation_request_id else None,
+        "consultation_status": consult_status,
+        "case_id": str(case.id) if case else None,
+        "case_number": case.case_number if case else None,
+        "booking": booking,
+        "next_step": _next_step(r, consult_status, booking),
         "referral_no": r.referral_no,
         "referral_date": r.referral_date.isoformat() if r.referral_date else None,
         "valid_until": r.valid_until.isoformat() if r.valid_until else None,
         "file_name": r.file_name,
+        "has_file": bool(r.file_path),
         "file_scan_status": r.file_scan_status,
         "status": r.status,
         "verify_note": r.verify_note,
@@ -130,6 +144,55 @@ def _referral_out(db: Session, r: OrganizationReferral) -> dict:
     }
 
 
+def _booking_out(db: Session, case_id: uuid.UUID | None) -> dict | None:
+    """فاز ۱۱۳ — وضعیت نوبت از زنجیرهٔ درخواست ← پرونده ← نوبت."""
+    if case_id is None:
+        return None
+    appt = db.scalar(
+        select(Appointment)
+        .where(Appointment.case_id == case_id)
+        .order_by(Appointment.scheduled_at.desc())
+        .limit(1)
+    )
+    if appt is None:
+        return {"has_booking": False, "status": None, "scheduled_at": None, "counselor": None}
+    counselor_name = None
+    if appt.counselor_id:
+        c = db.get(Counselor, appt.counselor_id)
+        if c:
+            counselor_name = f"{c.first_name} {c.last_name}".strip()
+    return {
+        "has_booking": True,
+        "status": appt.status,
+        "scheduled_at": appt.scheduled_at.isoformat() if appt.scheduled_at else None,
+        "duration_minutes": appt.duration_minutes,
+        "location": appt.location,
+        "counselor": counselor_name,
+    }
+
+
+def _next_step(r: OrganizationReferral, consult_status: str | None, booking: dict | None) -> str:
+    """فاز ۱۱۳ — راهنمای گام بعدی برای کاهش خطای کاربر (بند ۶ سند)."""
+    if r.status == "pending":
+        return "کنترل مدارک (کارت ملی/پیامک/معرفی‌نامه) را انجام دهید؛ سپس تأیید پذیرش فعال می‌شود."
+    if r.status == "mismatch":
+        return "مغایرت مدارک ثبت شده است — پس از رفع، کنترل مدارک را تکرار کنید."
+    if r.status == "verified":
+        return "کنترل مدارک موفق است — «تأیید پذیرش» را ثبت کنید تا درخواست مشاوره ساخته شود."
+    if r.status in ("rejected", "cancelled"):
+        return "این معرفی‌نامه بسته شده است."
+    # accepted
+    if consult_status in ("new", "in_review"):
+        return "درخواست مشاوره ساخته شده — از صفحهٔ «درخواست‌های مشاوره» به پرونده تبدیل و نوبت رزرو کنید."
+    if consult_status == "converted":
+        if booking and booking.get("has_booking") and booking.get("status") == "scheduled":
+            return "نوبت رزرو شده است — منتظر جلسه؛ پس از جلسه، خدمت را در تب «خدمات و گزارش» ثبت کنید."
+        return "پرونده ساخته شده است ولی نوبت رزرو نشده — از پرونده برای این متقاضی نوبت ثبت کنید."
+    if consult_status == "archived":
+        return "درخواست بایگانی شده است."
+    return "در انتظار پیگیری پذیرش."
+
+
 def _policy_out(p: OrganizationIntakePolicy) -> dict:
     return {
         "organization_id": str(p.organization_id),
@@ -137,10 +200,37 @@ def _policy_out(p: OrganizationIntakePolicy) -> dict:
         "booking_required": p.booking_required,
         "require_id_card": p.require_id_card,
         "require_sms_match": p.require_sms_match,
+        "require_file": p.require_file,
         "referral_validity_days": p.referral_validity_days,
         "session_cap": p.session_cap,
         "note": p.note,
     }
+
+
+def _contract_tests_out(db: Session, org_id: uuid.UUID) -> list[dict]:
+    """فاز ۱۱۳ — آزمون‌های بازِ قرارداد فعال سازمان (بند ۸ سند: مجوز دسترسی).
+
+    None یعنی قرارداد فعال ندارد؛ [] یعنی همهٔ آزمون‌ها باز است؛
+    فهرست یعنی فقط همین آزمون‌ها مجازند.
+    """
+    today = date.today()
+    contract = db.scalar(
+        select(Contract).where(
+            Contract.organization_id == org_id,
+            Contract.status == "active",
+            Contract.valid_from <= today,
+            or_(Contract.valid_to.is_(None), Contract.valid_to >= today),
+        )
+    )
+    if contract is None:
+        return []
+    rows = db.scalars(
+        select(PsychTest)
+        .join(ContractTest, ContractTest.test_id == PsychTest.id)
+        .where(ContractTest.contract_id == contract.id)
+        .order_by(PsychTest.title)
+    ).all()
+    return [{"id": str(t.id), "slug": t.slug, "title": t.title} for t in rows]
 
 
 class PolicyIn(BaseModel):
@@ -148,13 +238,16 @@ class PolicyIn(BaseModel):
     booking_required: bool = True
     require_id_card: bool = True
     require_sms_match: bool = False
+    # فاز ۱۱۳ — الزام بارگذاری اسکن معرفی‌نامه پیش از تأیید پذیرش
+    require_file: bool = False
     referral_validity_days: int | None = Field(default=None, ge=0, le=3650)
     session_cap: int | None = Field(default=None, ge=0, le=1000)
     note: str | None = Field(default=None, max_length=1000)
 
 
 class ReferralIn(BaseModel):
-    referral_no: str = Field(min_length=1, max_length=80)
+    # فاز ۱۱۳ — شماره اختیاری است؛ خالی بماند سامانه شمارهٔ یکتا می‌سازد
+    referral_no: str = Field(default="", max_length=80)
     referral_date: date | None = None
     valid_until: date | None = None
     # متقاضی — با کد ملی یافته یا ساخته می‌شود (بند ۱۴: جلوگیری از فرد تکراری)
@@ -200,7 +293,7 @@ def get_intake_policy_real(
     _require_read(actor)
     _org_scope_ok(actor, org_id)
     _get_org_or_404(db, org_id)
-    return _policy_out(_get_policy(db, org_id))
+    return {**_policy_out(_get_policy(db, org_id)), "contract_tests": _contract_tests_out(db, org_id)}
 
 
 @router.put("/organizations/{org_id}/intake-policy")
@@ -220,6 +313,7 @@ def put_intake_policy(
     policy.booking_required = payload.booking_required
     policy.require_id_card = payload.require_id_card
     policy.require_sms_match = payload.require_sms_match
+    policy.require_file = payload.require_file
     policy.referral_validity_days = payload.referral_validity_days
     policy.session_cap = payload.session_cap
     policy.note = payload.note
@@ -231,7 +325,7 @@ def put_intake_policy(
         entity_type="organization",
         entity_id=str(org_id),
     )
-    return _policy_out(policy)
+    return {**_policy_out(policy), "contract_tests": _contract_tests_out(db, org_id)}
 
 
 # ---------------------------------------------------------------- معرفی‌نامه‌ها
@@ -295,6 +389,23 @@ def get_referral(
         .where(ReferralVerification.referral_id == r.id)
         .order_by(ReferralVerification.checked_at.desc())
     ).all()
+    # فاز ۱۱۳ — خدمات ثبت‌شدهٔ همین معرفی‌نامه + نوبت‌های پروندهٔ مرتبط
+    services = db.scalars(
+        select(OrganizationServiceRecord)
+        .where(OrganizationServiceRecord.referral_id == r.id)
+        .order_by(OrganizationServiceRecord.service_date.desc())
+        .limit(100)
+    ).all()
+    cr = db.get(ConsultationRequest, r.consultation_request_id) if r.consultation_request_id else None
+    case = db.get(Case, cr.case_id) if cr is not None and cr.case_id else None
+    appointments: list[Appointment] = []
+    if case is not None:
+        appointments = db.scalars(
+            select(Appointment)
+            .where(Appointment.case_id == case.id)
+            .order_by(Appointment.scheduled_at.desc())
+            .limit(20)
+        ).all()
     return {
         **_referral_out(db, r),
         "verifications": [
@@ -307,6 +418,29 @@ def get_referral(
                 "checked_at": v.checked_at.isoformat() if v.checked_at else None,
             }
             for v in verifications
+        ],
+        "services": [
+            {
+                "id": str(s.id),
+                "service_date": s.service_date.isoformat(),
+                "service_type": s.service_type,
+                "session_no": s.session_no,
+                "duration_min": s.duration_min,
+                "status": s.status,
+                "note": s.note,
+            }
+            for s in services
+        ],
+        "appointments": [
+            {
+                "id": str(a.id),
+                "scheduled_at": a.scheduled_at.isoformat() if a.scheduled_at else None,
+                "status": a.status,
+                "duration_minutes": a.duration_minutes,
+                "location": a.location,
+                "note": a.note,
+            }
+            for a in appointments
         ],
     }
 
@@ -339,6 +473,24 @@ def _find_or_create_applicant(db: Session, payload: ReferralIn, org_id: uuid.UUI
     return applicant
 
 
+def _generate_referral_no(db: Session, org_id: uuid.UUID) -> str:
+    """فاز ۱۱۳ — شمارهٔ خودکار معرفی‌نامه: ORG-YYYYMM-XXXXXX (یکتا در سازمان)."""
+    from datetime import datetime as _dt
+
+    prefix = f"ORG-{_dt.now().strftime('%Y%m')}-"
+    for _ in range(5):
+        candidate = f"{prefix}{uuid.uuid4().hex[:6].upper()}"
+        dup = db.scalar(
+            select(OrganizationReferral).where(
+                OrganizationReferral.organization_id == org_id,
+                OrganizationReferral.referral_no == candidate,
+            )
+        )
+        if dup is None:
+            return candidate
+    return f"{prefix}{uuid.uuid4().hex[:8].upper()}"
+
+
 @router.post("/organizations/{org_id}/referrals", status_code=201)
 def create_referral(
     org_id: uuid.UUID,
@@ -350,11 +502,12 @@ def create_referral(
     _org_scope_ok(actor, org_id)
     _get_org_or_404(db, org_id)
 
+    referral_no = payload.referral_no.strip() or _generate_referral_no(db, org_id)
     # هشدار ثبت دوبارهٔ شمارهٔ معرفی‌نامه (بند ۱۴ سند) → خطای ۴۰۹
     dup = db.scalar(
         select(OrganizationReferral).where(
             OrganizationReferral.organization_id == org_id,
-            OrganizationReferral.referral_no == payload.referral_no.strip(),
+            OrganizationReferral.referral_no == referral_no,
         )
     )
     if dup is not None:
@@ -377,7 +530,7 @@ def create_referral(
         organization_id=org_id,
         applicant_id=applicant.id,
         consultation_request_id=cr_id,
-        referral_no=payload.referral_no.strip(),
+        referral_no=referral_no,
         referral_date=payload.referral_date,
         valid_until=payload.valid_until,
         status="pending",
@@ -523,6 +676,12 @@ def accept_referral(
         raise HTTPException(status_code=409, detail="طبق قواعد سازمان، کنترل کارت ملی (تطبیق) الزامی است")
     if policy.require_sms_match and ("sms", "match") not in results:
         raise HTTPException(status_code=409, detail="طبق قواعد سازمان، تطبیق پیامک معرفی/تأیید الزامی است")
+    # فاز ۱۱۳ — الزام اسکن معرفی‌نامه طبق قواعد سازمان (کاهش خطای فرایند)
+    if policy.require_file and not r.file_path:
+        raise HTTPException(
+            status_code=409,
+            detail="طبق قواعد این سازمان، پیش از تأیید پذیرش باید اسکن معرفی‌نامه بارگذاری شود",
+        )
     # policy.booking_required در سطح نوبت‌دهی (appointments) اعمال می‌شود؛
     # در این مرحله درخواست سازمانی به‌طور خودکار ساخته/اتصال داده می‌شود تا
     # زنجیرهٔ «معرفی‌نامه ← درخواست ← نوبت» کامل بماند.
@@ -600,16 +759,19 @@ def reject_referral(
 @router.get("/organizations/{org_id}/service-records")
 def list_service_records(
     org_id: uuid.UUID,
+    referral_id: uuid.UUID | None = None,
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ) -> dict:
     _require_read(actor)
     _org_scope_ok(actor, org_id)
     _get_org_or_404(db, org_id)
+    q = select(OrganizationServiceRecord).where(OrganizationServiceRecord.organization_id == org_id)
+    # فاز ۱۱۳ — فیلتر بر پایهٔ معرفی‌نامه برای نمایش خدمات همان پذیرش
+    if referral_id is not None:
+        q = q.where(OrganizationServiceRecord.referral_id == referral_id)
     rows = db.scalars(
-        select(OrganizationServiceRecord)
-        .where(OrganizationServiceRecord.organization_id == org_id)
-        .order_by(OrganizationServiceRecord.service_date.desc(), OrganizationServiceRecord.created_at.desc())
+        q.order_by(OrganizationServiceRecord.service_date.desc(), OrganizationServiceRecord.created_at.desc())
         .limit(500)
     ).all()
     return {

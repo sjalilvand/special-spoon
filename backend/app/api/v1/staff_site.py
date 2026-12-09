@@ -14,6 +14,7 @@ from app.db.session import get_db
 from app.models.consultation import ConsultationRequest
 from app.models.people import Counselor
 from app.models.user import User
+from app.models.org_contract import Organization  # فاز ۱۱۳ — نام سازمان مبدأ
 from app.services.audit import record_audit
 from app.models.case import Case, CaseAssignment, CaseStatus
 from app.models.people import Applicant
@@ -87,6 +88,8 @@ def _out(db: Session, r: ConsultationRequest) -> dict:
     # فاز ۹۰ — پیوند پروندهٔ حاصل از تبدیل؛ پذیرش با یک نگاه می‌بیند کدام درخواست
     # پرونده شده و با کلیک به پرونده می‌رود (جست‌وجوی پرونده از همین صفحه)
     case = db.get(Case, r.case_id) if r.case_id else None
+    # فاز ۱۱۳ — نوع پذیرش و سازمان مبدأ برای شفافیت صف پذیرش
+    org = db.get(Organization, r.organization_id) if r.organization_id else None
     return {
         "id": str(r.id),
         "full_name": r.full_name,
@@ -110,6 +113,11 @@ def _out(db: Session, r: ConsultationRequest) -> dict:
         # فاز ۹۰: پروندهٔ مرتبط
         "case_id": str(r.case_id) if r.case_id else None,
         "case_number": case.case_number if case else None,
+        # فاز ۱۱۳: نوع پذیرش (آزاد/سازمانی/معرفی‌شده) + سازمان
+        "request_type": r.request_type,
+        "intake_type": r.intake_type,
+        "organization_id": str(r.organization_id) if r.organization_id else None,
+        "organization_name": org.name if org else None,
     }
 
 

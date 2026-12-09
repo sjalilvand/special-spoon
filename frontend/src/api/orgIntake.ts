@@ -1,5 +1,12 @@
 // فاز ۱۱۲ — کلاینت API پذیرش سازمانی (سند فرایند پذیرش/رزرو/خدمات)
+// فاز ۱۱۳ — شفافیت زنجیرهٔ خدمت: وضعیت درخواست، پرونده، نوبت، آزمون‌های قرارداد
 import { apiClient } from "./client";
+
+export interface ContractTestRef {
+  id: string;
+  slug: string;
+  title: string;
+}
 
 export interface IntakePolicy {
   organization_id: string;
@@ -7,9 +14,21 @@ export interface IntakePolicy {
   booking_required: boolean;
   require_id_card: boolean;
   require_sms_match: boolean;
+  require_file: boolean;
   referral_validity_days: number | null;
   session_cap: number | null;
   note: string | null;
+  /** فاز ۱۱۳ — None=بدون قرارداد فعال؛ []=همهٔ آزمون‌ها باز؛ فهرست=مجازها */
+  contract_tests?: ContractTestRef[];
+}
+
+export interface ReferralBooking {
+  has_booking: boolean;
+  status: string | null;
+  scheduled_at: string | null;
+  duration_minutes: number | null;
+  location: string | null;
+  counselor: string | null;
 }
 
 export interface OrgReferral {
@@ -21,10 +40,18 @@ export interface OrgReferral {
   applicant_national_id: string | null;
   applicant_mobile: string | null;
   consultation_request_id: string | null;
+  /** فاز ۱۱۳ — وضعیت درخواست مشاورهٔ مرتبط (new/in_review/converted/archived) */
+  consultation_status: string | null;
+  case_id: string | null;
+  case_number: string | null;
+  booking: ReferralBooking | null;
+  /** فاز ۱۱۳ — راهنمای گام بعدی برای کاهش خطای کاربر */
+  next_step: string | null;
   referral_no: string;
   referral_date: string | null;
   valid_until: string | null;
   file_name: string | null;
+  has_file?: boolean;
   file_scan_status: string | null;
   status: string;
   verify_note: string | null;
@@ -32,6 +59,18 @@ export interface OrgReferral {
   accepted_at: string | null;
   created_at: string | null;
   verifications?: ReferralVerification[];
+  /** فاز ۱۱۳ — خدمات ثبت‌شده و نوبت‌های پرونده (فقط در جزئیات) */
+  services?: ServiceRecord[];
+  appointments?: ReferralAppointment[];
+}
+
+export interface ReferralAppointment {
+  id: string;
+  scheduled_at: string | null;
+  status: string;
+  duration_minutes: number | null;
+  location: string | null;
+  note: string | null;
 }
 
 export interface ReferralVerification {
@@ -128,8 +167,10 @@ export async function uploadReferralFile(id: string, file: File): Promise<{ ok: 
   return r.data;
 }
 
-export async function fetchServiceRecords(orgId: string): Promise<ServiceRecord[]> {
-  const r = await apiClient.get<{ items: ServiceRecord[] }>(`/organizations/${orgId}/service-records`);
+export async function fetchServiceRecords(orgId: string, referralId?: string): Promise<ServiceRecord[]> {
+  const r = await apiClient.get<{ items: ServiceRecord[] }>(`/organizations/${orgId}/service-records`, {
+    params: referralId ? { referral_id: referralId } : undefined,
+  });
   return r.data.items;
 }
 

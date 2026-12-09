@@ -181,9 +181,45 @@ apiClient.interceptors.response.use(unwrapEnvelope, async (error: AxiosError) =>
   return Promise.reject(error);
 });
 
+/** پیام فارسی پیش‌فرض بر پایهٔ کد وضعیت HTTP (فاز ۱۱۳ — پرهیز از «خطای نامشخص») */
+function statusFallback(status: number | undefined): string {
+  switch (status) {
+    case 400:
+      return "درخواست نامعتبر است — داده‌های ورودی را بررسی کنید";
+    case 401:
+      return "نشست شما منقضی یا نامعتبر است — دوباره وارد شوید";
+    case 403:
+      return "دسترسی لازم برای این عملیات را ندارید (نقش کاربری شما مجاز نیست)";
+    case 404:
+      return "مورد درخواستی یافت نشد — ممکن است حذف شده یا نشانی اشتباه باشد";
+    case 409:
+      return "این عملیات با وضعیت فعلی سازگار نیست (احتمالاً قبلاً انجام شده)";
+    case 413:
+      return "حجم فایل بیش از حد مجاز است";
+    case 415:
+      return "نوع فایل پشتیبانی نمی‌شود";
+    case 422:
+      return "داده‌های ارسالی معتبر نیست — فیلدها را بررسی کنید";
+    case 429:
+      return "تلاش بیش از حد — کمی بعد دوباره امتحان کنید";
+    case 503:
+      return "سرویس موقتاً در دسترس نیست — ممکن است اسکیمای بانک به‌روز نشده باشد؛ اسکریپت ارتقا را اجرا کنید";
+    default:
+      if (status && status >= 500) return "خطای داخلی سرور — اگر ادامه یافت با پشتیبانی تماس بگیرید";
+      return `خطا در پردازش درخواست (HTTP ${status ?? "?"})`;
+  }
+}
+
 export function errDetail(e: unknown): string {
-  const anyE = e as { response?: { data?: unknown } };
+  const anyE = e as {
+    response?: { data?: unknown; status?: number };
+    request?: unknown;
+    code?: string;
+    message?: string;
+    isAxiosError?: boolean;
+  };
   const body = anyE?.response?.data;
+  const status = anyE?.response?.status;
 
   // پاکت v2: errors: [{code, message, details?}]
   if (body && typeof body === "object" && Array.isArray((body as EnvelopeBody).errors)) {
@@ -197,19 +233,28 @@ export function errDetail(e: unknown): string {
 
   // قرارداد v1 (fallback) و پاسخ‌های بدون پاکت
   const d = (body as { detail?: unknown } | undefined)?.detail;
-  if (typeof d === "string") return d;
+  if (typeof d === "string" && d.trim()) return d;
   if (d && typeof d === "object") {
     const obj = d as { message?: string; errors?: { label?: string; error?: string }[] };
     const errs = (obj.errors ?? [])
       .map((x) => `${x.label ?? ""}: ${x.error ?? ""}`.trim())
       .filter(Boolean);
-    return [obj.message, ...errs].filter(Boolean).join(" — ");
+    const joined = [obj.message, ...errs].filter(Boolean).join(" — ");
+    if (joined) return joined;
+    // فاز ۱۱۳ — خطاهای خام pydantic (فهرست {loc, msg}) فارسی‌سازی می‌شود
+    const val = (d as { loc?: unknown[]; msg?: string } | undefined);
+    if (val?.msg) return `دادهٔ ارسالی معتبر نیست — ${val.msg}`;
   }
-  // فاز ۷۰ ب — هیچ detail قابل نمایشی نبود: حداقل کد وضعیت HTTP را نشان بده
-  // تا «خطای نامشخص» قابل تفکیک شود (۵۰۰ سرور، ۵۰۳ اسکیما، قطع شبکه، …).
-  const status = (anyE as { response?: { status?: number } })?.response?.status;
   if (typeof body === "string" && body.trim()) {
     return `${body.trim()} (HTTP ${status ?? "?"})`;
   }
-  return `خطای نامشخص رخ داد${status ? ` (HTTP ${status})` : ""}`;
+  // فاز ۱۱۳ — خطاهای شبکه بدون پاسخ: پیام عملیاتی به‌جای «خطای نامشخص»
+  if (!anyE?.response) {
+    if (anyE?.isAxiosError || anyE?.request) {
+      const code = anyE.code ? ` (${anyE.code})` : "";
+      return `ارتباط با سرور برقرار نشد${code} — اتصال شبکه/سرور را بررسی کنید و دوباره تلاش کنید`;
+    }
+    if (anyE?.message) return `خطا: ${anyE.message}`;
+  }
+  return statusFallback(status);
 }

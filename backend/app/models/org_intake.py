@@ -63,6 +63,8 @@ class OrganizationIntakePolicy(Base):
     booking_required: Mapped[bool] = mapped_column(Boolean, default=True)
     # کنترل کارت ملی (تطبیق کد ملی/نام)
     require_id_card: Mapped[bool] = mapped_column(Boolean, default=True)
+    # فاز ۱۱۳ — الزام بارگذاری اسکن معرفی‌نامه پیش از تأیید پذیرش
+    require_file: Mapped[bool] = mapped_column(Boolean, default=False)
     # تطبیق پیامک معرفی/تأیید و ثبت منبع اعتبارسنجی
     require_sms_match: Mapped[bool] = mapped_column(Boolean, default=False)
     # مدت اعتبار معرفی‌نامه (روز) — خالی = بدون سقف اعتبار

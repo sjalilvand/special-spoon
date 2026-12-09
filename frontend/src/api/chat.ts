@@ -71,10 +71,18 @@ export interface ReplyRef {
   sender_name: string | null;
 }
 
+/** فاز ۱۱۳ — کارت لینک آزمون/پرسشنامه در گفتگو */
+export interface MessageLink {
+  kind: "test" | "form";
+  ref: string;
+  title: string | null;
+  url: string;
+}
+
 export interface ChatMessage {
   id: string;
   conversation_id: string;
-  kind: "text" | "voice" | "system" | "image" | "video" | "file";
+  kind: "text" | "voice" | "system" | "image" | "video" | "file" | "link";
   body: string | null;
   sender_id: string | null;
   sender_name: string;
@@ -85,6 +93,7 @@ export interface ChatMessage {
   forwarded_from: string | null;
   media?: MessageMedia;
   file?: MessageFile;
+  link?: MessageLink;
   reply_to?: ReplyRef;
 }
 
@@ -178,6 +187,15 @@ export async function sendTextMessage(
     body,
     reply_to_id: replyToId || undefined,
   });
+  return res.data;
+}
+
+/** فاز ۱۱۳ — ارسال کارت لینک آزمون/پرسشنامه در گفتگو (بند ۸ سند پذیرش سازمانی) */
+export async function sendLinkMessage(
+  conversationId: string,
+  payload: { link_kind: "test" | "form"; link_ref: string; link_title?: string; body?: string },
+): Promise<ChatMessage> {
+  const res = await apiClient.post<ChatMessage>(`/chat/conversations/${conversationId}/link`, payload);
   return res.data;
 }
 

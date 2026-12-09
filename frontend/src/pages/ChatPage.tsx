@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Alert,
   Badge,
@@ -101,13 +102,17 @@ import {
   pinMessage,
   removeConversationMember,
   sendFileMessage,
+  sendLinkMessage,
   sendTextMessage,
   sendVoiceMessage,
   setMemberRole,
   startConversation,
   unpinMessage,
   updateConversation,
+  type MessageLink,
 } from "../api/chat";
+import { fetchPsychTests, type PsychTest } from "../api/psych";
+import { fetchFormTemplates, type FormTemplate } from "../api/forms";
 
 /**
  * فاز ۵۲ - چت آنلاین + فاز ۶۱ (پیام صوتی پایدار + تماس تلفنی + نظرسنجی پس از تماس)
@@ -170,6 +175,7 @@ function formatBytes(bytes: number): string {
 }
 
 const KIND_LABEL: Record<string, string> = {
+  link: "لینک آزمون/فرم",
   image: "تصویر", video: "ویدئو", file: "فایل", voice: "پیام صوتی", text: "پیام",
 };
 
@@ -379,6 +385,7 @@ function MessageBubble({
             {m.kind === "image" && m.file && <InlineImage url={m.file.url} name={m.file.name} onOpen={onImageOpen} />}
             {m.kind === "video" && m.file && <InlineVideo url={m.file.url} />}
             {m.kind === "voice" && m.media && <VoicePlayer media={m.media} mine={mine} />}
+            {m.kind === "link" && m.link && <LinkCard link={m.link} mine={mine} />}
             {m.kind === "file" && m.file && (
               <Stack
                 direction="row" alignItems="center" spacing={1}
@@ -399,7 +406,7 @@ function MessageBubble({
                 </Box>
               </Stack>
             )}
-            {m.body && (m.kind === "text" || m.kind === "image" || m.kind === "video" || m.kind === "file") && (
+            {m.body && (m.kind === "text" || m.kind === "image" || m.kind === "video" || m.kind === "file" || m.kind === "link") && (
               <Typography variant="body2" sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word", mt: m.body && !isFileKind ? 0 : 0.5 }}>
                 {m.body}
               </Typography>
@@ -664,6 +671,8 @@ export default function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [newChatOpen, setNewChatOpen] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  // فاز ۱۱۳ — گفتگوی مقصد ارسال لینک آزمون/پرسشنامه
+  const [linkCid, setLinkCid] = useState<string | null>(null);
   const [live, setLive] = useState(false);
   const [filter, setFilter] = useState<"all" | ConversationKind>("all");
   // فاز ۶۱: تماس تلفنی + نظرسنجی پس از تماس
@@ -904,6 +913,14 @@ export default function ChatPage() {
   const sendFile = useMutation({
     mutationFn: (p: { cid: string; file: File; caption?: string }) =>
       sendFileMessage(p.cid, p.file, p.caption),
+    onSuccess: (_m, p) => invalidateThread(p.cid),
+    onError: (e) => setError(errDetail(e)),
+  });
+
+  // فاز ۱۱۳ — ارسال کارت لینک آزمون/پرسشنامه در گفتگو (بند ۸ سند پذیرش سازمانی)
+  const sendLink = useMutation({
+    mutationFn: (p: { cid: string; payload: { link_kind: "test" | "form"; link_ref: string; link_title?: string; body?: string } }) =>
+      sendLinkMessage(p.cid, p.payload),
     onSuccess: (_m, p) => invalidateThread(p.cid),
     onError: (e) => setError(errDetail(e)),
   });
@@ -1187,6 +1204,7 @@ export default function ChatPage() {
             onPin={(m) => pinMut.mutate(m)}
             onManage={() => setManageOpen(true)}
             onForward={(m) => setForwardMsg(m)}
+            onSendLink={() => setLinkCid(active.id)}
             onCallPhone={() => startCallMut.mutate({ cid: active.id })}
             callStarting={startCallMut.isPending}
             onRtcStart={(media) => void startRtc(media)}
@@ -1206,6 +1224,15 @@ export default function ChatPage() {
         )}
       </Stack>
 
+      {/* فاز ۱۱۳ — دیالوگ ارسال لینک آزمون/پرسشنامه در گفتگو */}
+      <SendLinkDialog
+        open={!!linkCid}
+        pending={sendLink.isPending}
+        onClose={() => setLinkCid(null)}
+        onSend={(payload) => linkCid && sendLink.mutate({ cid: linkCid, payload })}
+        onSent={() => setLinkCid(null)}
+      />
+
       {/* گفتگوی جدید: خصوصی/گروه/کانال */}
       <NewChatDialog
         open={newChatOpen}
@@ -1215,8 +1242,7 @@ export default function ChatPage() {
           setActiveId(cid);
           queryClient.invalidateQueries({ queryKey: ["chat-conversations"] });
         }}
-        onError={setError}
-      />
+        onError={setError}      />
 
       {/* مدیریت گروه/کانال: نام، توضیحات، اعضا، نقش‌ها */}
       {active && (
@@ -1419,6 +1445,7 @@ function Thread({
   onPin,
   onManage,
   onForward,
+  onSendLink,
   onCallPhone,
   callStarting,
   onRtcStart,
@@ -1443,6 +1470,7 @@ function Thread({
   onPin: (m: ChatMessage) => void;
   onManage: () => void;
   onForward: (m: ChatMessage) => void;
+  onSendLink: () => void;
   onCallPhone: () => void;
   callStarting: boolean;
   onRtcStart: (media: CallMedia) => void;
@@ -1614,6 +1642,10 @@ function Thread({
           anchorPosition={menuAnchor ? { top: menuAnchor.y, left: menuAnchor.x } : undefined}>
           <MenuItem onClick={() => { setMenuAnchor(null); onManage(); }}>
             مدیریت گفتگو و اعضا
+          </MenuItem>
+          {/* فاز ۱۱۳ — ارسال لینک آزمون/پرسشنامه (بند ۸ سند پذیرش سازمانی) */}
+          <MenuItem onClick={() => { setMenuAnchor(null); onSendLink(); }}>
+            ارسال لینک آزمون / پرسشنامه
           </MenuItem>
           <MenuItem onClick={() => {
             setMenuAnchor(null);
@@ -2735,6 +2767,165 @@ function PostCallSurveyDialog({
         <Button onClick={onClose}>بعداً</Button>
         <Button variant="contained" disabled={submit.isPending} onClick={() => submit.mutate()}>
           {submit.isPending ? "در حال ارسال…" : "ثبت نظر"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/* ---------------------------------------------------------------- فاز ۱۱۳ — کارت لینک آزمون/پرسشنامه */
+function LinkCard({ link, mine }: { link: MessageLink; mine: boolean }) {
+  const navigate = useNavigate();
+  const isTest = link.kind === "test";
+  return (
+    <Stack
+      sx={{
+        bgcolor: mine ? "rgba(255,255,255,.14)" : "rgba(0,0,0,.06)",
+        borderRadius: 1.5, px: 1, py: 1, mt: 0.5, minWidth: 220, maxWidth: 300,
+      }}
+    >
+      <Typography variant="caption" sx={{ fontWeight: 700 }}>
+        {isTest ? "🧪 آزمون روان‌شناسی" : "📝 پرسشنامه / فرم"}
+      </Typography>
+      <Typography variant="body2" sx={{ fontWeight: 700, mb: 0.5 }}>
+        {link.title ?? "—"}
+      </Typography>
+      <Button size="small" variant="contained" color="secondary" onClick={() => navigate(link.url)}>
+        {isTest ? "شروع آزمون" : "تکمیل پرسشنامه"}
+      </Button>
+    </Stack>
+  );
+}
+
+/** فاز ۱۱۳ — انتخاب آزمون/فرم و ارسال لینک آن در گفتگو (بند ۸ سند پذیرش سازمانی).
+ * مشاور می‌تواند بر پایهٔ قرارداد سازمان آزمون/پرسشنامه را برای مراجع بفرستد؛
+ * گیرنده با دکمهٔ کارت به صفحهٔ اجرای آزمون یا تکمیل فرم پنل می‌رود.
+ */
+function SendLinkDialog({
+  open,
+  pending,
+  onClose,
+  onSend,
+  onSent,
+}: {
+  open: boolean;
+  pending: boolean;
+  onClose: () => void;
+  onSend: (payload: { link_kind: "test" | "form"; link_ref: string; link_title?: string; body?: string }) => void;
+  onSent: () => void;
+}) {
+  const [tab, setTab] = useState(0);
+  const [q, setQ] = useState("");
+  const [selected, setSelected] = useState<{ kind: "test" | "form"; ref: string; title: string } | null>(null);
+  const [caption, setCaption] = useState("");
+  const [lastSent, setLastSent] = useState<string | null>(null);
+
+  const testsQ = useQuery({ queryKey: ["psych-tests"], queryFn: fetchPsychTests, enabled: open && tab === 0 });
+  const formsQ = useQuery({ queryKey: ["form-templates"], queryFn: fetchFormTemplates, enabled: open && tab === 1 });
+
+  useEffect(() => {
+    if (!open) {
+      setSelected(null);
+      setCaption("");
+      setQ("");
+      setLastSent(null);
+    }
+  }, [open]);
+
+  const tests = useMemo(() => {
+    const all = (testsQ.data ?? []).filter((t: PsychTest) => t.status === "published");
+    const s = q.trim();
+    return s ? all.filter((t) => t.title.includes(s) || t.slug.includes(s)) : all.slice(0, 30);
+  }, [testsQ.data, q]);
+
+  const forms = useMemo(() => {
+    const all = (formsQ.data ?? []).filter((f: FormTemplate) => f.is_active);
+    const s = q.trim();
+    return s ? all.filter((f) => f.title.includes(s)) : all.slice(0, 30);
+  }, [formsQ.data, q]);
+
+  const send = () => {
+    if (!selected) return;
+    onSend({
+      link_kind: selected.kind,
+      link_ref: selected.ref,
+      link_title: selected.title,
+      body: caption.trim() || undefined,
+    });
+    setLastSent(selected.title);
+    setSelected(null);
+    setCaption("");
+    onSent();
+  };
+
+  return (
+    <Dialog open={open} onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>ارسال لینک آزمون / پرسشنامه در گفتگو</DialogTitle>
+      <DialogContent>
+        {lastSent && <Alert severity="success" sx={{ mb: 1 }}>«{lastSent}» در گفتگو ارسال شد.</Alert>}
+        <Tabs value={tab} onChange={(_, v) => { setTab(v); setSelected(null); }} sx={{ mb: 1 }}>
+          <Tab label="آزمون‌ها" />
+          <Tab label="فرم‌ها و پرسشنامه‌ها" />
+        </Tabs>
+        <TextField
+          size="small"
+          fullWidth
+          label="جست‌وجو"
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          sx={{ mb: 1 }}
+        />
+        {tab === 0 && (
+          testsQ.isLoading ? <CircularProgress size={24} /> : (
+            <Stack sx={{ maxHeight: 280, overflowY: "auto" }}>
+              {tests.length === 0 && <Typography variant="body2" color="text.secondary">آزمونی یافت نشد.</Typography>}
+              {tests.map((t) => (
+                <Paper
+                  key={t.id}
+                  variant="outlined"
+                  onClick={() => setSelected({ kind: "test", ref: t.slug, title: t.title })}
+                  sx={{ p: 1, mb: 0.5, cursor: "pointer", borderColor: selected?.ref === t.slug ? "primary.main" : undefined, borderWidth: selected?.ref === t.slug ? 2 : 1 }}
+                >
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{t.title}</Typography>
+                  <Typography variant="caption" color="text.secondary" dir="ltr">{t.slug}</Typography>
+                </Paper>
+              ))}
+            </Stack>
+          )
+        )}
+        {tab === 1 && (
+          formsQ.isLoading ? <CircularProgress size={24} /> : (
+            <Stack sx={{ maxHeight: 280, overflowY: "auto" }}>
+              {forms.length === 0 && <Typography variant="body2" color="text.secondary">قالب فعالی یافت نشد.</Typography>}
+              {forms.map((f) => (
+                <Paper
+                  key={f.id}
+                  variant="outlined"
+                  onClick={() => setSelected({ kind: "form", ref: f.id, title: f.title })}
+                  sx={{ p: 1, mb: 0.5, cursor: "pointer", borderColor: selected?.ref === f.id ? "primary.main" : undefined, borderWidth: selected?.ref === f.id ? 2 : 1 }}
+                >
+                  <Typography variant="body2" sx={{ fontWeight: 700 }}>{f.title}</Typography>
+                  <Typography variant="caption" color="text.secondary" dir="ltr">{f.code}</Typography>
+                </Paper>
+              ))}
+            </Stack>
+          )
+        )}
+        <TextField
+          size="small"
+          fullWidth
+          multiline
+          minRows={2}
+          sx={{ mt: 1 }}
+          label="پیام همراه (اختیاری)"
+          value={caption}
+          onChange={(e) => setCaption(e.target.value)}
+        />
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>بستن</Button>
+        <Button variant="contained" disabled={!selected || pending} onClick={send}>
+          {pending ? "در حال ارسال…" : "ارسال در گفتگو"}
         </Button>
       </DialogActions>
     </Dialog>

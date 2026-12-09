@@ -53,6 +53,8 @@ from app.models.chat import (
     MessageKind,
 )
 from app.models.user import User, UserStatus
+from app.models.forms import FormTemplate  # فاز ۱۱۳ — لینک پرسشنامه در گفتگو
+from app.models.psych_test import PsychTest  # فاز ۱۱۳ — لینک آزمون در گفتگو
 from app.services import av_scan
 from app.services import file_storage as fs
 from app.services import object_storage as objstore
@@ -339,6 +341,15 @@ def _serialize_message(m: Message, uinfo: dict) -> dict:
             "mime": m.file_mime,
             "bytes": int(m.file_bytes or 0),
             "url": f"/api/v2/chat/files/{m.id}",
+        }
+    # فاز ۱۱۳ — کارت لینک آزمون/پرسشنامه (بند ۸ سند پذیرش سازمانی)
+    if m.kind == MessageKind.LINK and not m.is_deleted:
+        base = f"/psych-tests/{m.link_ref}/run" if m.link_kind == "test" else f"/forms/{m.link_ref}/fill"
+        out["link"] = {
+            "kind": m.link_kind,
+            "ref": m.link_ref,
+            "title": m.link_title,
+            "url": base,
         }
     if m.reply_to_id is not None:
         r = m.reply_to
@@ -815,6 +826,66 @@ async def send_text(
     conv.last_message_at = msg.created_at
     db.add(msg)
     # ارسال‌کننده خودش را خوانده فرض می‌کنیم
+    member = db.get(ConversationMember, (conversation_id, actor.id))
+    if member:
+        member.last_read_message_id = msg.id
+    db.commit()
+    await _broadcast_message(db, msg, conv)
+    return _serialize_message(msg, {actor.id: actor})
+
+
+class LinkMessageRequest(BaseModel):
+    """فاز ۱۱۳ — ارسال لینک آزمون/پرسشنامه در گفتگو (بند ۸ سند پذیرش سازمانی)."""
+
+    link_kind: str = Field(min_length=1, max_length=20)  # test | form
+    link_ref: str = Field(min_length=1, max_length=200)  # slug آزمون یا شناسهٔ فرم
+    link_title: str | None = Field(default=None, max_length=300)
+    body: str | None = Field(default=None, max_length=1000)
+    reply_to_id: str | None = Field(default=None, max_length=36)
+
+
+@router.post("/conversations/{conversation_id}/link")
+async def send_link(
+    conversation_id: uuid.UUID,
+    payload: LinkMessageRequest,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    conv = db.get(Conversation, conversation_id)
+    if conv is None:
+        raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
+    _require_can_post(db, conversation_id, actor, conv)
+    kind = payload.link_kind.strip().lower()
+    ref = payload.link_ref.strip()
+    if kind == "test":
+        # آزمون با slug یا شناسه یافت می‌شود — خطای مشخص به‌جای لینک کور
+        t = db.scalar(select(PsychTest).where(or_(PsychTest.slug == ref, PsychTest.id == ref)))
+        if t is None:
+            raise HTTPException(status_code=404, detail="آزمونی با این شناسه یافت نشد")
+        ref = t.slug
+        title = payload.link_title or t.title
+    elif kind == "form":
+        # فرم (پرسشنامهٔ فرم‌ساز) با شناسهٔ قالب
+        f = db.get(FormTemplate, ref)
+        if f is None:
+            raise HTTPException(status_code=404, detail="قالب فرمی با این شناسه یافت نشد")
+        title = payload.link_title or f.title
+    else:
+        raise HTTPException(status_code=422, detail="نوع لینک فقط test یا form می‌تواند باشد")
+
+    msg = Message(
+        conversation_id=conversation_id,
+        sender_id=actor.id,
+        kind=MessageKind.LINK,
+        body=(payload.body or "").strip() or None,
+        link_kind=kind,
+        link_ref=ref,
+        link_title=title[:300],
+        reply_to_id=_resolve_reply(db, conversation_id, payload.reply_to_id),
+        created_at=_utcnow(),
+    )
+    conv.last_message_at = msg.created_at
+    db.add(msg)
     member = db.get(ConversationMember, (conversation_id, actor.id))
     if member:
         member.last_read_message_id = msg.id

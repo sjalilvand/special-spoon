@@ -280,7 +280,26 @@ app.add_middleware(
 # نشان می‌داد. اکنون این کلاس خطا به 503 با راهنمای عملی ترجمه می‌شود
 # (deploy خودش هم با verify_schema_phase70.py ترمیم خودکار دارد).
 from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.exceptions import RequestValidationError  # noqa: E402
 from sqlalchemy.exc import NoSuchColumnError, ProgrammingError  # noqa: E402
+
+
+@app.exception_handler(RequestValidationError)
+async def _validation_handler(request, exc: RequestValidationError):  # noqa: ANN001
+    """فاز ۱۱۳ — خطای اعتبارسنجی ۴۲۲ به پیام فارسیِ مشخص ترجمه می‌شود.
+
+    عارضهٔ میدانی: خطاهای pydantic خام فهرست انگلیسی برمی‌گرداند و کلاینت
+    آن را «خطای نامشخص» نشان می‌داد.
+    """
+    parts: list[str] = []
+    for err in exc.errors()[:6]:
+        loc = ".".join(str(p) for p in err.get("loc", []) if p not in ("body", "query", "path"))
+        msg = err.get("msg", "")
+        parts.append(f"{loc}: {msg}" if loc else msg)
+    return JSONResponse(
+        status_code=422,
+        content={"detail": "دادهٔ ارسالی معتبر نیست — " + " | ".join(parts)},
+    )
 
 _SCHEMA_SYNC_HINT = (
     "اسکیمای بانک داده با نسخهٔ کد همگام نیست (مایگریشن بانک کامل نشده است). "

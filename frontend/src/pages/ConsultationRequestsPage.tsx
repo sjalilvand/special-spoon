@@ -9,7 +9,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { errDetail } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import {
-  CONSULT_PAYMENT_META, CONSULT_STATUS_META, createManualConsultationRequest,
+  CONSULT_PAYMENT_META, CONSULT_STATUS_META, ORG_INTAKE_META, createManualConsultationRequest,
   fetchConsultationRequests, updateConsultationRequest,
 } from "../api/siteops";
 import type { ConsultationRow } from "../api/siteops";
@@ -89,6 +89,7 @@ export default function ConsultationRequestsPage() {
               <TableCell>نام</TableCell>
               <TableCell>موبایل</TableCell>
               <TableCell>موضوع</TableCell>
+              <TableCell>پذیرش</TableCell>
               <TableCell>تماس</TableCell>
               <TableCell>زمان ثبت</TableCell>
               <TableCell>وضعیت</TableCell>
@@ -97,10 +98,10 @@ export default function ConsultationRequestsPage() {
           </TableHead>
           <TableBody>
             {isLoading && (
-              <TableRow><TableCell colSpan={7} align="center"><CircularProgress size={24} /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={8} align="center"><CircularProgress size={24} /></TableCell></TableRow>
             )}
             {data?.items.length === 0 && (
-              <TableRow><TableCell colSpan={7}>درخواستی ثبت نشده است.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={8}>درخواستی ثبت نشده است.</TableCell></TableRow>
             )}
             {data?.items.map((row) => {
               const m = CONSULT_STATUS_META[row.status] ?? { label: row.status, color: "default" as const };
@@ -116,6 +117,17 @@ export default function ConsultationRequestsPage() {
                     )}
                   </TableCell>
                   <TableCell>{row.mobile}</TableCell>
+                  <TableCell>
+                    {/* فاز ۱۱۳ — نوع پذیرش و سازمان مبدأ برای شفافیت صف */}
+                    <Chip size="small" variant="outlined"
+                      color={ORG_INTAKE_META[row.intake_type ?? "open"]?.color ?? "default"}
+                      label={ORG_INTAKE_META[row.intake_type ?? "open"]?.label ?? row.intake_type ?? "آزاد"} />
+                    {row.organization_name && (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        {row.organization_name}
+                      </Typography>
+                    )}
+                  </TableCell>
                   <TableCell>
                     {row.topic}
                     {row.referral_source && (

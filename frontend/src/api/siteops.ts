@@ -23,6 +23,11 @@ export interface ConsultationRow {
   /** فاز ۹۰ — پروندهٔ حاصل از تبدیل؛ برای نمایش شماره پرونده در جدول */
   case_id: string | null;
   case_number: string | null;
+  /** فاز ۱۱۳ — نوع پذیرش و سازمان مبدأ */
+  request_type?: string | null;
+  intake_type?: string | null;
+  organization_id?: string | null;
+  organization_name?: string | null;
 }
 
 export const CONSULT_PAYMENT_META: Record<string, { label: string; color: "success" | "warning" | "error" | "default" }> = {
@@ -30,6 +35,18 @@ export const CONSULT_PAYMENT_META: Record<string, { label: string; color: "succe
   pending: { label: "در انتظار پرداخت", color: "warning" },
   paid: { label: "پرداخت شده ✓", color: "success" },
   failed: { label: "پرداخت ناموفق", color: "error" },
+};
+
+export const ORG_INTAKE_META: Record<string, { label: string; color: "success" | "warning" | "info" | "default" }> = {
+  open: { label: "آزاد (اینترنتی)", color: "info" },
+  organizational: { label: "سازمانی", color: "success" },
+  referred: { label: "معرفی‌شده", color: "warning" },
+};
+
+export const ORG_REQUEST_TYPE_META: Record<string, { label: string; color: "success" | "warning" | "info" | "default" }> = {
+  online: { label: "اینترنتی", color: "info" },
+  in_person: { label: "حضوری", color: "success" },
+  phone: { label: "تلفنی", color: "warning" },
 };
 
 export const CONSULT_STATUS_META: Record<string, { label: string; color: "success" | "warning" | "info" | "default" }> = {
