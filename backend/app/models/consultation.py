@@ -79,6 +79,8 @@ class ConsultationRequest(Base):
     )
     # فاز ۶۹ - پرداخت آنلاین رزرو (زرین‌پال) + توکن دعوت به ثبت نظر
     payment_status: Mapped[str] = mapped_column(String(20), default=ConsultPaymentStatus.NOT_REQUIRED)
+    # فاز ۱۱۴ - نوع مشاوره انتخابی مراجع: in_person | phone | online (صوتی/تصویری)
+    session_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     review_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

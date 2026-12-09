@@ -51,5 +51,6 @@ export async function convertConsultationRequest(
   id: string,
   payload: Record<string, unknown>
 ): Promise<{ applicant_id: string; applicant_created: boolean; case_id: string | null; case_number: string | null; first_appointment_created: boolean }> {
-  return (await apiClient.post(`/consultation-requests/${id}/convert`, payload)).data;
+  // فاز ۱۱۴ — نشان idempotent: در خطای مقطعی شبکه یک‌بار تلاش مجدد ایمن می‌شود (backend گارد ۴۰۹ دارد)
+  return (await apiClient.post(`/consultation-requests/${id}/convert`, payload, { _idem: true } as never)).data;
 }

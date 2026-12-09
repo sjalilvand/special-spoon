@@ -105,6 +105,8 @@ export default function SpecialistPage() {
   const [fullName, setFullName] = useState("");
   const [mobile, setMobile] = useState("");
   const [topic, setTopic] = useState("");
+  // فاز ۱۱۴ — نوع مشاوره: حضوری/تلفنی/چت آنلاین صوتی و تصویری
+  const [sessionType, setSessionType] = useState<string>("in_person");
   const [message, setMessage] = useState("");
   const [honeypot, setHoneypot] = useState("");
   const [busy, setBusy] = useState(false);
@@ -301,6 +303,8 @@ export default function SpecialistPage() {
         otp_token: otpToken,
         service_id: serviceId,
         pay_online: true,
+        // فاز ۱۱۴ — نوع مشاوره انتخابی
+        session_type: sessionType,
         message: message.trim() || undefined,
         website: honeypot,
       });
@@ -632,6 +636,15 @@ export default function SpecialistPage() {
                     )}
                   </Paper>
 
+                  {/* فاز ۱۱۴ — انتخاب نوع مشاوره در رزرو نوبت */}
+                  <FormControl size="small">
+                    <InputLabel>نوع مشاوره</InputLabel>
+                    <Select value={sessionType} label="نوع مشاوره" onChange={(e) => setSessionType(e.target.value)}>
+                      <MenuItem value="in_person">حضوری</MenuItem>
+                      <MenuItem value="phone">تلفنی</MenuItem>
+                      <MenuItem value="online">چت آنلاین (صوتی و تصویری)</MenuItem>
+                    </Select>
+                  </FormControl>
                   <FormControl size="small">
                     <InputLabel>موضوع مشاوره</InputLabel>
                     <Select required value={topic} label="موضوع مشاوره" onChange={(e) => setTopic(e.target.value)}>

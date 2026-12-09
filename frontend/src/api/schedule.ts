@@ -9,6 +9,8 @@ export interface AppointmentRow {
   scheduled_at: string;
   duration_minutes: number | null;
   location: string | null;
+  /** فاز ۱۱۴ — نوع مشاوره (حضوری/تلفنی/چت آنلاین) */
+  session_type?: string | null;
   status: string;
   note: string | null;
 }
@@ -21,6 +23,8 @@ export interface CounselorAppointmentRow {
   scheduled_at: string;
   duration_minutes: number | null;
   location: string | null;
+  /** فاز ۱۱۴ — نوع مشاوره (حضوری/تلفنی/چت آنلاین) */
+  session_type?: string | null;
 }
 
 export interface SessionRow {

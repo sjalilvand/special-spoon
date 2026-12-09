@@ -95,9 +95,41 @@ export const apiClient = axios.create({
   withCredentials: true,
 });
 
+// ---------------------------------------------------------------- فاز ۱۱۴ — مقاوم‌سازی شبکه
+// عارضهٔ میدانی: خطای مقطعی ERR_NETWORK در مسیر اینترنت سرور (CDN/فایروال هاستینگ).
+// لایهٔ سوم دفاع: سوییچ خودکار و پایدار به پورت جایگزین ۸۰۸۰ پس از اولین موفقیت آن.
+const ALT_FLAG = "rosepsy_api_alt_port";
+
+function alternateBase(): string | null {
+  if (typeof window === "undefined") return null;
+  if (window.location.protocol !== "http:" && window.location.protocol !== "https:") return null;
+  const host = window.location.hostname;
+  if (!host || host === "localhost" || host === "127.0.0.1") return null;
+  const base = import.meta.env.VITE_API_BASE_URL ?? "/api/v2";
+  // فقط وقتی base نسبی است (همان مبدأ) جابه‌جایی پورت معنا دارد
+  if (!base.startsWith("/")) return null;
+  return `${window.location.protocol}//${host}:8080${base}`;
+}
+
+function altFlagSet(): boolean {
+  try { return sessionStorage.getItem(ALT_FLAG) === "1"; } catch { return false; }
+}
+
+function setAltFlag(on: boolean): void {
+  try { if (on) sessionStorage.setItem(ALT_FLAG, "1"); else sessionStorage.removeItem(ALT_FLAG); } catch { /* noop */ }
+}
+
 apiClient.interceptors.request.use((config) => {
   if (tokenStore.accessToken) {
     config.headers.Authorization = `Bearer ${tokenStore.accessToken}`;
+  }
+  // سوییچ پایدار به پورت جایگزین پس از اولین موفقیت آن
+  if (altFlagSet()) {
+    const base = import.meta.env.VITE_API_BASE_URL ?? "/api/v2";
+    const url = typeof config.url === "string" ? config.url : "";
+    if (base.startsWith("/") && url.startsWith("/") && window.location.hostname) {
+      config.baseURL = `${window.location.protocol}//${window.location.hostname}:8080${base}`;
+    }
   }
   return config;
 });
@@ -146,18 +178,42 @@ function exitImpersonationAndReload(): void {
 }
 
 apiClient.interceptors.response.use(unwrapEnvelope, async (error: AxiosError) => {
-  const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean; _netRetry?: boolean }) | undefined;
+  const original = error.config as (InternalAxiosRequestConfig & {
+    _retry?: boolean; _netTries?: number; _altTried?: boolean; _idem?: boolean;
+  }) | undefined;
   const url = original?.url ?? "";
 
-  // فاز ۱۱۳ب — خطاهای مقطعی شبکه (ERR_NETWORK/ERR_CONNECTION_RESET و…)
-  // برای درخواست‌های GET یک‌بار خودکار تکرار می‌شوند؛ عارضهٔ میدانی: رقابت
-  // keep-alive سرور با مرورگر، خطای موقت می‌داد که با تلاش دوم بی‌اثر می‌شد.
-  const networkCodes = ["ERR_NETWORK", "ERR_CONNECTION_RESET", "ERR_CONNECTION_ABORTED", "ERR_EMPTY_RESPONSE", "ECONNABORTED"];
+  // فاز ۱۱۴ — خطاهای مقطعی شبکه (ERR_NETWORK/ERR_CONNECTION_RESET و…): سه لایهٔ دفاع
+  // ۱) GET تا ۳ تلاش با تأخیر فزاینده؛ PUT/PATCH یک تلاش (به‌روزرسانی idempotent)؛
+  // POST/DELETE فقط با نشان idempotent (backend گارد ۴۰۹ دارد)؛
+  // ۲+۳) سوییچ خودکار به پورت جایگزین ۸۰۸۰ (همان سرور؛ مسیر اینترنت موازی).
+  const networkCodes = ["ERR_NETWORK", "ERR_CONNECTION_RESET", "ERR_CONNECTION_ABORTED", "ERR_EMPTY_RESPONSE", "ECONNABORTED", "ECONNRESET"];
   const isNetworkDrop = !error.response && original && networkCodes.includes(error.code ?? "");
-  if (isNetworkDrop && original.method === "get" && !original._netRetry) {
-    original._netRetry = true;
-    await new Promise((r) => setTimeout(r, 700));
-    return apiClient(original);
+  if (isNetworkDrop && original) {
+    const method = (original.method ?? "get").toLowerCase();
+    const tries = (original._netTries ?? 0) + 1;
+    const maxTries = method === "get" ? 3 : (method === "put" || method === "patch" || original._idem) ? 2 : 1;
+    if (tries < maxTries) {
+      original._netTries = tries;
+      await new Promise((r) => setTimeout(r, tries === 1 ? 600 : 1500));
+      return apiClient(original);
+    }
+    if (!original._altTried) {
+      const altBase = alternateBase();
+      if (altBase && url.startsWith("/")) {
+        original._altTried = true;
+        original._netTries = 0;
+        original.baseURL = altBase;
+        try {
+          const res = await apiClient(original);
+          setAltFlag(true); // این مسیر کار می‌کند — ادامهٔ نشست از همین مسیر
+          return res;
+        } catch (altErr) {
+          setAltFlag(false); // پورت جایگزین هم قطع است — مسیر اصلی سر جایش
+          throw altErr;
+        }
+      }
+    }
   }
 
   // فاز ۶۰: در حالت مشاهده (impersonation) با 401 هرگز refresh نمی‌زنیم —

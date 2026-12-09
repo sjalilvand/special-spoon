@@ -18,6 +18,7 @@ import CaseClinical from "../components/CaseClinical";
 import CaseReferrals from "../components/CaseReferrals";
 import CaseAssessments from "../components/CaseAssessments";
 import CaseAppointments from "../components/CaseAppointments";
+import CaseSessionTools from "../components/CaseSessionTools";
 import CaseSessions from "../components/CaseSessions";
 import CaseRecommendations from "../components/CaseRecommendations";
 import CaseFiles from "../components/CaseFiles";
@@ -190,6 +191,8 @@ export default function CaseDetailPage() {
       <CaseFiles caseId={c.id} />
       <CaseClinical caseId={c.id} />
       <CaseReferrals caseId={c.id} />
+      {/* فاز ۱۱۴ — ابزار جلسه: گرفتن آزمون توسط مشاور + نظرسنجی رضایت */}
+      <CaseSessionTools caseId={c.id} />
       <CaseAppointments caseId={c.id} />
       <CaseSessions caseId={c.id} />
       <CaseRecommendations caseId={c.id} />

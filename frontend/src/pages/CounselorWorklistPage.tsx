@@ -14,6 +14,7 @@ import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { errDetail } from "../api/client";
+import { SESSION_TYPE_LABEL, fetchMyConsultRequests, type MyConsultRow } from "../api/siteops";
 import {
   fetchCounselorAppointments, fetchMyAvailability, saveMyAvailability,
   type AvailabilityWindow,
@@ -191,6 +192,13 @@ export default function CounselorWorklistPage() {
   });
   const rows: CounselorAppointmentRow[] = data?.items ?? [];
 
+  // فاز ۱۱۴ — درخواست‌هایی که مراجع در سایت مشاورِ خود را انتخاب کرده و به نام او ثبت شده است
+  const myRequests = useQuery({
+    queryKey: ["worklist-my-consult-requests"],
+    queryFn: fetchMyConsultRequests,
+  });
+  const requestRows: MyConsultRow[] = myRequests.data?.items ?? [];
+
   return (
     <Stack spacing={3}>
       <Box display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
@@ -200,6 +208,54 @@ export default function CounselorWorklistPage() {
         </Button>
       </Box>
       {error && <Alert severity="error">{errDetail(error)}</Alert>}
+
+      {/* فاز ۱۱۴ — درخواست‌های منتسب به من (کارتابل مشاور) */}
+      <Paper sx={{ p: 2 }}>
+        <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
+          <Typography variant="subtitle1" fontWeight={700}>
+            درخواست‌های مشاوره ثبت‌شده به نام من ({requestRows.length.toLocaleString("fa-IR")})
+          </Typography>
+          <Typography variant="caption" color="text.secondary">
+            مراجعی که در سایت مشاور شما را انتخاب کرده، درخواستش همین‌جا می‌آید
+          </Typography>
+        </Stack>
+        {myRequests.error && <Alert severity="error" sx={{ mt: 1 }}>{errDetail(myRequests.error)}</Alert>}
+        {requestRows.length > 0 && (
+          <Table size="small" sx={{ mt: 1 }}>
+            <TableHead>
+              <TableRow>
+                <TableCell>مراجع</TableCell>
+                <TableCell>موبایل</TableCell>
+                <TableCell>موضوع</TableCell>
+                <TableCell>نوبت درخواستی</TableCell>
+                <TableCell>نوع مشاوره</TableCell>
+                <TableCell align="left">عملیات</TableCell>
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {requestRows.map((r) => (
+                <TableRow key={r.id}>
+                  <TableCell>{r.full_name}</TableCell>
+                  <TableCell dir="ltr">{r.mobile}</TableCell>
+                  <TableCell>{r.topic}</TableCell>
+                  <TableCell>{r.preferred_start_at ? formatJalaliDateTime(r.preferred_start_at) : "—"}</TableCell>
+                  <TableCell>{r.session_type ? (SESSION_TYPE_LABEL[r.session_type] ?? r.session_type) : "—"}</TableCell>
+                  <TableCell align="left">
+                    <Button size="small" variant="contained" onClick={() => navigate("/consultation-requests")}>
+                      تبدیل به پرونده
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        {requestRows.length === 0 && !myRequests.isLoading && (
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            درخواست مشاوره‌ای به نام شما ثبت نشده است.
+          </Typography>
+        )}
+      </Paper>
       <TableContainer component={Paper}>
         <Table size="small">
           <TableHead>
@@ -208,16 +264,17 @@ export default function CounselorWorklistPage() {
               <TableCell>متقاضی</TableCell>
               <TableCell>زمان</TableCell>
               <TableCell>مدت (دقیقه)</TableCell>
+              <TableCell>نوع مشاوره</TableCell>
               <TableCell>محل</TableCell>
               <TableCell>عملیات</TableCell>
             </TableRow>
           </TableHead>
           <TableBody>
             {isLoading && (
-              <TableRow><TableCell colSpan={6} align="center"><CircularProgress size={24} /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={7} align="center"><CircularProgress size={24} /></TableCell></TableRow>
             )}
             {rows.length === 0 && (
-              <TableRow><TableCell colSpan={6}>نوبتی در امروز و آینده وجود ندارد.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={7}>نوبتی در امروز و آینده وجود ندارد.</TableCell></TableRow>
             )}
             {rows.map((row) => (
               <TableRow key={row.id}>
@@ -225,6 +282,7 @@ export default function CounselorWorklistPage() {
                 <TableCell>{row.applicant_name}</TableCell>
                 <TableCell>{formatJalaliDateTime(row.scheduled_at)}</TableCell>
                 <TableCell>{row.duration_minutes ?? "—"}</TableCell>
+                <TableCell>{row.session_type ? (SESSION_TYPE_LABEL[row.session_type] ?? row.session_type) : "—"}</TableCell>
                 <TableCell>{row.location ?? "—"}</TableCell>
                 <TableCell>
                   <Button size="small" onClick={() => navigate(`/cases/${row.case_id}`)}>باز کردن پرونده</Button>

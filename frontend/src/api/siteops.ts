@@ -16,6 +16,9 @@ export interface ConsultationRow {
   city: string | null;
   referral_source: string | null;
   preferred_counselor_id: string | null;
+  /** فاز ۱۱۴ — نام مشاور انتخابی مراجع + نوع مشاوره (حضوری/تلفنی/چت آنلاین) */
+  preferred_counselor_name: string | null;
+  session_type: string | null;
   preferred_start_at: string | null;
   /** فاز ۶۹: وضعیت پرداخت آنلاین رزرو (زرین‌پال) */
   payment_status: string;
@@ -114,3 +117,39 @@ export async function saveIntake(crId: string, data: Record<string, unknown>): P
 export async function finalizeIntake(crId: string): Promise<unknown> {
   return (await apiClient.post(`/consultation-requests/${crId}/intake/finalize`, {})).data;
 }
+// ---------------------------------------------------------------- فاز ۱۱۴ — کارتابل مشاور
+export interface MyConsultRow {
+  id: string;
+  full_name: string;
+  mobile: string;
+  topic: string;
+  preferred_start_at: string | null;
+  preferred_counselor_id: string | null;
+  preferred_counselor_name: string | null;
+  session_type: string | null;
+  status: string;
+  created_at: string | null;
+  organization_name?: string | null;
+}
+
+/** درخواست‌های منتسب به مشاور جاری (کارتابل مشاور — بند بازخورد میدانی) */
+export async function fetchMyConsultRequests(): Promise<{ items: MyConsultRow[]; counselor_id: string | null }> {
+  return (await apiClient.get("/consultation-requests/mine")).data;
+}
+
+/** گرفتن آزمون توسط مشاور برای مراجع پرونده (فاز ۱۱۴) */
+export async function assignPsychTest(caseId: string, testId: string): Promise<{ test_id: string; test_title: string; run_path: string; notified: boolean }> {
+  return (await apiClient.post(`/cases/${caseId}/assign-psych-test`, { test_id: testId })).data;
+}
+
+/** ارسال نظرسنجی رضایت پس از مشاوره (فاز ۱۱۴) */
+export async function sendSatisfactionSurvey(caseId: string): Promise<{ template_id: string; template_title: string; notified: boolean }> {
+  return (await apiClient.post(`/cases/${caseId}/satisfaction-survey`, {})).data;
+}
+
+/** فاز ۱۱۴ — برچسب فارسی نوع مشاوره */
+export const SESSION_TYPE_LABEL: Record<string, string> = {
+  in_person: "حضوری",
+  phone: "تلفنی",
+  online: "چت آنلاین (صوتی/تصویری)",
+};

@@ -13,7 +13,7 @@ from app.api.deps import get_current_user, require_roles
 from app.db.session import get_db
 from app.models.consultation import ConsultationRequest
 from app.models.people import Counselor
-from app.models.user import User
+from app.models.user import User, UserStatus
 from app.models.org_contract import Organization  # فاز ۱۱۳ — نام سازمان مبدأ
 from app.services.audit import record_audit
 from app.models.case import Case, CaseAssignment, CaseStatus
@@ -23,6 +23,10 @@ from datetime import date as date_type
 from app.models.appointment import Appointment
 from datetime import datetime as rdt, timezone as rtz
 from app.services.case_access import counselor_can_access
+from app.services.notifications import notify_user
+from app.models.notification import Notification
+from app.models.psych_test import PsychTest
+from app.models.forms import FormTemplate
 
 router = APIRouter(tags=["site-ops"])
 
@@ -85,6 +89,7 @@ class ConsultStatusUpdate(BaseModel):
 
 def _out(db: Session, r: ConsultationRequest) -> dict:
     handler = db.get(User, r.handled_by) if r.handled_by else None
+    pc = db.get(Counselor, r.preferred_counselor_id) if r.preferred_counselor_id else None
     # فاز ۹۰ — پیوند پروندهٔ حاصل از تبدیل؛ پذیرش با یک نگاه می‌بیند کدام درخواست
     # پرونده شده و با کلیک به پرونده می‌رود (جست‌وجوی پرونده از همین صفحه)
     case = db.get(Case, r.case_id) if r.case_id else None
@@ -106,6 +111,9 @@ def _out(db: Session, r: ConsultationRequest) -> dict:
         "city": r.city,
         "referral_source": r.referral_source,
         "preferred_counselor_id": str(r.preferred_counselor_id) if r.preferred_counselor_id else None,
+        # فاز ۱۱۴ — نام مشاور انتخابی مراجع + نوع مشاوره
+        "preferred_counselor_name": (f"{pc.first_name} {pc.last_name}".strip() if pc else None),
+        "session_type": r.session_type,
         "preferred_start_at": r.preferred_start_at.isoformat() if r.preferred_start_at else None,
         # فاز ۶۹: وضعیت پرداخت آنلاین رزرو (زرین‌پال) برای پذیرش
         "payment_status": r.payment_status,
@@ -183,6 +191,8 @@ class ConvertRequest(BaseModel):
     counselor_id: uuid.UUID | None = None
     service_location_id: uuid.UUID | None = None
     first_appointment_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+    # فاز ۱۱۴ — نوع مشاوره؛ خالی = از درخواست مراجع
+    session_type: str | None = Field(default=None, max_length=20)
 
 
 @router.post("/consultation-requests/{request_id}/convert")
@@ -197,7 +207,8 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
         if "COUNSELOR" not in actor_roles:
             raise HTTPException(status_code=403, detail="دسترسی مجاز نیست")
         counselor = db.scalar(select(Counselor).where(Counselor.user_id == actor.id))
-        if counselor is None or payload.counselor_id != counselor.id:
+        # فاز ۱۱۴ — مشاور انتخابی مراجع هم به‌عنوان مشاور مجازِ تبدیل پذیرفته می‌شود
+        if counselor is None or (payload.counselor_id or r.preferred_counselor_id) != counselor.id:
             raise HTTPException(status_code=403, detail="مشاور فقط می‌تواند درخواست را با خودش به‌عنوان مشاور تبدیل کند")
     if r.status not in ("new", "in_review"):
         raise HTTPException(status_code=409, detail="این درخواست قبلاً تبدیل یا بایگانی شده است")
@@ -222,7 +233,8 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
     case_number = None
     appt_created = False
     if payload.create_case:
-        counselor_id = payload.counselor_id
+        # فاز ۱۱۴ — اگر پذیرش مشاور را خالی گذاشته باشد، مشاورِ انتخابی مراجع در سایت پیش‌فرض است
+        counselor_id = payload.counselor_id or r.preferred_counselor_id
         if counselor_id is not None:
             cc = db.get(Counselor, counselor_id)
             if cc is None or cc.status != "active":
@@ -255,9 +267,11 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
                 appt_at = rdt.fromisoformat(payload.first_appointment_at).replace(tzinfo=rtz.utc)
             except ValueError:
                 raise HTTPException(status_code=422, detail="زمان نوبت اولیه نامعتبر است")
+            stv = payload.session_type if payload.session_type in ("in_person", "phone", "online") else r.session_type
             db.add(Appointment(
                 case_id=case.id, counselor_id=counselor_id,
                 scheduled_at=appt_at, status="scheduled",
+                session_type=stv,
                 note="نوبت اولیه — تبدیل از درخواست سایت", created_by=actor.id,
             ))
             appt_created = True
@@ -268,6 +282,21 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
     r.handled_by = actor.id
     from datetime import datetime as dt, timezone as tz
     r.handled_at = dt.now(tz.utc)
+    # فاز ۱۱۴ — اعلان به مشاور منتسب: درخواست به «کارتابل مشاور» می‌رود
+    if payload.create_case and case_id:
+        _cc = db.get(Counselor, counselor_id) if counselor_id else None
+        if _cc is not None and _cc.user_id:
+            notify_user(
+                db,
+                recipient_user_id=_cc.user_id,
+                event_code="consultation.assigned",
+                title="درخواست مشاوره جدید به نام شما ثبت شد",
+                body=(f"مراجع: {full_name} | موضوع: {r.topic}"
+                      + (" | نوبت اولیه ثبت شد" if appt_created else "")),
+                category="case",
+                entity_type="case",
+                entity_id=str(case_id),
+            )
     db.commit()
     record_audit(db, action="consultation.converted", actor_user_id=actor.id,
                  entity_type="consultation_request", entity_id=str(r.id),
@@ -293,6 +322,8 @@ class ManualConsultationCreate(BaseModel):
     reception_note: str | None = Field(default=None, max_length=2000)
     # فاز ۸۷ — نوع درخواست: in_person (حضوری) | phone (تلفنی) | online (آنلاین)
     request_type: str | None = Field(default="in_person", max_length=20)
+    # فاز ۱۱۴ — نوع مشاوره: in_person | phone | online (صوتی/تصویری)
+    session_type: str | None = Field(default=None, max_length=20)
 
 
 def _normalize_mobile_staff(raw: str) -> str:
@@ -330,6 +361,8 @@ def create_consultation_request(payload: ManualConsultationCreate, db: Session =
         reception_note=payload.reception_note,
         # فاز ۸۷ — نوع درخواست ثبت‌شده توسط پذیرش
         request_type=(payload.request_type if payload.request_type in ("in_person", "phone", "online") else "in_person"),
+        # فاز ۱۱۴ — نوع مشاوره انتخابی
+        session_type=(payload.session_type if payload.session_type in ("in_person", "phone", "online") else None),
         status="in_review",
     )
     db.add(r)
@@ -341,4 +374,158 @@ def create_consultation_request(payload: ManualConsultationCreate, db: Session =
         "full_name": r.full_name,
         "mobile": r.mobile,
         "status": r.status,
+    }
+
+
+# ================================================================ فاز ۱۱۴
+class AssignPsychTestIn(BaseModel):
+    test_id: uuid.UUID
+
+
+@router.get("/consultation-requests/mine")
+def my_assigned_consultation_requests(
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> dict:
+    """کارتابل مشاور (فاز ۱۱۴) — درخواست‌هایی که مراجع در سایت «مشاور را
+    انتخاب کرده» و به نام این مشاور ثبت شده‌اند؛ مشاور آن‌ها را می‌بیند و
+    می‌تواند مستقیماً تبدیل به پرونده کند (بند بازخورد میدانی)."""
+    roles = {rc.code for rc in actor.roles}
+    counselor = None
+    if "COUNSELOR" in roles and "SYSTEM_ADMIN" not in roles:
+        counselor = db.scalar(select(Counselor).where(Counselor.user_id == actor.id))
+        if counselor is None:
+            return {"items": [], "counselor_id": None}
+        q = select(ConsultationRequest).where(
+            ConsultationRequest.preferred_counselor_id == counselor.id,
+            ConsultationRequest.status.in_(("new", "in_review")),
+        )
+    else:
+        # پذیرش/مدیر: همهٔ درخواست‌های دارای مشاور انتخابی
+        q = select(ConsultationRequest).where(
+            ConsultationRequest.preferred_counselor_id.isnot(None),
+            ConsultationRequest.status.in_(("new", "in_review")),
+        )
+    items = db.scalars(q.order_by(ConsultationRequest.created_at.desc()).limit(50)).all()
+    return {"items": [_out(db, r) for r in items], "counselor_id": str(counselor.id) if counselor else None}
+
+
+@router.post("/cases/{case_id}/assign-psych-test", status_code=201)
+def assign_psych_test(
+    case_id: uuid.UUID,
+    payload: AssignPsychTestIn,
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> dict:
+    """گرفتن آزمون توسط مشاور در جلسه (فاز ۱۱۴): آزمون منتشرشده به مراجع
+    اختصاص می‌یابد؛ اگر مراجع حساب کاربری فعال داشته باشد اعلان می‌گیرد و
+    لینک اجرا برگردانده می‌شود تا در صورت نیاز از طریق گفتگو/SMS ارسال شود."""
+    case = db.get(Case, case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="پرونده یافت نشد")
+    roles = {rc.code for rc in actor.roles}
+    if "SYSTEM_ADMIN" not in roles and "ORG_MANAGER" not in roles:
+        counselor = db.scalar(select(Counselor).where(Counselor.user_id == actor.id))
+        if counselor is None or not counselor_can_access(db, counselor.id, case):
+            raise HTTPException(status_code=403, detail="دسترسی به این پرونده مجاز نیست")
+    test = db.get(PsychTest, payload.test_id)
+    if test is None or test.status != "published":
+        raise HTTPException(status_code=404, detail="آزمون منتشرشده یافت نشد")
+    applicant = db.get(Applicant, case.applicant_id) if case.applicant_id else None
+    notified = False
+    if applicant is not None and applicant.user_id:
+        u = db.get(User, applicant.user_id)
+        if u is not None and u.status == UserStatus.ACTIVE:
+            notify_user(
+                db,
+                recipient_user_id=applicant.user_id,
+                event_code="psych.test.assigned",
+                title=f"آزمون «{test.title}» برای شما ارسال شد",
+                body="از پنل خود، بخش آزمون‌ها می‌توانید آزمون را اجرا کنید؛ پس از تکمیل، نتیجه در پرونده ثبت می‌شود.",
+                category="assessment",
+                entity_type="psych_test",
+                entity_id=str(test.id),
+            )
+            notified = True
+    record_audit(db, action="psych.test.assigned_by_counselor", actor_user_id=actor.id,
+                 entity_type="case", entity_id=str(case.id),
+                 detail={"test_id": str(test.id), "notified": notified})
+    db.commit()
+    return {
+        "test_id": str(test.id),
+        "test_title": test.title,
+        "run_path": f"/panel/psych-tests/{test.slug}/run",
+        "notified": notified,
+    }
+
+
+@router.post("/cases/{case_id}/satisfaction-survey", status_code=201)
+def send_satisfaction_survey(
+    case_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> dict:
+    """ارسال نظرسنجی رضایت پس از مشاوره (فاز ۱۱۴): قالب نظرسنجی استاندارد
+    «نظرسنجی رضایت مشاوره» را (در صورت نبود) می‌سازد و برای مراجع اعلان می‌فرستد."""
+    case = db.get(Case, case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="پرونده یافت نشد")
+    roles = {rc.code for rc in actor.roles}
+    if "SYSTEM_ADMIN" not in roles and "ORG_MANAGER" not in roles:
+        counselor = db.scalar(select(Counselor).where(Counselor.user_id == actor.id))
+        if counselor is None or not counselor_can_access(db, counselor.id, case):
+            raise HTTPException(status_code=403, detail="دسترسی به این پرونده مجاز نیست")
+
+    code = "CONSULT_SATISFACTION_V1"
+    tpl = db.scalar(select(FormTemplate).where(FormTemplate.code == code))
+    if tpl is None:
+        tpl = FormTemplate(
+            code=code,
+            title="نظرسنجی رضایت مشاوره",
+            description="تجربهٔ شما از جلسهٔ مشاوره؛ پاسخ شما محرمانه است و فقط برای بهبود خدمات استفاده می‌شود.",
+            kind="survey",
+            fields=[
+                {"id": "q1", "type": "rating", "label": "کیفیت جلسهٔ مشاوره", "required": True},
+                {"id": "q2", "type": "rating", "label": "رفتار و برخورد مشاور", "required": True},
+                {"id": "q3", "type": "rating", "label": "رضایت از نتیجهٔ جلسه", "required": True},
+                {"id": "q4", "type": "text", "label": "نکتهٔ پیشنهادی شما", "required": False},
+            ],
+            is_active=True,
+            created_by_id=actor.id,
+        )
+        db.add(tpl)
+        db.flush()
+
+    applicant = db.get(Applicant, case.applicant_id) if case.applicant_id else None
+    notified = False
+    if applicant is not None and applicant.user_id:
+        u = db.get(User, applicant.user_id)
+        if u is not None and u.status == UserStatus.ACTIVE:
+            dup = db.scalar(
+                select(func.count()).select_from(Notification).where(
+                    Notification.recipient_user_id == applicant.user_id,
+                    Notification.event_code == "consult.survey",
+                    Notification.entity_id == str(tpl.id),
+                )
+            ) or 0
+            if dup == 0:
+                notify_user(
+                    db,
+                    recipient_user_id=applicant.user_id,
+                    event_code="consult.survey",
+                    title="نظرسنجی رضایت مشاوره — لطفاً مشارکت کنید",
+                    body="تجربهٔ خود از جلسهٔ مشاوره را ثبت کنید: پنل ← فرم‌های من ← نظرسنجی رضایت مشاوره.",
+                    category="system",
+                    entity_type="form_template",
+                    entity_id=str(tpl.id),
+                )
+                notified = True
+    record_audit(db, action="consult.survey.sent", actor_user_id=actor.id,
+                 entity_type="case", entity_id=str(case.id),
+                 detail={"template_id": str(tpl.id), "notified": notified})
+    db.commit()
+    return {
+        "template_id": str(tpl.id),
+        "template_title": tpl.title,
+        "notified": notified,
     }

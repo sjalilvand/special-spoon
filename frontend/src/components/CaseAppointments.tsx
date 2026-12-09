@@ -1,7 +1,7 @@
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
-  DialogTitle, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
-  TableRow, TextField, Typography,
+  DialogTitle, FormControl, InputLabel, MenuItem, Paper, Select, Stack, Table, TableBody,
+  TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useEffect, useState } from "react";
@@ -12,6 +12,8 @@ import {
 } from "../api/schedule";
 import type { AppointmentRow } from "../api/schedule";
 import { formatJalaliDateTime } from "../utils/jalali";
+import JalaliDateField from "./JalaliDateField";
+import { SESSION_TYPE_LABEL } from "../api/siteops";
 
 export default function CaseAppointments({ caseId }: { caseId: string }) {
   const { user } = useAuth();
@@ -23,6 +25,10 @@ export default function CaseAppointments({ caseId }: { caseId: string }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
+  // فاز ۱۱۴ — نوع مشاوره + تقویم شمسی/ساعت جدا برای نوبت
+  const [sessionType, setSessionType] = useState<string>("");
+  const [apptDate, setApptDate] = useState<string | undefined>(undefined);
+  const [apptTime, setApptTime] = useState("");
 
   const { data, isLoading } = useQuery({
     queryKey: ["appointments", caseId],
@@ -30,7 +36,12 @@ export default function CaseAppointments({ caseId }: { caseId: string }) {
   });
 
   useEffect(() => {
-    if (open) setForm({});
+    if (open) {
+      setForm({});
+      setSessionType("");
+      setApptDate(undefined);
+      setApptTime("");
+    }
   }, [open]);
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["appointments", caseId] });
@@ -45,17 +56,19 @@ export default function CaseAppointments({ caseId }: { caseId: string }) {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!form.scheduled_at) {
-      setError("تعیین زمان نوبت الزامی است");
+    if (!apptDate || !apptTime) {
+      setError("تعیین تاریخ (شمسی) و ساعت نوبت الزامی است");
       return;
     }
     try {
       await createAppointment({
         case_id: caseId,
-        scheduled_at: new Date(form.scheduled_at).toISOString(),
+        scheduled_at: new Date(`${apptDate}T${apptTime}:00`).toISOString(),
         duration_minutes: form.duration_minutes ? Number(form.duration_minutes) : undefined,
         location: form.location?.trim() || undefined,
         note: form.note?.trim() || undefined,
+        // فاز ۱۱۴ — نوع مشاوره
+        session_type: sessionType || undefined,
       });
       setOpen(false);
       invalidate();
@@ -82,6 +95,7 @@ export default function CaseAppointments({ caseId }: { caseId: string }) {
             <TableRow>
               <TableCell>زمان</TableCell>
               <TableCell>مدت (دقیقه)</TableCell>
+              <TableCell>نوع مشاوره</TableCell>
               <TableCell>محل</TableCell>
               <TableCell>وضعیت</TableCell>
               {canCreate && <TableCell>عملیات</TableCell>}
@@ -89,10 +103,10 @@ export default function CaseAppointments({ caseId }: { caseId: string }) {
           </TableHead>
           <TableBody>
             {isLoading && (
-              <TableRow><TableCell colSpan={5} align="center"><CircularProgress size={24} /></TableCell></TableRow>
+              <TableRow><TableCell colSpan={6} align="center"><CircularProgress size={24} /></TableCell></TableRow>
             )}
             {data?.items.length === 0 && (
-              <TableRow><TableCell colSpan={5}>نوبتی ثبت نشده است.</TableCell></TableRow>
+              <TableRow><TableCell colSpan={6}>نوبتی ثبت نشده است.</TableCell></TableRow>
             )}
             {data?.items.map((row) => {
               const m = APPOINTMENT_STATUS_META[row.status] ?? { label: row.status, color: "default" as const };
@@ -100,6 +114,7 @@ export default function CaseAppointments({ caseId }: { caseId: string }) {
                 <TableRow key={row.id}>
                   <TableCell>{formatJalaliDateTime(row.scheduled_at)}</TableCell>
                   <TableCell>{row.duration_minutes ?? "—"}</TableCell>
+                  <TableCell>{row.session_type ? (SESSION_TYPE_LABEL[row.session_type] ?? row.session_type) : "—"}</TableCell>
                   <TableCell>{row.location ?? "—"}</TableCell>
                   <TableCell><Chip size="small" color={m.color} label={m.label} /></TableCell>
                   {canCreate && (
@@ -133,14 +148,28 @@ export default function CaseAppointments({ caseId }: { caseId: string }) {
           <DialogTitle>نوبت جدید</DialogTitle>
           <DialogContent>
             <Stack spacing={2} mt={1}>
-              <TextField
-                label="زمان نوبت *"
-                type="datetime-local"
-                value={form.scheduled_at ?? ""}
-                onChange={set("scheduled_at")}
-                required
-                fullWidth
-              />
+              <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+                {/* فاز ۱۱۴ — تقویم شمسی به‌جای datetime-local میلادی */}
+                <JalaliDateField label="تاریخ نوبت *" value={apptDate} onChange={(iso) => setApptDate(iso)} />
+                <TextField
+                  label="ساعت *"
+                  type="time"
+                  dir="ltr"
+                  value={apptTime}
+                  onChange={(e) => setApptTime(e.target.value)}
+                  sx={{ width: 130 }}
+                />
+              </Stack>
+              {/* فاز ۱۱۴ — نوع مشاوره: حضوری/تلفنی/چت آنلاین صوتی و تصویری */}
+              <FormControl size="small" fullWidth>
+                <InputLabel>نوع مشاوره</InputLabel>
+                <Select value={sessionType} label="نوع مشاوره" onChange={(e) => setSessionType(e.target.value)}>
+                  <MenuItem value="">— نامشخص —</MenuItem>
+                  <MenuItem value="in_person">حضوری</MenuItem>
+                  <MenuItem value="phone">تلفنی</MenuItem>
+                  <MenuItem value="online">چت آنلاین (صوتی و تصویری)</MenuItem>
+                </Select>
+              </FormControl>
               <TextField
                 label="مدت (دقیقه)"
                 type="number"

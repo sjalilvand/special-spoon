@@ -84,6 +84,8 @@ def _appt_out(db: Session, a: Appointment) -> dict:
         "scheduled_at": a.scheduled_at.isoformat(),
         "duration_minutes": a.duration_minutes,
         "location": a.location,
+        # فاز ۱۱۴ - نوع مشاوره
+        "session_type": a.session_type,
         "status": a.status,
         "note": a.note,
         # فاز ۲۸ - B06/B07: خدمت + snapshot قیمت (تغییر تعرفه اثر ندارد)
@@ -172,6 +174,8 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
         duration_minutes=duration,
         location=payload.location,
         note=payload.note,
+        # فاز ۱۱۴ - نوع مشاوره
+        session_type=(payload.session_type if payload.session_type in ("in_person", "phone", "online") else None),
         service_id=service.id if service is not None else None,
         tariff_version_id=tariff.id if tariff is not None else None,
         price_amount=tariff.amount if tariff is not None else None,
@@ -220,6 +224,12 @@ def update_appointment(
     if payload.note is not None:
         a.note = payload.note
         changed.append("note")
+    # فاز ۱۱۴ - نوع مشاوره
+    if payload.session_type is not None:
+        if payload.session_type not in ("in_person", "phone", "online"):
+            raise HTTPException(status_code=422, detail="نوع مشاوره باید حضوری، تلفنی یا چت آنلاین باشد")
+        a.session_type = payload.session_type
+        changed.append(f"session_type:{payload.session_type}")
     if payload.status is not None and payload.status != a.status:
         if a.status != AppointmentStatus.SCHEDULED:
             raise HTTPException(status_code=409, detail="وضعیت این نوبت نهایی شده و قابل تغییر نیست")

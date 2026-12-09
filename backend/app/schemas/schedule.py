@@ -12,12 +12,16 @@ class AppointmentCreate(BaseModel):
     duration_minutes: int | None = Field(default=None, ge=5, le=480)
     location: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=500)
+    # فاز ۱۱۴ - نوع مشاوره: in_person | phone | online (صوتی/تصویری)
+    session_type: str | None = Field(default=None, max_length=20)
     # فاز ۲۸ - B06/B07: خدمت (باید فعال باشد) + snapshot قیمت خودکار از تعرفه
     service_id: uuid.UUID | None = None
 
 
 class AppointmentUpdate(BaseModel):
     scheduled_at: datetime | None = None
+    # فاز ۱۱۴ - نوع مشاوره
+    session_type: str | None = Field(default=None, max_length=20)
     duration_minutes: int | None = Field(default=None, ge=5, le=480)
     location: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=500)

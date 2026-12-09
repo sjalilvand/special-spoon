@@ -106,6 +106,8 @@ class ConsultationCreate(BaseModel):
     service_id: uuid.UUID | None = None
     # فاز ۶۹ - پرداخت آنلاین رزرو در درگاه (زرین‌پال/شبیه‌ساز)
     pay_online: bool = False
+    # فاز ۱۱۴ - نوع مشاوره: in_person | phone | online (صوتی/تصویری)
+    session_type: str | None = Field(default=None, max_length=20)
 
 
 @router.get("/counselors")
@@ -588,6 +590,7 @@ def submit_consultation(payload: ConsultationCreate, request: Request, db: Sessi
             preferred_start = normalized
             slot_label = normalized.strftime("%H:%M")
 
+    st = (payload.session_type if payload.session_type in ('in_person', 'phone', 'online') else None)
     r = ConsultationRequest(
         full_name=payload.full_name.strip(),
         mobile=mobile,
@@ -603,6 +606,8 @@ def submit_consultation(payload: ConsultationCreate, request: Request, db: Sessi
         preferred_counselor_id=preferred_counselor_id,
         preferred_start_at=preferred_start,
         service_id=selected_service.id if selected_service is not None else None,
+        # فاز ۱۱۴ — نوع مشاوره انتخابی مراجع (حضوری/تلفنی/چت آنلاین)
+        session_type=st,
         payment_status=(
             ConsultPaymentStatus.PENDING if payload.pay_online
             else ConsultPaymentStatus.NOT_REQUIRED

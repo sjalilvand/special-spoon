@@ -9,7 +9,8 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { errDetail } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import {
-  CONSULT_PAYMENT_META, CONSULT_STATUS_META, ORG_INTAKE_META, createManualConsultationRequest,
+  CONSULT_PAYMENT_META, CONSULT_STATUS_META, ORG_INTAKE_META, SESSION_TYPE_LABEL,
+  createManualConsultationRequest,
   fetchConsultationRequests, updateConsultationRequest,
 } from "../api/siteops";
 import type { ConsultationRow } from "../api/siteops";
@@ -131,6 +132,17 @@ export default function ConsultationRequestsPage() {
                   </TableCell>
                   <TableCell>
                     {row.topic}
+                    {/* فاز ۱۱۴ — نوع مشاوره انتخابی مراجع + مشاور انتخابی */}
+                    {row.session_type && (
+                      <Typography variant="caption" color="primary" display="block">
+                        {SESSION_TYPE_LABEL[row.session_type] ?? row.session_type}
+                      </Typography>
+                    )}
+                    {row.preferred_counselor_name && (
+                      <Typography variant="caption" color="text.secondary" display="block">
+                        مشاور: {row.preferred_counselor_name}
+                      </Typography>
+                    )}
                     {row.referral_source && (
                       <Typography variant="caption" color="text.secondary" display="block">
                         via {row.referral_source}
@@ -339,6 +351,8 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
   const [createCase, setCreateCase] = useState(true);
   const [counselorId, setCounselorId] = useState("");
   const [serviceLocationId, setServiceLocationId] = useState("");
+  // فاز ۱۱۴ — نوع مشاوره (حضوری/تلفنی/چت آنلاین) از انتخاب مراجع پیش‌فرض می‌شود
+  const [sessionType, setSessionType] = useState<string>("");
   // فاز ۱۱۳ب — نوبت اولیه با تقویم شمسی + زمان جداگانه
   const [firstApptDate, setFirstApptDate] = useState<string | undefined>(undefined);
   const [firstApptTime, setFirstApptTime] = useState("");
@@ -382,6 +396,9 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
   useEffect(() => {
     if (row) {
       setCreateCase(true); setCounselorId(""); setServiceLocationId("");
+      // فاز ۱۱۴ — مشاور انتخابی مراجع در سایت، پیش‌انتخاب می‌شود (لازم به انتخاب دوباره نیست)
+      if (row.preferred_counselor_id) setCounselorId(row.preferred_counselor_id);
+      setSessionType(row.session_type ?? "");
       // فاز ۱۱۳ب — پیش‌پرکردن نوبت اولیه از درخواست مراجع (تاریخ + ساعت جدا)
       setFirstApptDate(row.preferred_start_at ? row.preferred_start_at.slice(0, 10) : undefined);
       setFirstApptTime(row.preferred_start_at ? row.preferred_start_at.slice(11, 16) : "");
@@ -402,6 +419,7 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
         create_case: createCase,
         counselor_id: createCase && counselorId ? counselorId : undefined,
         service_location_id: createCase && serviceLocationId ? serviceLocationId : undefined,
+        session_type: sessionType || undefined,
         first_appointment_at: createCase && counselorId && firstApptIso ? firstApptIso : undefined,
       });
       const parts = ["متقاضی " + (res.applicant_created ? "ایجاد" : "یافت") + " شد."];
@@ -433,6 +451,12 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
             <Stack spacing={2} mt={2}>
               <Typography variant="body2" color="text.secondary">
                 نام: <b>{row.full_name}</b> | موبایل: <b>{row.mobile}</b> | موضوع: <b>{row.topic}</b>
+                {row.preferred_counselor_name && (
+                  <> | مشاور انتخابی مراجع: <b>{row.preferred_counselor_name}</b></>
+                )}
+                {row.session_type && (
+                  <> | نوع مشاوره مراجع: <b>{SESSION_TYPE_LABEL[row.session_type] ?? row.session_type}</b></>
+                )}
               </Typography>
               {row.preferred_start_at && (
                 <Alert severity="info">
@@ -451,6 +475,12 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
                     <Select value={counselorId} label="مشاور (اختیاری)"
                       onChange={(e) => setCounselorId(e.target.value)}>
                       <MenuItem value="">— بعداً تخصیص می‌شود —</MenuItem>
+                      {/* فاز ۱۱۴ — اگر مشاورِ انتخابی مراجع در گزینه‌ها نیست (خطای شبکه)، خودش به‌عنوان گزینه می‌ماند */}
+                      {row.preferred_counselor_id && !counselorOptions.some((o) => o.id === row.preferred_counselor_id) && (
+                        <MenuItem value={row.preferred_counselor_id}>
+                          {row.preferred_counselor_name ?? "مشاور انتخابی مراجع"}
+                        </MenuItem>
+                      )}
                       {counselorOptions.map((o: OptionRow) => (
                         <MenuItem key={o.id} value={o.id}>{o.label}</MenuItem>
                       ))}
@@ -476,6 +506,17 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
                       شعب قرارداد: {contractLocations.map((l) => l.title).join("، ")}
                     </Typography>
                   )}
+                  {/* فاز ۱۱۴ — نوع مشاوره: حضوری/تلفنی/چت آنلاین صوتی و تصویری */}
+                  <FormControl size="small" fullWidth>
+                    <InputLabel>نوع مشاوره</InputLabel>
+                    <Select value={sessionType} label="نوع مشاوره"
+                      onChange={(e) => setSessionType(e.target.value)}>
+                      <MenuItem value="">— مطابق درخواست مراجع —</MenuItem>
+                      <MenuItem value="in_person">حضوری</MenuItem>
+                      <MenuItem value="phone">تلفنی</MenuItem>
+                      <MenuItem value="online">چت آنلاین (صوتی و تصویری)</MenuItem>
+                    </Select>
+                  </FormControl>
                   {counselorId && (
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
                       <JalaliDateField
