@@ -338,9 +338,11 @@ def return_assessment(assessment_id: uuid.UUID, payload: ReviewDecision, db: Ses
     db.add(ReviewAction(assessment_id=a.id, reviewer_user_id=actor.id, decision="returned", comment=comment))
     # B12: نویسنده فرم از برگشت برای اصلاح مطلع می‌شود
     if a.author_user_id:
+        # فاز ۱۱۸ — AC-14 سند فرایند: متن اعلان/پیامک/ایمیل عمومی می‌ماند و توضیح
+        # آزاد مسئول فنی (که ممکن است حاوی اشارهٔ بالینی باشد) فقط در پنل نمایش داده می‌شود.
         notify_user(db, recipient_user_id=a.author_user_id, event_code="assessment.returned",
                     title="فرم برای اصلاح برگشت داده شد",
-                    body=comment[:500],
+                    body="فرم ارزیابی شما توسط مسئول فنی برگشت داده شد؛ توضیحات کامل در پنل کاربری قابل مشاهده است.",
                     category="assessment", severity="warning",
                     entity_type="assessment", entity_id=str(a.id))
     db.commit()

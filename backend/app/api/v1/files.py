@@ -234,6 +234,9 @@ def download_file(
         raise HTTPException(status_code=404, detail="فایل یافت نشد")
     if f.scan_status == "quarantined":
         raise HTTPException(status_code=403, detail="فایل در قرنطینه است")
+    # فاز ۱۱۸ — بند ۹ سند فرایند: انتقال واقعی محتوا هم audit می‌شود (بازیگر = دارندهٔ بلیت)
+    record_audit(db, action="file.downloaded", actor_user_id=_uid or None,
+                 entity_type="file", entity_id=str(f.id))
     try:
         if f.storage == "s3":
             data = objstore.open_bytes(settings.upload_dir, "s3", f.storage_key, settings)

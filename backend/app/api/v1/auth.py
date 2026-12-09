@@ -379,6 +379,13 @@ def otp_request(payload: OtpRequestPayload, request: Request, db: Session = Depe
     res = request_otp(db, mobile, payload.purpose, ip=_client_ip(request))
     if res["rate_limited"]:
         raise HTTPException(status_code=429, detail="تعداد درخواست کد زیاد است؛ کمی بعد دوباره تلاش کنید")
+    if not res.get("delivery_ok", True):
+        # فاز ۱۱۸ — بند ۹ سند فرایند: کد هرگز در پاسخ عملیات آشکار نمی‌شود؛
+        # پیام قابل‌اقدام برای مدیر سامانه تا قفل‌شدن بی‌صدا رخ ندهد.
+        raise HTTPException(
+            status_code=503,
+            detail="درگاه پیامک پیکربندی نشده است؛ سرویس پیامک را فعال کنید یا موقتاً OTP_DEV_MODE=true در تنظیمات سرور بگذارید",
+        )
     out: dict = {
         "status": "sent",
         "expires_in": settings.otp_code_ttl_seconds,

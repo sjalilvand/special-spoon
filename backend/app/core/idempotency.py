@@ -41,8 +41,15 @@ REPLAYED_HEADER = "Idempotency-Replayed"
 MAX_KEY_LEN = 128
 
 # POST /orders و POST /orders/{order_id}/payments — پس از حذف پیشوند نسخه
-FINANCIAL_PATH = re.compile(r"^/orders(?:/[^/]+/payments)?$")
-FINANCIAL_ENDPOINTS_DOC = ("POST /orders", "POST /orders/{order_id}/payments")
+# فاز ۱۱۸ — بند ۱۲ سند فرایند: POSTهای حساس عمومی رزرو هم با Idempotency-Key محافظت
+# می‌شوند (ارسال دوبارهٔ همان درخواست در شبکهٔ ناپایدار موبایل = پاسخ همان اول).
+FINANCIAL_PATH = re.compile(r"^/orders(?:/[^/]+/payments)?$|^/public/(?:consultation-requests|booking-holds)$")
+FINANCIAL_ENDPOINTS_DOC = (
+    "POST /orders",
+    "POST /orders/{order_id}/payments",
+    "POST /public/consultation-requests",
+    "POST /public/booking-holds",
+)
 
 
 def financial_core_path(path: str, api_prefix: str) -> str | None:

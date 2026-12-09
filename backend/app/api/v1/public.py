@@ -22,7 +22,7 @@ from app.db.session import get_db
 from app.models.booking import SlotClaim, SlotClaimStatus
 from app.models.catalog import Service, ServiceStatus
 from app.models.consultation import ConsultPaymentStatus, ConsultationRequest
-from app.models.people import Counselor
+from app.models.people import Applicant, Counselor
 from app.models.reviews import CounselorReview
 from app.services import booking_hold, otp as otp_service
 from app.services import payments as pay_svc
@@ -494,6 +494,16 @@ def booking_result_info(
     }
 
 
+_TRACK_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+
+def _new_tracking_code() -> str:
+    """فاز ۱۱۸ — کد پیگیری غیرقابل‌حدس و خوانا («RZ» + ۸ نویسه)."""
+    import secrets as _secrets
+
+    return "RZ" + "".join(_secrets.choice(_TRACK_ALPHABET) for _ in range(8))
+
+
 @router.post("/consultation-requests", status_code=201)
 def submit_consultation(payload: ConsultationCreate, request: Request, db: Session = Depends(get_db)) -> dict:
     ip = _client_ip(request)
@@ -592,6 +602,7 @@ def submit_consultation(payload: ConsultationCreate, request: Request, db: Sessi
 
     st = (payload.session_type if payload.session_type in ('in_person', 'phone', 'online') else None)
     r = ConsultationRequest(
+        tracking_code=_new_tracking_code(),
         full_name=payload.full_name.strip(),
         mobile=mobile,
         topic=payload.topic.strip(),
@@ -629,7 +640,15 @@ def submit_consultation(payload: ConsultationCreate, request: Request, db: Sessi
                          "hold": hold is not None, "otp_verified": otp_ok,
                          "pay_online": payload.pay_online})
 
-    resp: dict = {"status": "ok", "request_id": str(r.id)}
+    # فاز ۱۱۸ — کد پیگیری عمومی + پیشنهاد بررسی انسانی برای احتمال درخواست تکراری
+    # (بند ۴-۴ سند فرایند: ادغام خودکار ممنوع؛ فقط پیشنهاد)
+    resp: dict = {"status": "ok", "request_id": str(r.id), "tracking_code": r.tracking_code}
+    _dup = db.scalar(select(Applicant).where(Applicant.mobile == mobile))
+    if _dup is not None:
+        resp["duplicate_hint"] = {
+            "applicant_id": str(_dup.id),
+            "name": f"{_dup.first_name} {_dup.last_name}".strip(),
+        }
 
     # ---------------- فاز ۶۹ - پرداخت آنلاین رزرو (زرین‌پال/شبیه‌ساز) ----------------
     if payload.pay_online:

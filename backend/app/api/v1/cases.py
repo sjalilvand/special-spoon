@@ -271,6 +271,9 @@ def get_case(case_id: uuid.UUID, db: Session = Depends(get_db), actor=Depends(re
     if case is None:
         raise HTTPException(status_code=404, detail="پرونده یافت نشد")
     _require_case_access(db, actor, case)
+    # فاز ۱۱۸ — بند ۹/۱۴ سند فرایند: مشاهدهٔ پرونده رخداد حساس است و audit می‌شود
+    record_audit(db, action="case.viewed", actor_user_id=actor.id,
+                 entity_type="case", entity_id=str(case.id))
     return _detail_out(db, case)
 
 

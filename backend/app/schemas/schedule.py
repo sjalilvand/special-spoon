@@ -26,6 +26,8 @@ class AppointmentUpdate(BaseModel):
     location: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=500)
     status: str | None = Field(default=None, pattern="^(done|cancelled|no_show)$")
+    # فاز ۱۱۸ — علت تغییر نوبت (بند ۵-۳ سند فرایند؛ در audit ثبت می‌شود)
+    reschedule_reason: str | None = Field(default=None, max_length=300)
 
 
 class SessionCreate(BaseModel):

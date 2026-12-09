@@ -222,16 +222,28 @@ def initiate_payment(db: Session, order: Order, gateway: str | None = None) -> I
     return InitiationResult(payment=payment, redirect_url=redirect)
 
 
+from app.services.audit import record_audit
+
+
 def verify_payment(db: Session, authority: str, approve: bool = True) -> tuple[Payment, VerifyResult]:
     """تأیید قطعی سمت سرور + idempotency کامل؛ در موفقیت، فاکتور (B11) صادر می‌شود."""
-    payment = db.scalars(select(Payment).where(Payment.authority == authority)).first()
+    # فاز ۱۱۸ — قفل ردیف: دو callback کاملاً هم‌زمان، هر دو از چک وضعیت رد نشوند
+    payment = db.scalars(
+        select(Payment).where(Payment.authority == authority).with_for_update()
+    ).first()
     if payment is None:
         raise GatewayError("تراکنشی با این شناسه یافت نشد")
     if payment.status == SUCCEEDED:
         # callback تکراری بی‌اثر — بدون خطا، بدون فاکتور مضاعف
+        record_audit(db, action="payment.verified", entity_type="payment",
+                     entity_id=str(payment.id), detail={"idempotent": True, "ok": True})
+        db.commit()
         return payment, VerifyResult(ok=True, gateway_ref=payment.gateway_ref,
                                      payload={"idempotent": True})
     if payment.status == FAILED:
+        record_audit(db, action="payment.verify_replayed_failed", entity_type="payment",
+                     entity_id=str(payment.id), detail={"idempotent": True, "ok": False})
+        db.commit()
         return payment, VerifyResult(ok=False, reason=payment.fail_reason or "تراکنش ناموفق")
 
     s = get_settings()
@@ -273,6 +285,9 @@ def verify_payment(db: Session, authority: str, approve: bool = True) -> tuple[P
         payment.fail_reason = (result.reason or "پرداخت ناموفق")[:300]
         payment.verify_payload = result.payload or {"reason": result.reason}
         order.status = OrderStatus.FAILED if order.status == OrderStatus.PENDING else order.status
+        record_audit(db, action="payment.failed", entity_type="payment",
+                     entity_id=str(payment.id),
+                     detail={"order": order.order_number, "reason": (result.reason or "")[:200]})
         db.commit()
         return payment, result
 
@@ -289,6 +304,10 @@ def verify_payment(db: Session, authority: str, approve: bool = True) -> tuple[P
     # شکست سند = شکست verify (همه‌یا‌هیچ) تا دفتر همیشه با پرداخت هم‌تراز بماند.
     from app.services.accounting import entry_for_payment
     entry_for_payment(db, payment, order, commit=False)
+    record_audit(db, action="payment.verified", entity_type="payment",
+                 entity_id=str(payment.id),
+                 detail={"order": order.order_number, "amount": float(payment.amount or 0),
+                         "gateway_ref": payment.gateway_ref})
     db.commit()
     return payment, result
 

@@ -38,12 +38,32 @@ export async function fetchBookingSlots(counselorId: string): Promise<SlotDay[]>
   return (await r.json()).days as SlotDay[];
 }
 
+// فاز ۱۱۸ — بند ۱۲ سند فرایند: کلید idempotency برای POSTهای حساس عمومی.
+// کلید تا پایان یک «ارسال منطقی» ثابت می‌ماند (دوبار-زدن/ری‌سند شبکه = یک درخواست)
+// و پس از پاسخ موفق برای ارسال بعدی نو می‌شود.
+function idemKey(scope: string): string {
+  const key = `idem:${scope}`;
+  let v = sessionStorage.getItem(key);
+  if (!v) {
+    v = typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    sessionStorage.setItem(key, v);
+  }
+  return v;
+}
+
+function rotateIdemKey(scope: string): void {
+  sessionStorage.removeItem(`idem:${scope}`);
+}
+
 export async function postConsultation(payload: Record<string, unknown>): Promise<BookingResult> {
   const r = await fetch("/api/v1/public/consultation-requests", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idemKey("consult") },
     body: JSON.stringify(payload),
   });
+  if (r.ok) rotateIdemKey("consult");
   if (!r.ok) {
     const d = await r.json().catch(() => null);
     throw new Error((d && d.detail) || "خطا در ارسال درخواست");
@@ -74,9 +94,10 @@ export interface HoldStatus {
 export async function createBookingHold(counselorId: string, startAt: string): Promise<BookingHold> {
   const r = await fetch("/api/v1/public/booking-holds", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "Idempotency-Key": idemKey("hold") },
     body: JSON.stringify({ counselor_id: counselorId, start_at: startAt }),
   });
+  if (r.ok) rotateIdemKey("hold");
   if (!r.ok) {
     const d = await r.json().catch(() => null);
     throw new Error((d && d.detail) || "خطا در نگهداشت نوبت");

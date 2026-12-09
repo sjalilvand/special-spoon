@@ -109,25 +109,23 @@ def request_otp(db: Session, mobile: str, purpose: str, ip: str | None = None) -
     db.add(ch)
     db.commit()
 
+    # فاز ۱۱۸ — بند ۹ سند فرایند: در عملیات کد OTP هرگز در پاسخ API یا لاگ آشکار نمی‌شود.
+    # کد فقط در OTP_DEV_MODE=true (محیط توسعه) در پاسخ می‌آید؛ اگر پیامک پیکربندی نشده و
+    # حالت توسعه هم خاموش است، صدور کد با خطای صریح 503 همراه می‌شود (auth.otp_request)
+    # تا کاربر در توهمِ «ارسال شد» رها نشود و مدیر سامانه پیکربندی را اصلاح کند.
     dev_code = None
     dev_notice = None
+    delivery_ok = True
     if settings.otp_dev_mode:
         dev_code = code
         dev_notice = "حالت توسعه: کد به‌جای پیامک در پاسخ نمایش داده می‌شود"
-        # الزام «نمایش در لاگ» از roadmap فاز ۲۶ - کد هرگز در audit ذخیره نمی‌شود
-        print(f"[OTP-DEV] mobile={mobile} purpose={purpose} code={code}")
     elif not sms_delivery_ready(settings):
-        # فاز ۷۶ (v0.59.0): هیچ کانال تحویل واقعی پیکربندی نشده است؛ اگر کد
-        # نمایش داده نشود کاربر هرگز نمی‌تواند تأیید شود و پرداخت آنلاین رزرو
-        # عملاً غیرممکن می‌شود (گزارش کاربر: «امکان ادامه در این صفحه نیست»).
-        dev_code = code
-        dev_notice = ("سرویس پیامک هنوز پیکربندی نشده است؛ کد تأیید به‌صورت "
-                      "مستقیم نمایش داده می‌شود. برای فعال‌سازی پیامک واقعی با پشتیبانی تماس بگیرید.")
-        print(f"[OTP-FALLBACK] sms-not-configured mobile={mobile} purpose={purpose}")
+        delivery_ok = False  # کد ساخته و هش‌شده ثبت شد ولی هیچ کانال تحویل واقعی نیست
     _try_send_otp_sms(settings, mobile, code, purpose)
     record_audit(db, action="auth.otp_requested", detail={"purpose": purpose, "ip": ip,
-                                                          "channel": "dev" if dev_code else "sms"})
-    return {"challenge": ch, "dev_code": dev_code, "dev_notice": dev_notice, "rate_limited": False}
+                                                          "channel": "dev" if dev_code else ("sms" if delivery_ok else "unavailable")})
+    return {"challenge": ch, "dev_code": dev_code, "dev_notice": dev_notice,
+            "delivery_ok": delivery_ok, "rate_limited": False}
 
 
 def _try_send_otp_sms(settings, mobile: str, code: str, purpose: str) -> None:

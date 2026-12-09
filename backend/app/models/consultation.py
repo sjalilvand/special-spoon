@@ -45,6 +45,8 @@ class ConsultationRequest(Base):
     preferred_slot: Mapped[str | None] = mapped_column(String(30), nullable=True)
     message: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(String(20), default="new")
+    # فاز ۱۱۸ — کد پیگیری یکتا برای پیگیری عمومی درخواست (بند ۴-۲ سند فرایند)
+    tracking_code: Mapped[str | None] = mapped_column(String(16), nullable=True, unique=True)
     ip: Mapped[str | None] = mapped_column(String(64), nullable=True)
     handled_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True

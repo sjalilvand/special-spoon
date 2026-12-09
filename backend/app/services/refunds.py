@@ -26,6 +26,9 @@ class RefundError(Exception):
     """خطای قابل نمایش کاربر."""
 
 
+from app.services.audit import record_audit
+
+
 def refundable_amount(db: Session, order: Order) -> int:
     paid = int(order.payable_amount) if order.status == OrderStatus.PAID else 0
     refunded = int(Decimal(order.refunded_amount or 0))
@@ -76,6 +79,11 @@ def review_request(db: Session, req: RefundRequest, *, actor, action: str, note:
     req.decided_by = actor.id
     req.decided_at = datetime.now(timezone.utc)
     req.decision_note = (note or "").strip()[:500] or None
+    # فاز ۱۱۸ — بند ۹/۱۴ سند فرایند: بررسی استرداد رخداد حساس مالی است
+    record_audit(db, action=f"refund.{action}ed", actor_user_id=actor.id,
+                 entity_type="refund_request", entity_id=str(req.id),
+                 detail={"order_id": str(req.order_id), "amount": int(req.amount),
+                         "note": req.decision_note})
     db.commit()
     db.refresh(req)
     return req
@@ -131,6 +139,9 @@ def execute_request(db: Session, req: RefundRequest, *, actor) -> Refund:
     # فاز ۳۱ - B22: سند خودکار استرداد در همان تراکنش (برگشت از فروش)
     from app.services.accounting import entry_for_refund
     entry_for_refund(db, refund, commit=False)
+    record_audit(db, action="refund.executed", actor_user_id=actor.id,
+                 entity_type="refund", entity_id=str(refund.id),
+                 detail={"order_id": str(order.id), "amount": amount, "channel": channel})
     db.commit()
     db.refresh(refund)
     return refund

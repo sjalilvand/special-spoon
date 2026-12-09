@@ -12,7 +12,10 @@ from app.models.appointment import Appointment, AppointmentStatus
 from app.models.catalog import Service, ServiceStatus
 from app.models.case import Case, CaseStatus
 from app.models.people import Applicant, Counselor, CounselorAvailability
+from sqlalchemy.exc import IntegrityError
+
 from app.schemas.schedule import AppointmentCreate, AppointmentUpdate
+from app.services.qualification import is_counselor_bookable
 from app.services.audit import record_audit
 
 router = APIRouter(tags=["appointments"])
@@ -128,6 +131,31 @@ def list_appointments(
 
 
 @router.post("/appointments", status_code=201)
+def scheduled_overlap(db: Session, counselor_id, start_at, duration_min, exclude_id=None):
+    """فاز ۱۱۸ — تداخل بازه‌ای با نوبت‌های برنامه‌ریزی‌شدهٔ همان مشاور (AC-06).
+
+    قید یکتای DB فقط «همان لحظه» را می‌بندد؛ تداخل با مدت‌های متفاوت اینجا چک می‌شود.
+    خروجی: نوبتِ مزاحم یا None.
+    """
+    from datetime import timedelta
+
+    from sqlalchemy import select as _select
+
+    dur = duration_min or 60  # SLOT_MINUTES پیش‌فرض موتور اسلات
+    end_at = start_at + timedelta(minutes=dur)
+    q = _select(Appointment).where(
+        Appointment.counselor_id == counselor_id,
+        Appointment.status == AppointmentStatus.SCHEDULED,
+    )
+    if exclude_id is not None:
+        q = q.where(Appointment.id != exclude_id)
+    for other in db.scalars(q).all():
+        other_end = other.scheduled_at + timedelta(minutes=other.duration_minutes or 60)
+        if other.scheduled_at < end_at and other_end > start_at:
+            return other
+    return None
+
+
 def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db), actor=Depends(get_current_user)) -> dict:
     case = db.get(Case, payload.case_id)
     if case is None:
@@ -143,11 +171,26 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
     counselor = db.get(Counselor, counselor_id)
     if counselor is None or counselor.status != "active":
         raise HTTPException(status_code=422, detail="مشاور یافت نشد یا فعال نیست")
+    # فاز ۱۱۸ — AC-04 سند فرایند: مشاور بدون صلاحیت معتبر قابل نوبت‌دهی نیست
+    # (همان مرزِ چرخهٔ رزرو عمومی، این بار در مسیر استاف)
+    if not is_counselor_bookable(db, counselor):
+        raise HTTPException(status_code=422, detail="مشاور صلاحیت معتبر برای ارائه خدمت ندارد")
 
     # فاز ۷۴: زمان نوبت باید در روزها/ساعت‌های مشاورهٔ تعیین‌شدهٔ مشاور باشد
     conflict = availability_conflict(db, counselor_id, payload.scheduled_at)
     if conflict is not None:
         raise HTTPException(status_code=422, detail=conflict)
+
+    # فاز ۱۱۸ — AC-06: تداخل با نوبت‌های فعال همان مشاور (قبل از هر تغییری)
+    from datetime import timedelta as _td
+
+    _first_dur = payload.duration_minutes
+    if _first_dur is None and payload.service_id is not None:
+        _svc0 = db.get(Service, payload.service_id)
+        _first_dur = _svc0.duration_minutes if _svc0 is not None else None
+    _ov = scheduled_overlap(db, counselor_id, payload.scheduled_at, _first_dur)
+    if _ov is not None:
+        raise HTTPException(status_code=409, detail="این بازه با نوبت فعال دیگری همان مشاور هم‌پوشانی دارد")
 
     # فاز ۲۸ - B06: خدمت انتخابی باید فعال باشد؛ مدت پیش‌فرض از خدمت
     # فاز ۲۸ - B07: snapshot قیمت از تعرفه معتبر در تاریخ نوبت
@@ -183,7 +226,12 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
         created_by=actor.id,
     )
     db.add(a)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # فاز ۱۱۸ — قید یکتای DB (uq_appointments_active_slot) — مسابقهٔ هم‌زمان
+        db.rollback()
+        raise HTTPException(status_code=409, detail="این زمان هم‌اکنون به مشاور دیگری اختصاص یافت")
     record_audit(db, action="appointment.created", actor_user_id=actor.id,
                  entity_type="appointment", entity_id=str(a.id),
                  detail={"service_id": str(service.id) if service is not None else None,
@@ -213,6 +261,14 @@ def update_appointment(
         conflict = availability_conflict(db, a.counselor_id, payload.scheduled_at)
         if conflict is not None:
             raise HTTPException(status_code=422, detail=conflict)
+        # فاز ۱۱۸ — AC-11 سند فرایند: جابه‌جایی اتمیک — همهٔ اعتبارسنجی‌ها «پیش از»
+        # هر تغییری انجام می‌شود؛ اگر اسلات جدید قابل اخذ نباشد نوبت قبلی سر جایش می‌ماند.
+        _ov = scheduled_overlap(
+            db, a.counselor_id, payload.scheduled_at, payload.duration_minutes or a.duration_minutes,
+            exclude_id=a.id,
+        )
+        if _ov is not None:
+            raise HTTPException(status_code=409, detail="اسلات جدید با نوبت فعال دیگری همان مشاور هم‌پوشانی دارد؛ نوبت قبلی حفظ شد")
         a.scheduled_at = payload.scheduled_at
         changed.append("scheduled_at")
     if payload.duration_minutes is not None and a.status == AppointmentStatus.SCHEDULED:
@@ -235,9 +291,22 @@ def update_appointment(
             raise HTTPException(status_code=409, detail="وضعیت این نوبت نهایی شده و قابل تغییر نیست")
         a.status = payload.status
         changed.append(f"status:{payload.status}")
-    db.commit()
-    record_audit(db, action="appointment.updated", actor_user_id=actor.id,
-                 entity_type="appointment", entity_id=str(a.id), detail={"changed": changed})
+    try:
+        db.commit()
+    except IntegrityError:
+        # فاز ۱۱۸ — مسابقهٔ هم‌زمان روی اسلات جدید: نوبت قبلی بدون تغییر باقی می‌ماند
+        db.rollback()
+        raise HTTPException(status_code=409, detail="این زمان هم‌اکنون رزرو شد؛ نوبت قبلی حفظ شد")
+    # فاز ۱۱۸ — بند ۵-۳: دلیل تغییر + اعلان‌پذیری audit (بند ۱۱ و ۱۴)
+    if "scheduled_at" in changed:
+        record_audit(db, action="appointment.rescheduled", actor_user_id=actor.id,
+                     entity_type="appointment", entity_id=str(a.id),
+                     detail={"changed": changed,
+                             "new_start": a.scheduled_at.isoformat(),
+                             "reason": payload.reschedule_reason})
+    else:
+        record_audit(db, action="appointment.updated", actor_user_id=actor.id,
+                     entity_type="appointment", entity_id=str(a.id), detail={"changed": changed})
     return _appt_out(db, a)
 
 
