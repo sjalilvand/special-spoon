@@ -5,9 +5,11 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import PsychologyRoundedIcon from "@mui/icons-material/PsychologyRounded";
+import ForumRoundedIcon from "@mui/icons-material/ForumRounded";
 import { useAuth } from "../auth/AuthContext";
 import { errDetail } from "../api/client";
 import { CASE_STATUS_META, CONSENT_META } from "../api/cases";
+import { fetchMyTaskAssignments, type MyTaskRow } from "../api/me";
 import { APPOINTMENT_STATUS_META } from "../api/schedule";
 import {
   fetchMyAppointments, fetchMyCases, fetchMyOrgExams, fetchMyProfile, fetchMyRecommendations,
@@ -79,6 +81,15 @@ export default function MyPanelPage() {
     retry: false,
   });
 
+  // فاز ۱۱۵ — آزمون‌ها و پرسشنامه‌های تخصیص‌یافته (فردی و سازمانی)
+  const myTasks = useQuery({
+    queryKey: ["me-task-assignments"],
+    queryFn: fetchMyTaskAssignments,
+  });
+  const taskRows: MyTaskRow[] = myTasks.data?.items ?? [];
+  const pendingTests = taskRows.filter((t) => t.kind === "psych_test");
+  const pendingForms = taskRows.filter((t) => t.kind === "form");
+
   const { data: cases } = useQuery({
     queryKey: ["me-cases"],
     queryFn: fetchMyCases,
@@ -139,8 +150,60 @@ export default function MyPanelPage() {
             آزمون‌های استاندارد (افسردگی بک، اضطراب، استرس، هوش، عزت نفس و…) را انجام دهید و نتیجه و ریزنمره‌ها را ببینید.
           </Typography>
         </Box>
-        <Button variant="contained">شروع آزمون‌ها</Button>
+        <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+          <Button variant="contained">شروع آزمون‌ها</Button>
+          {/* فاز ۱۱۵ — گفتگوی آنلاین با مشاور */}
+          <Button variant="outlined" startIcon={<ForumRoundedIcon />} onClick={(e) => { e.stopPropagation(); navigate("/chat"); }}>
+            گفتگوی آنلاین
+          </Button>
+        </Stack>
       </Paper>
+
+      {/* فاز ۱۱۵ — آزمون‌های تخصیص‌یافته به من (کارتابل من) */}
+      {pendingTests.length > 0 && (
+        <Paper sx={{ p: 2, border: "1px solid #ede7f6" }}>
+          <Typography variant="subtitle1" fontWeight={700} mb={1}>
+            آزمون‌های من ({pendingTests.length.toLocaleString("fa-IR")})
+          </Typography>
+          {pendingTests.map((t) => (
+            <Box key={t.id} sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1, flexWrap: "wrap" }}>
+              <Chip size="small" color={t.status === "completed" ? "success" : "warning"} variant="outlined"
+                label={t.status === "completed" ? "تکمیل شده" : "در انتظار انجام"} />
+              <Typography variant="body2" flexGrow={1}>{t.title}</Typography>
+              {t.case_number && <Typography variant="caption" color="text.secondary">پرونده {t.case_number}</Typography>}
+              {t.path && (
+                <Button size="small" variant={t.status === "completed" ? "text" : "contained"}
+                  onClick={() => navigate(t.path!)}>
+                  {t.status === "completed" ? "مشاهده/اجرای مجدد" : "شروع آزمون"}
+                </Button>
+              )}
+            </Box>
+          ))}
+        </Paper>
+      )}
+
+      {/* فاز ۱۱۵ — پرسشنامه‌های من (کارتابل من) */}
+      {pendingForms.length > 0 && (
+        <Paper sx={{ p: 2, border: "1px solid #e3f2fd" }}>
+          <Typography variant="subtitle1" fontWeight={700} mb={1}>
+            پرسشنامه‌های من ({pendingForms.length.toLocaleString("fa-IR")})
+          </Typography>
+          {pendingForms.map((t) => (
+            <Box key={t.id} sx={{ display: "flex", alignItems: "center", gap: 1, mt: 1, flexWrap: "wrap" }}>
+              <Chip size="small" color={t.status === "completed" ? "success" : "info"} variant="outlined"
+                label={t.status === "completed" ? "تکمیل شده" : "در انتظار تکمیل"} />
+              <Typography variant="body2" flexGrow={1}>{t.title}</Typography>
+              {t.case_number && <Typography variant="caption" color="text.secondary">پرونده {t.case_number}</Typography>}
+              {t.path && (
+                <Button size="small" variant={t.status === "completed" ? "text" : "contained"}
+                  onClick={() => navigate(t.path!)}>
+                  {t.status === "completed" ? "مشاهده پاسخ" : "تکمیل پرسشنامه"}
+                </Button>
+              )}
+            </Box>
+          ))}
+        </Paper>
+      )}
 
       {/* فاز ۸۷ - آزمون‌های سازمانی من: آزمون‌های تعیین‌شده در برنامه‌های فعال سازمانِ من */}
       {orgExamPrograms.length > 0 && (

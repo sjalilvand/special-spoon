@@ -153,3 +153,23 @@ export const SESSION_TYPE_LABEL: Record<string, string> = {
   phone: "تلفنی",
   online: "چت آنلاین (صوتی/تصویری)",
 };
+
+/** فاز ۱۱۵ — تخصیص‌های آزمون/پرسشنامهٔ پرونده (دید مشاور) */
+export interface CaseTaskRow {
+  id: string;
+  kind: "psych_test" | "form";
+  title: string;
+  status: "pending" | "completed";
+  path: string | null;
+  created_at: string | null;
+  note: string | null;
+}
+
+export async function fetchCaseTaskAssignments(caseId: string): Promise<{ items: CaseTaskRow[] }> {
+  return (await apiClient.get(`/cases/${caseId}/task-assignments`)).data;
+}
+
+/** ارسال پرسشنامه (فرم) به مراجع پرونده */
+export async function sendFormToApplicant(caseId: string, templateId: string): Promise<{ template_id: string; template_title: string; notified: boolean }> {
+  return (await apiClient.post(`/cases/${caseId}/send-form`, { template_id: templateId })).data;
+}

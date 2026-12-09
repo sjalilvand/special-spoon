@@ -50,7 +50,7 @@ export async function updateReferral(id: string, payload: Record<string, unknown
 export async function convertConsultationRequest(
   id: string,
   payload: Record<string, unknown>
-): Promise<{ applicant_id: string; applicant_created: boolean; case_id: string | null; case_number: string | null; first_appointment_created: boolean }> {
+): Promise<{ applicant_id: string; applicant_created: boolean; case_id: string | null; case_number: string | null; first_appointment_created: boolean; user_created?: boolean; activation_path?: string | null }> {
   // فاز ۱۱۴ — نشان idempotent: در خطای مقطعی شبکه یک‌بار تلاش مجدد ایمن می‌شود (backend گارد ۴۰۹ دارد)
   return (await apiClient.post(`/consultation-requests/${id}/convert`, payload, { _idem: true } as never)).data;
 }

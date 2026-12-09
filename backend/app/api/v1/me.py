@@ -8,6 +8,9 @@ from app.models.appointment import Appointment
 from app.models.case import Case
 from app.models.people import Applicant, Counselor, OrganizationUnit, ServiceLocation
 from app.models.recommendation import Recommendation
+from app.models.forms import CaseTaskAssignment, FormResponse, FormTemplate
+from app.models.psych_test import PsychAttempt, PsychTest
+from sqlalchemy import func
 
 router = APIRouter(prefix="/me", tags=["me"])
 
@@ -82,6 +85,7 @@ def my_appointments(db: Session = Depends(get_db), actor=Depends(get_current_use
         "scheduled_at": ap.scheduled_at.isoformat(),
         "status": ap.status,
         "location": ap.location,
+        "session_type": ap.session_type,
     } for ap, c in rows]
     return {"items": items}
 
@@ -168,5 +172,64 @@ def my_org_exams(db: Session = Depends(get_db), actor=Depends(get_current_user))
             "title": p.title,
             "due_date": p.due_date.isoformat() if p.due_date else None,
             "tests": test_items,
+        })
+    return {"items": items}
+
+
+@router.get("/task-assignments")
+def my_task_assignments(
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> dict:
+    """فاز ۱۱۵ — کارتابل من: آزمون‌ها و پرسشنامه‌هایی که برای من تخصیص داده شده؛
+    وضعیت تکمیل پویا از اجرای آزمون/پاسخ پرسشنامه محاسبه می‌شود (فردی و سازمانی)."""
+    a = _require_linked(db, actor)
+    case_ids = db.scalars(select(Case.id).where(Case.applicant_id == a.id)).all()
+    if not case_ids:
+        return {"items": []}
+    rows = db.scalars(
+        select(CaseTaskAssignment).where(CaseTaskAssignment.case_id.in_(case_ids))
+        .order_by(CaseTaskAssignment.created_at.desc()).limit(50)
+    ).all()
+    case_numbers = dict(db.execute(
+        select(Case.id, Case.case_number).where(Case.id.in_(case_ids))
+    ).all() or [])
+    items = []
+    for t in rows:
+        title = "—"
+        status = "pending"
+        path = None
+        if t.kind == "psych_test":
+            test = db.get(PsychTest, t.test_id) if t.test_id else None
+            title = test.title if test else "—"
+            path = f"/panel/psych-tests/{test.slug}/run" if test else None
+            done = 0
+            if t.test_id:
+                done = db.scalar(
+                    select(func.count()).select_from(PsychAttempt).where(
+                        PsychAttempt.test_id == t.test_id, PsychAttempt.user_id == actor.id
+                    )
+                ) or 0
+            status = "completed" if done else "pending"
+        else:
+            tpl = db.get(FormTemplate, t.template_id) if t.template_id else None
+            title = tpl.title if tpl else "—"
+            path = f"/panel/form-fill/{t.template_id}" if t.template_id else None
+            done = 0
+            if t.template_id:
+                done = db.scalar(
+                    select(func.count()).select_from(FormResponse).where(
+                        FormResponse.template_id == t.template_id, FormResponse.respondent_id == actor.id
+                    )
+                ) or 0
+            status = "completed" if done else "pending"
+        items.append({
+            "id": str(t.id),
+            "kind": t.kind,
+            "title": title,
+            "status": status,
+            "path": path,
+            "case_number": case_numbers.get(t.case_id) if isinstance(case_numbers, dict) else None,
+            "created_at": t.created_at.isoformat() if t.created_at else None,
         })
     return {"items": items}

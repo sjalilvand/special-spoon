@@ -133,3 +133,39 @@ class CallSession(Base):
         UUID(as_uuid=True), ForeignKey("form_templates.id", ondelete="SET NULL"), nullable=True
     )
     end_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class CaseTaskAssignment(Base):
+    """فاز ۱۱۵ - تخصیص «آزمون روان‌شناسی» یا «پرسشنامه/فرم» به مراجع پرونده.
+
+    بازخورد میدانی: مشاور باید در جلسه ببیند مراجع چه آزمون‌ها/پرسشنامه‌هایی
+    باید پر کند و مراجع هم در «کارتابل من» فهرست در انتظار/تکمیل‌شده را ببیند.
+    وضعیت تکمیل به‌صورت پویا از PsychAttempt/FormResponse محاسبه می‌شود.
+    """
+
+    __tablename__ = "case_task_assignments"
+    __table_args__ = (
+        CheckConstraint("kind IN ('psych_test','form')", name="ck_case_task_kind"),
+        Index("ix_case_task_case", "case_id"),
+        Index("ix_case_task_applicant", "applicant_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    case_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("cases.id", ondelete="RESTRICT"), nullable=False
+    )
+    applicant_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("applicants.id", ondelete="SET NULL"), nullable=True
+    )
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    test_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("psych_tests.id", ondelete="CASCADE"), nullable=True
+    )
+    template_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("form_templates.id", ondelete="CASCADE"), nullable=True
+    )
+    assigned_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    note: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

@@ -24,6 +24,12 @@ from app.models.appointment import Appointment
 from datetime import datetime as rdt, timezone as rtz
 from app.services.case_access import counselor_can_access
 from app.services.notifications import notify_user
+from app.models.forms import FormResponse, CaseTaskAssignment
+from app.models.psych_test import PsychAttempt
+from app.models.user import Role, ActivationToken
+from app.core.security import generate_activation_token
+from app.core.config import get_settings
+from datetime import timedelta
 from app.models.notification import Notification
 from app.models.psych_test import PsychTest
 from app.models.forms import FormTemplate
@@ -190,7 +196,7 @@ class ConvertRequest(BaseModel):
     create_case: bool = False
     counselor_id: uuid.UUID | None = None
     service_location_id: uuid.UUID | None = None
-    first_appointment_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
+    first_appointment_at: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$")
     # فاز ۱۱۴ — نوع مشاوره؛ خالی = از درخواست مراجع
     session_type: str | None = Field(default=None, max_length=20)
 
@@ -228,6 +234,34 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
         db.add(applicant)
         db.flush()
         created_applicant = True
+
+    # فاز ۱۱۵ — حساب کاربری «کارتابل من» برای متقاضی (فردی و سازمانی):
+    # بدون حساب، مراجع به گفتگوی آنلاین/آزمون‌های من/پرسشنامه‌ها/تاریخچه دسترسی ندارد.
+    user_created = False
+    activation_path = None
+    if applicant.user_id is None:
+        uname = (r.mobile or "").strip().lower()
+        existing_u = db.scalar(select(User).where(User.username == uname)) if uname else None
+        if existing_u is None and uname:
+            u = User(
+                username=uname, display_name=full_name,
+                status=UserStatus.PENDING, must_change_password=True,
+                organization_id=applicant.organization_id,
+            )
+            u.roles.append(db.get(Role, "APPLICANT"))
+            db.add(u)
+            db.flush()
+            applicant.user_id = u.id
+            user_created = True
+            _settings = get_settings()
+            raw, token_hash = generate_activation_token()
+            db.add(ActivationToken(
+                user_id=u.id, token_hash=token_hash,
+                expires_at=datetime.now(timezone.utc) + timedelta(hours=_settings.activation_token_expire_hours),
+            ))
+            activation_path = f"/panel/activate?token={raw}"
+        elif existing_u is not None:
+            applicant.user_id = existing_u.id
 
     case_id = None
     case_number = None
@@ -305,6 +339,8 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
         "status": "converted",
         "applicant_id": str(applicant.id),
         "applicant_created": created_applicant,
+        "user_created": user_created,
+        "activation_path": activation_path,
         "case_id": str(case_id) if case_id else None,
         "case_number": case_number,
         "first_appointment_created": appt_created,
@@ -432,6 +468,11 @@ def assign_psych_test(
     if test is None or test.status != "published":
         raise HTTPException(status_code=404, detail="آزمون منتشرشده یافت نشد")
     applicant = db.get(Applicant, case.applicant_id) if case.applicant_id else None
+    # فاز ۱۱۵ — تخصیص به‌صورت رکورد ماندگار ثبت می‌شود تا مشاور و «کارتابل من» ببینند
+    db.add(CaseTaskAssignment(
+        case_id=case.id, applicant_id=case.applicant_id, kind="psych_test",
+        test_id=test.id, assigned_by=actor.id,
+    ))
     notified = False
     if applicant is not None and applicant.user_id:
         u = db.get(User, applicant.user_id)
@@ -529,3 +570,124 @@ def send_satisfaction_survey(
         "template_title": tpl.title,
         "notified": notified,
     }
+
+
+class SendFormIn(BaseModel):
+    template_id: uuid.UUID
+
+
+@router.get("/cases/{case_id}/task-assignments")
+def case_task_assignments(
+    case_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> dict:
+    """فاز ۱۱۵ — آزمون‌ها و پرسشنامه‌های تخصیص‌یافته به مراجع این پرونده؛
+    مشاور در جلسه می‌بیند مراجع چه چیزی باید پر کند و چه چیزی تکمیل شده است."""
+    case = db.get(Case, case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="پرونده یافت نشد")
+    roles = {rc.code for rc in actor.roles}
+    if "SYSTEM_ADMIN" not in roles and "ORG_MANAGER" not in roles:
+        counselor = db.scalar(select(Counselor).where(Counselor.user_id == actor.id))
+        if counselor is None or not counselor_can_access(db, counselor.id, case):
+            raise HTTPException(status_code=403, detail="دسترسی به این پرونده مجاز نیست")
+    applicant = db.get(Applicant, case.applicant_id) if case.applicant_id else None
+    user_id = applicant.user_id if applicant else None
+    rows = db.scalars(
+        select(CaseTaskAssignment).where(CaseTaskAssignment.case_id == case.id)
+        .order_by(CaseTaskAssignment.created_at.desc()).limit(100)
+    ).all()
+    items = []
+    for t in rows:
+        title = "—"
+        status = "pending"
+        path = None
+        if t.kind == "psych_test":
+            test = db.get(PsychTest, t.test_id) if t.test_id else None
+            title = test.title if test else "—"
+            path = f"/panel/psych-tests/{test.slug}/run" if test else None
+            done = 0
+            if user_id and t.test_id:
+                done = db.scalar(
+                    select(func.count()).select_from(PsychAttempt).where(
+                        PsychAttempt.test_id == t.test_id, PsychAttempt.user_id == user_id
+                    )
+                ) or 0
+            status = "completed" if done else "pending"
+        else:
+            tpl = db.get(FormTemplate, t.template_id) if t.template_id else None
+            title = tpl.title if tpl else "—"
+            path = f"/panel/form-fill/{t.template_id}" if t.template_id else None
+            done = 0
+            if user_id and t.template_id:
+                done = db.scalar(
+                    select(func.count()).select_from(FormResponse).where(
+                        FormResponse.template_id == t.template_id, FormResponse.respondent_id == user_id
+                    )
+                ) or 0
+            status = "completed" if done else "pending"
+        items.append({
+            "id": str(t.id),
+            "kind": t.kind,
+            "title": title,
+            "status": status,
+            "path": path,
+            "created_at": t.created_at.isoformat() if t.created_at else None,
+            "note": t.note,
+        })
+    return {"items": items}
+
+
+@router.post("/cases/{case_id}/send-form", status_code=201)
+def send_form_to_applicant(
+    case_id: uuid.UUID,
+    payload: SendFormIn,
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> dict:
+    """فاز ۱۱۵ — ارسال پرسشنامه (فرم) به مراجع؛ در «کارتابل من» او قابل تکمیل است."""
+    case = db.get(Case, case_id)
+    if case is None:
+        raise HTTPException(status_code=404, detail="پرونده یافت نشد")
+    roles = {rc.code for rc in actor.roles}
+    if "SYSTEM_ADMIN" not in roles and "ORG_MANAGER" not in roles:
+        counselor = db.scalar(select(Counselor).where(Counselor.user_id == actor.id))
+        if counselor is None or not counselor_can_access(db, counselor.id, case):
+            raise HTTPException(status_code=403, detail="دسترسی به این پرونده مجاز نیست")
+    tpl = db.get(FormTemplate, payload.template_id)
+    if tpl is None or not tpl.is_active:
+        raise HTTPException(status_code=404, detail="پرسشنامه فعال یافت نشد")
+    applicant = db.get(Applicant, case.applicant_id) if case.applicant_id else None
+    notified = False
+    if applicant is not None and applicant.user_id:
+        u = db.get(User, applicant.user_id)
+        if u is not None and u.status == UserStatus.ACTIVE:
+            notify_user(
+                db,
+                recipient_user_id=applicant.user_id,
+                event_code="form.assigned",
+                title=f"پرسشنامه «{tpl.title}» برای شما ارسال شد",
+                body="از «کارتابل من» بخش پرسشنامه‌های من می‌توانید آن را تکمیل کنید.",
+                category="system",
+                entity_type="form_template",
+                entity_id=str(tpl.id),
+            )
+            notified = True
+    dup = db.scalar(
+        select(func.count()).select_from(CaseTaskAssignment).where(
+            CaseTaskAssignment.case_id == case.id,
+            CaseTaskAssignment.kind == "form",
+            CaseTaskAssignment.template_id == tpl.id,
+        )
+    ) or 0
+    if dup == 0:
+        db.add(CaseTaskAssignment(
+            case_id=case.id, applicant_id=case.applicant_id, kind="form",
+            template_id=tpl.id, assigned_by=actor.id,
+        ))
+    record_audit(db, action="form.assigned_to_applicant", actor_user_id=actor.id,
+                 entity_type="case", entity_id=str(case.id),
+                 detail={"template_id": str(tpl.id), "notified": notified})
+    db.commit()
+    return {"template_id": str(tpl.id), "template_title": tpl.title, "notified": notified}

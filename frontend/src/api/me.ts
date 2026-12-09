@@ -73,3 +73,19 @@ export interface MyOrgExamProgram {
 export async function fetchMyOrgExams(): Promise<{ items: MyOrgExamProgram[] }> {
   return (await apiClient.get("/me/org-exams")).data;
 }
+
+// ---------------------------------------------------------------- فاز ۱۱۵ — کارتابل من
+export interface MyTaskRow {
+  id: string;
+  kind: "psych_test" | "form";
+  title: string;
+  status: "pending" | "completed";
+  path: string | null;
+  case_number: string | null;
+  created_at: string | null;
+}
+
+/** آزمون‌ها و پرسشنامه‌های تخصیص‌یافته به من (فردی و سازمانی) */
+export async function fetchMyTaskAssignments(): Promise<{ items: MyTaskRow[] }> {
+  return (await apiClient.get("/me/task-assignments")).data;
+}

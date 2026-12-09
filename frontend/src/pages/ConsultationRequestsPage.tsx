@@ -413,7 +413,7 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
     setBusy(true);
     try {
       const firstApptIso = firstApptDate
-        ? `${firstApptDate}T${firstApptTime || "09:00"}:00`
+        ? `${firstApptDate}T${firstApptTime || "09:00"}`
         : undefined;
       const res = await convertConsultationRequest(row.id, {
         create_case: createCase,
@@ -425,6 +425,8 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
       const parts = ["متقاضی " + (res.applicant_created ? "ایجاد" : "یافت") + " شد."];
       if (res.case_number) parts.push("پرونده " + res.case_number + " تشکیل شد.");
       if (res.first_appointment_created) parts.push("نوبت اولیه ثبت شد.");
+      // فاز ۱۱۵ — حساب کاربری «کارتابل من» برای مراجع
+      if (res.user_created) parts.push("حساب کاربری مراجع ساخته شد؛ لینک فعال‌سازی برای ارسال: " + res.activation_path);
       setSuccess(parts.join(" "));
       invalidate();
     } catch (err) {

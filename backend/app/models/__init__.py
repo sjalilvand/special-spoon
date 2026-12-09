@@ -151,7 +151,7 @@ from app.models.chat import (
     VOICE_MAX_BYTES,
 )
 from app.models.public_chat import PublicChatMessage, PublicChatSession
-from app.models.forms import FormTemplate, FormResponse, CallSession, FIELD_TYPES, FORM_KINDS
+from app.models.forms import FormTemplate, FormResponse, CallSession, FIELD_TYPES, FORM_KINDS, CaseTaskAssignment
 
 __all__ = [
     "Account", "AccountType", "ActivationToken", "Applicant", "Appointment", "AppointmentStatus",
