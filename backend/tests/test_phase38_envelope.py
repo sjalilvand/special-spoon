@@ -72,15 +72,17 @@ def test_v2_not_found_error_envelope(client):
 
 
 def test_v2_validation_error_envelope(client, env):
+    """پاکت v2 روی خطای اعتبارسنجی — پس از فاز ۱۱۳ پیام فارسی یکپارچه است."""
     token = login(client, "t_admin")
     r = client.get("/api/v2/users?page=0", headers=bearer(token))
     assert r.status_code == 422
     body = r.json()
     assert body["data"] is None
     errs = body["errors"]
-    assert errs and errs[0]["code"] == "greater_than_equal"
+    assert errs and errs[0]["code"] == "validation_error"
+    # فاز ۱۱۳: پیام فارسی یکپارچه شامل نام فیلد و شرط نقض‌شده
     assert "page" in errs[0]["message"]
-    assert errs[0]["details"]["loc"][-1] == "page"
+    assert "greater than or equal" in errs[0]["message"]
 
 
 def test_v2_idempotency_key_echo(client):

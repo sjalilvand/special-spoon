@@ -57,6 +57,26 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     bind = op.get_bind()
+    # بند ۱۱-۳ سند توسعه v3: پیش از بازگرداندن واژگان قدیمی، وضعیت‌های جدید به
+    # مقادیر مجاز چهارگانه نگاشت می‌شوند — وگرنه create_check_constraint روی
+    # ردیف‌های موجود شکست می‌خورد.
+    #   needs_info / accepted / assignment_pending / referred → in_review (جریان باز)
+    #   declined / cancelled → archived (جریان بسته؛ واژگان قدیمی حالت «رد» نداشت)
+    _MAP = (
+        ("needs_info", "in_review"),
+        ("accepted", "in_review"),
+        ("assignment_pending", "in_review"),
+        ("referred", "in_review"),
+        ("declined", "archived"),
+        ("cancelled", "archived"),
+    )
+    for src, dst in _MAP:
+        n = bind.execute(sa.text(
+            "UPDATE consultation_requests SET status = :dst WHERE status = :src"
+        ), {"src": src, "dst": dst}).rowcount
+        if n:
+            print(f"[0066-downgrade] وضعیت «{src}» → «{dst}»: {n} ردیف نگاشت شد")
+
     op.drop_column("branches", "holidays")
     op.drop_table("consult_request_status_history")
     op.drop_constraint("ck_consult_status", "consultation_requests", type_="check")

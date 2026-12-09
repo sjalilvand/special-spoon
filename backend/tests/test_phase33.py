@@ -6,12 +6,17 @@
   ساخت سفارش snapshot می‌شود؛ «قرارداد و تخفیف هم‌زمان ممنوع»؛
   draft/منقضی/ملغی اعمال نمی‌شود؛ مطالبه از سازمان گزارش می‌شود.
 """
+import itertools
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from conftest import bearer, login
+
+# گارد هم‌پوشانی فاز ۱۱۸: هر نوبت آزمون باید زمان یکتا داشته باشد وگرنه
+# نوبت دوم همان مشاور با ۴۰۹ رد می‌شود.
+_APPT_SEQ = itertools.count()
 
 
 @pytest.fixture()
@@ -39,10 +44,10 @@ def _mk_service(client, headers, name, amount=1000000) -> dict:
 
 
 def _mk_appointment(client, headers, svc) -> dict:
-    """نوبت با قیمت snapshot برای سفارش."""
+    """نوبت با قیمت snapshot برای سفارش — زمان یکتا برای هر فراخوان."""
     m = bearer(login(client, "t_manager"))
     case_id = client.get("/api/v1/cases?page_size=1", headers=m).json()["items"][0]["id"]
-    sched = datetime.combine(date.today() + timedelta(days=30),
+    sched = datetime.combine(date.today() + timedelta(days=30 + next(_APPT_SEQ)),
                              datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=9)
     r = client.post("/api/v1/appointments", headers=headers, json={
         "case_id": case_id, "service_id": svc["id"], "scheduled_at": sched.isoformat(),

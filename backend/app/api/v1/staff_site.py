@@ -205,12 +205,17 @@ def update_consultation_request(
     if r is None:
         raise HTTPException(status_code=404, detail="درخواست یافت نشد")
     # فاز ۱۱۹ — P1-02: انتقال وضعیت فقط از ماشین وضعیت (ماتریس + تاریخچه)
-    try:
-        transition_consultation(db, r, payload.status, actor,
-                                reason_code=payload.reason_code, note=payload.reception_note)
-    except InvalidTransition as exc:
-        db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc))
+    # رگرسیون فاز ۱۱۹ (تست فاز ۹۰): PATCH هم‌وضعیت «انتقال» نیست — به‌روزرسانی
+    # فیلدهای پیگیری (یادداشت/تماس) باید بدون ۴۰۹ ممکن بماند؛ فقط تغییر واقعی
+    # وضعیت از ماتریس عبور می‌کند.
+    _is_transition = payload.status != r.status
+    if _is_transition:
+        try:
+            transition_consultation(db, r, payload.status, actor,
+                                    reason_code=payload.reason_code, note=payload.reception_note)
+        except InvalidTransition as exc:
+            db.rollback()
+            raise HTTPException(status_code=409, detail=str(exc))
     if payload.reception_note is not None:
         r.reception_note = payload.reception_note
     if payload.add_contact_attempt:
@@ -220,7 +225,8 @@ def update_consultation_request(
     db.commit()
     record_audit(db, action="consultation.status_changed", actor_user_id=actor.id,
                  entity_type="consultation_request", entity_id=str(r.id),
-                 detail={"status": payload.status, "reason_code": payload.reason_code})
+                 detail={"status": payload.status, "reason_code": payload.reason_code,
+                         "transition": _is_transition})
     return _out(db, r)
 
 

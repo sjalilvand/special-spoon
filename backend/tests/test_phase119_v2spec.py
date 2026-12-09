@@ -31,7 +31,7 @@ def _mk_consultation(client) -> dict:
         "/api/v1/public/consultation-requests",
         json={
             "full_name": "متقاضی آزمون ۱۱۹",
-            "mobile": f"0912{seq[-8:]}",
+            "mobile": f"0912{seq[-7:]}",  # موبایل ۱۱ رقمی معتبر (۰۹۱۲ + ۷ رقم)
             "topic": "مشاوره آزمونی",
             "session_type": "in_person",
         },
@@ -103,7 +103,6 @@ def test_reschedule_and_cancel_notify(client, env):
         json={"scheduled_at": new_when.isoformat(), "reschedule_reason": "درخواست مراجع"},
     )
     assert r.status_code == 200, r.text
-    requester_user = env["applicant_a"].user
     from app.models.user import User
 
     requester_user = db.get(User, env["applicant_a"].user_id)
@@ -217,7 +216,7 @@ def test_status_list_filter_accepts_new_statuses(client, env):
 
 # ---------------------------------------------------------------- P1-03
 @pytest.fixture()
-def branch_env(env):
+def branch_env(env, client):
     """شعبهٔ آزمون + اتصال مشاور الف؛ teardown: بازگشت وضعیت برای بقیهٔ تست‌ها."""
     import uuid as _uuid
 
@@ -228,6 +227,8 @@ def branch_env(env):
                     is_active=True)
     db.add(clinic)
     db.flush()
+    # commit لازم است — endpoint در سشن جدا اجرا می‌شود و ردیف flush‌شده را نمی‌بیند
+    db.commit()
     full_week = {
         "sat": [["09:00", "17:00"]], "sun": [["09:00", "17:00"]],
         "mon": [["09:00", "17:00"]], "tue": [["09:00", "17:00"]],
@@ -305,14 +306,8 @@ def test_staff_appointment_rejected_outside_branch_calendar(client, env, branch_
     next_sat = _next_weekday(f, 5)
     token = login(client, "t_manager")
 
-    from app.models.branch import Branch
-
-    branch = db.get(Branch, __import__("uuid").UUID(branch_env["branch_id"]))
-    branch.holidays = {"closed": [next_sat.isoformat()]}
-    db.commit()
-
-    # خارج از ساعات شعبه (شنبه ۲۰:۰۰ دیوار = ۱۶:۳۰ UTC)
-    outside = datetime(next_sat.year, next_sat.month, next_sat.day, 16, 30, tzinfo=timezone.utc)
+    # خارج از ساعات شعبه — شنبه ۲۰:۰۰ دیوار (قرارداد ذخیره‌سازی: مقدار دیوار است)
+    outside = datetime(next_sat.year, next_sat.month, next_sat.day, 20, 0, tzinfo=timezone.utc)
     r = client.post(
         "/api/v1/appointments",
         headers=bearer(token),
@@ -323,6 +318,12 @@ def test_staff_appointment_rejected_outside_branch_calendar(client, env, branch_
     assert "ساعات کاری شعبه" in r.json()["detail"]
 
     # روز تعطیل شعبه
+    from app.models.branch import Branch
+
+    branch = db.get(Branch, __import__("uuid").UUID(branch_env["branch_id"]))
+    branch.holidays = {"closed": [next_sat.isoformat()]}
+    db.commit()
+
     holiday = datetime(next_sat.year, next_sat.month, next_sat.day, 7, 0, tzinfo=timezone.utc)
     r = client.post(
         "/api/v1/appointments",

@@ -4,7 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 import pytest
 
 from app.api.v1 import public as public_mod
-from app.core.booking import CLOSED_WEEKDAYS, bookable_range, free_slots
+from app.core.booking import CLOSED_WEEKDAYS, WALL_OFFSET, bookable_range, free_slots
 from app.models.consultation import ConsultationRequest
 
 from conftest import login
@@ -20,7 +20,9 @@ def _clear_rate_limiter():
 
 def test_bookable_range_starts_tomorrow(env):
     f, t = bookable_range()
-    today = datetime.now(timezone.utc).date()
+    # قرارداد ذخیره‌سازی: «امروزِ» ملاک، دیوار ایران است نه UTC واقعی
+    # (بین ۲۰:۳۰ تا ۲۴:۰۰ UTC تاریخ دیوار یک روز جلوتر است)
+    today = (datetime.now(timezone.utc) + WALL_OFFSET).date()
     assert f == today + timedelta(days=1)
     assert (t - f).days <= 30
 

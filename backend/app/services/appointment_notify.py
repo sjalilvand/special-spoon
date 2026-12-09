@@ -17,6 +17,7 @@ from datetime import timedelta
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.booking import WALL_OFFSET  # قرارداد ذخیره‌سازی (دیوار = UTC+3:30)
 from app.core.config import get_settings
 from app.models.appointment import Appointment, AppointmentStatus
 from app.models.case import Case
@@ -28,13 +29,20 @@ from app.services.notifications import notify_user
 
 settings = get_settings()
 
-WALL_OFFSET = timedelta(hours=3, minutes=30)  # همان قرارداد core.booking (Wall Clock ایران)
-
+# قرارداد ذخیره‌سازی core.booking: مقدار scheduled_at «ساعت دیوار ایران» است
+# (برچسب UTC روی زمان دیوار؛ _now_wall = now(UTC)+3:30). پس برای نمایش،
+# هیچ آفستی اضافه نمی‌شود — افزودن آفست دوباره، اعلان‌ها را ۳/۵ ساعت جلو می‌انداخت.
 
 def _wall_label(dt) -> str:
-    """نمایش زمان نوبت در ساعت محلی ایران (بدون دادهٔ بالینی)."""
-    local = dt + WALL_OFFSET
-    return f"{local.year:04d}-{local.month:02d}-{local.day:02d} ساعت {local.hour:02d}:{local.minute:02d}"
+    """نمایش زمان نوبت در ساعت محلی ایران — مقدار ذخیره‌شده خودِ دیوار است (بدون دادهٔ بالینی)."""
+    return f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d} ساعت {dt.hour:02d}:{dt.minute:02d}"
+
+
+def _counselor_name(counselor) -> str:
+    """نام عمومی مشاور — مدل Counselor فیلد full_name ندارد (دو ستون جدا)."""
+    if counselor is None:
+        return ""
+    return f"{getattr(counselor, 'first_name', '')} {getattr(counselor, 'last_name', '')}".strip()
 
 
 def _appointment_context(db: Session, a: Appointment) -> dict:
@@ -47,7 +55,7 @@ def _appointment_context(db: Session, a: Appointment) -> dict:
     return {
         "requester_user": user if (user is not None and user.status == UserStatus.ACTIVE) else None,
         "counselor_user": cuser if (cuser is not None and cuser.status == UserStatus.ACTIVE) else None,
-        "counselor_name": (counselor.full_name if counselor is not None else "") or "",
+        "counselor_name": _counselor_name(counselor),
     }
 
 
@@ -129,15 +137,19 @@ def _reminder_already_sent(db: Session, recipient_user_id, appointment_id) -> bo
 
 
 def send_due_reminders(db: Session, *, hours_before: int | None = None) -> int:
-    """AppointmentReminder — job دوره‌ای؛ idempotent (یک اعلان برای هر نوبت/گیرنده)."""
+    """AppointmentReminder — job دوره‌ای؛ idempotent (یک اعلان برای هر نوبت/گیرنده).
+
+    مقایسه با «الان دیوار» (قرارداد ذخیره‌سازی) — مقایسه با now واقعی UTC
+    یادآوری را ۳/۵ ساعت زودتر از موعد می‌انداخت.
+    """
     hours = hours_before if hours_before is not None else settings.appointment_reminder_hours_before
-    now_utc = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
-    horizon = now_utc + timedelta(hours=hours)
+    now_wall = __import__("datetime").datetime.now(__import__("datetime").timezone.utc) + WALL_OFFSET
+    horizon = now_wall + timedelta(hours=hours)
     sent = 0
     rows = db.scalars(
         select(Appointment).where(
             Appointment.status == AppointmentStatus.SCHEDULED,
-            Appointment.scheduled_at > now_utc,
+            Appointment.scheduled_at > now_wall,
             Appointment.scheduled_at <= horizon,
         )
     ).all()

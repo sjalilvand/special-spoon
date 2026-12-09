@@ -11,12 +11,16 @@
 - B21-plus: صورتحساب دوره‌ای (snapshot بازه، سفارش تکراری حذف)؛ تسویه با
   سند متوازن Dr 1101/Cr 1104؛ تسویه مجدد ۴۰۹؛ گزارش مطالبات outstanding.
 """
+import itertools
 import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from conftest import bearer, login
+
+# گارد هم‌پوشانی فاز ۱۱۸: زمان هر نوبت آزمون باید یکتا باشد
+_APPT_SEQ = itertools.count()
 
 
 @pytest.fixture()
@@ -151,7 +155,8 @@ def _mk_org_contract_applicant_order(client, manager, amount=1_000_000, percent=
     assert r.status_code == 201, r.text
 
     case_id = client.get("/api/v1/cases?page_size=1", headers=manager).json()["items"][0]["id"]
-    sched = datetime.combine(date.today() + timedelta(days=20),
+    # پایهٔ ۵۰: تداخل با نوبت‌های فایل‌های دیگر تست (۱۵/۲۱/۲۹+۳۰..۳۷) ندارد
+    sched = datetime.combine(date.today() + timedelta(days=50 + next(_APPT_SEQ)),
                              datetime.min.time(), tzinfo=timezone.utc) + timedelta(hours=9)
     r = client.post("/api/v1/appointments", headers=manager, json={
         "case_id": case_id, "service_id": svc["id"], "scheduled_at": sched.isoformat(),
