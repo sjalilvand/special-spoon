@@ -43,7 +43,33 @@ _HOLD_RATE = 12
 _HOLD_WINDOW = 3600.0
 
 
+def _redis_feature_ok(ip: str, *, name: str, limit: int) -> bool | None:
+    """فاز ۱۱۹ — P2-01 سند توسعه: شمارندهٔ ویژگی روی Redis مشترک (اتمیک، چند-worker).
+
+    کلید namespace+version دارد و شناسهٔ شخصی خام (IP) در آن هش می‌شود.
+    Redis در دسترس نبود → None = fail-open به لایهٔ درون‌حافظه (قرارداد موجود).
+    """
+    try:
+        import hashlib
+
+        from app.core.redis_client import get_redis
+        from app.services.rate_limit import sliding_window_hit
+
+        rc = get_redis()
+        if rc is None:
+            return None
+        ip_hash = hashlib.sha256(ip.encode("utf-8")).hexdigest()[:16]
+        key = f"rl:feat:v1:{name}:iph:{ip_hash}"
+        decision = sliding_window_hit(rc, key, limit=limit, window_seconds=3600)
+        return not decision.exceeded
+    except Exception:  # noqa: BLE001 — fail-open (قرارداد middleware موجود)
+        return None
+
+
 def _rate_ok(ip: str) -> bool:
+    redis_ok = _redis_feature_ok(ip, name="consult", limit=_RATE)
+    if redis_ok is not None:
+        return redis_ok
     now = time.monotonic()
     lst = [t for t in _req_ip.get(ip, []) if now - t < _WINDOW]
     if len(lst) >= _RATE:
@@ -66,6 +92,9 @@ def _normalize_mobile(raw: str) -> str:
 
 
 def _hold_rate_ok(ip: str) -> bool:
+    redis_ok = _redis_feature_ok(ip, name="hold", limit=_HOLD_RATE)
+    if redis_ok is not None:
+        return redis_ok
     now = time.monotonic()
     lst = [t for t in _hold_ip.get(ip, []) if now - t < _HOLD_WINDOW]
     if len(lst) >= _HOLD_RATE:

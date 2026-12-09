@@ -26,6 +26,7 @@ from app.api.deps import get_current_user, get_db, require_roles
 from app.models.branch import Branch, BranchServiceOffering, BranchStatus, Clinic
 from app.models.catalog import Service
 from app.models.user import User
+from app.services.audit import record_audit
 from app.services.maps import active_map_provider, configured_map_providers, haversine_km
 
 router = APIRouter(tags=["branches"])
@@ -61,6 +62,8 @@ class BranchCreate(BaseModel):
     postal_code: str | None = Field(default=None, max_length=20)
     phone: str | None = Field(default=None, max_length=30)
     working_hours: dict | None = None
+    # فاز ۱۱۹ — P1-03: تعطیلات/روزهای استثنایی باز
+    holidays: dict | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     status: str = Field(default=BranchStatus.DRAFT)
@@ -75,6 +78,7 @@ class BranchUpdate(BaseModel):
     postal_code: str | None = Field(default=None, max_length=20)
     phone: str | None = Field(default=None, max_length=30)
     working_hours: dict | None = None
+    holidays: dict | None = None
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
     status: str | None = None
@@ -245,6 +249,7 @@ def create_branch(
     if clinic is None:
         raise HTTPException(status_code=404, detail="مرکز یافت نشد")
     status = _validate_status(payload.status)
+    _validate_working_hours(payload.working_hours)
     branch = Branch(
         clinic_id=clinic_id,
         name=payload.name.strip(),
@@ -264,7 +269,85 @@ def create_branch(
     _set_offerings(db, branch, payload.service_ids)
     db.commit()
     db.refresh(branch)
+    record_audit(db, action="branch.created", actor_user_id=actor.id,
+                 entity_type="branch", entity_id=str(branch.id),
+                 detail={"name": branch.name,
+                         "working_hours": branch.working_hours})
     return _branch_out(db, branch, with_services=True)
+
+
+_WEEKDAY_KEYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def _validate_working_hours(value) -> None:
+    """فاز ۱۱۹ — P1-03: شکل مجاز ساعات کاری (کلیدهای روز + بازهٔ [شروع، پایان])."""
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=422, detail="working_hours باید یک شیء باشد")
+    for k, v in value.items():
+        if str(k).strip().lower()[:3] not in _WEEKDAY_KEYS:
+            continue  # کلیدهای آزاد (مثل text) نادیده — سازگار با دادهٔ قدیمی
+        if v is None:
+            continue  # روز صریحاً بسته
+        if not isinstance(v, list):
+            raise HTTPException(status_code=422, detail=f"ساعات کاری «{k}» باید فهرست بازه‌ها باشد")
+        for item in v:
+            try:
+                if isinstance(item, (list, tuple)) and len(item) == 2:
+                    o, c = str(item[0]), str(item[1])
+                elif isinstance(item, dict):
+                    o, c = str(item.get("start")), str(item.get("end"))
+                else:
+                    raise ValueError
+                from datetime import time as _time
+
+                ot, ct = _time.fromisoformat(o), _time.fromisoformat(c)
+                if ot >= ct:
+                    raise ValueError
+            except ValueError as exc:
+                if str(exc):
+                    raise HTTPException(status_code=422, detail=str(exc))
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"بازهٔ ساعات کاری «{k}» نامعتبر است (نمونه: [['09:00','17:00']])",
+                )
+            except Exception:  # noqa: BLE001
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"بازهٔ ساعات کاری «{k}» نامعتبر است (نمونه: [['09:00','17:00']])",
+                )
+
+
+def _validate_holidays(value) -> None:
+    """فاز ۱۱۹ — P1-03: شکل مجاز تعطیلات شعبه (بند ۵-۱ سند توسعه)."""
+    if value is None:
+        return
+    if not isinstance(value, dict):
+        raise HTTPException(status_code=422, detail="holidays باید یک شیء باشد")
+    from datetime import date as _date
+
+    for d in (value.get("closed") or []):
+        try:
+            _date.fromisoformat(str(d))
+        except Exception:  # noqa: BLE001
+            raise HTTPException(status_code=422, detail=f"تاریخ تعطیل نامعتبر است: {d}")
+    for item in (value.get("extra_open") or []):
+        if not isinstance(item, dict):
+            raise HTTPException(status_code=422, detail="extra_open باید فهرست شیء باشد")
+        try:
+            _date.fromisoformat(str(item.get("date")))
+        except Exception:  # noqa: BLE001
+            raise HTTPException(status_code=422, detail="تاریخ استثنای باز نامعتبر است")
+        for seg in (item.get("windows") or []):
+            try:
+                from datetime import time as _time
+
+                o, c = str(seg[0]), str(seg[1])
+                if _time.fromisoformat(o) >= _time.fromisoformat(c):
+                    raise ValueError
+            except Exception:  # noqa: BLE001
+                raise HTTPException(status_code=422, detail="بازهٔ استثنای باز نامعتبر است")
 
 
 @router.patch("/branches/{branch_id}")
@@ -278,8 +361,15 @@ def update_branch(
     if branch is None:
         raise HTTPException(status_code=404, detail="شعبه یافت نشد")
     status = _validate_status(payload.status)
+    # فاز ۱۱۹ — P1-03: اعتبارسنجی تقویم + بند ۵-۳ (audit قبل/بعد، بدون حذف نوبت‌ها)
+    _validate_working_hours(payload.working_hours)
+    _validate_holidays(payload.holidays)
+    _before = {
+        "working_hours": branch.working_hours,
+        "holidays": getattr(branch, "holidays", None),
+    }
     for field in ("name", "province", "city", "address", "postal_code", "phone",
-                  "working_hours", "latitude", "longitude"):
+                  "working_hours", "holidays", "latitude", "longitude"):
         value = getattr(payload, field)
         if value is not None:
             setattr(branch, field, value)
@@ -287,6 +377,17 @@ def update_branch(
         branch.status = status
     db.commit()
     db.refresh(branch)
+    # فاز ۱۱۹ — بند ۵-۳: تغییر ساعات/تعطیلات audit با مقدار قبل/بعد
+    if payload.working_hours is not None or payload.holidays is not None:
+        record_audit(
+            db, action="branch.calendar_updated", actor_user_id=_actor.id,
+            entity_type="branch", entity_id=str(branch.id),
+            detail={
+                "before": _before,
+                "after": {"working_hours": branch.working_hours,
+                          "holidays": getattr(branch, "holidays", None)},
+            },
+        )
     return _branch_out(db, branch, with_services=True)
 
 

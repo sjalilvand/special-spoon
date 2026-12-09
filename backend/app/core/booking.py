@@ -33,6 +33,138 @@ WORK_HOURS = {
 }
 CLOSED_WEEKDAYS = {4}  # جمعه
 
+# فاز ۱۱۹ — P1-03: کلیدهای روز هفتهٔ JSONB ساعات کاری شعبه (سه‌حرفی ISO)
+_WEEKDAY_KEYS = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6}
+
+
+def _parse_windows(value) -> dict[int, list[tuple[time, time]]] | None:
+    """working_hours شعبه → weekday→windows.
+
+    - کلیدهای غیر روز هفته (مثل «text») نادیده گرفته می‌شوند — سازگار با دادهٔ قدیمی.
+    - اگر هیچ کلید روزی نباشد None = «پیکربندی نشده» (رفتار پیش‌فرض سامانه).
+    - مقدار null برای یک روز = همان روز صریحاً بسته است.
+    """
+    if not isinstance(value, dict):
+        return None
+    out: dict[int, list[tuple[time, time]]] = {}
+    for k, v in value.items():
+        wd = _WEEKDAY_KEYS.get(str(k).strip().lower()[:3])
+        if wd is None:
+            continue
+        ws: list[tuple[time, time]] = []
+        if isinstance(v, list):
+            for item in v:
+                try:
+                    if isinstance(item, (list, tuple)) and len(item) == 2:
+                        o, c = str(item[0]), str(item[1])
+                    elif isinstance(item, dict):
+                        o, c = str(item.get("start")), str(item.get("end"))
+                    else:
+                        continue
+                    ot, ct = time.fromisoformat(o), time.fromisoformat(c)
+                    if ot < ct:
+                        ws.append((ot, ct))
+                except Exception:  # noqa: BLE001 — بازهٔ خراب نادیده
+                    continue
+        out[wd] = ws
+    return out if out else None
+
+
+def branch_windows(db: Session, branch) -> dict[int, list[tuple[time, time]]] | None:
+    """پنجره‌های هفتگی شعبه؛ شعبه/پیکربندی نبود → None."""
+    if branch is None:
+        return None
+    return _parse_windows(getattr(branch, "working_hours", None))
+
+
+def branch_calendar(db, branch) -> tuple[set, dict]:
+    """(روزهای بسته، روزهای استثنایی باز با پنجره) از holidays شعبه — بند ۵-۱ سند."""
+    closed: set = set()
+    extra: dict = {}
+    if branch is None:
+        return closed, extra
+    h = getattr(branch, "holidays", None)
+    if not isinstance(h, dict):
+        return closed, extra
+    for d in (h.get("closed") or []):
+        try:
+            closed.add(date.fromisoformat(str(d)))
+        except Exception:  # noqa: BLE001
+            continue
+    for item in (h.get("extra_open") or []):
+        try:
+            if not isinstance(item, dict):
+                continue
+            dd = date.fromisoformat(str(item.get("date")))
+            ws: list[tuple[time, time]] = []
+            for seg in (item.get("windows") or []):
+                try:
+                    o, c = str(seg[0]), str(seg[1])
+                    ot, ct = time.fromisoformat(o), time.fromisoformat(c)
+                    if ot < ct:
+                        ws.append((ot, ct))
+                except Exception:  # noqa: BLE001
+                    continue
+            if ws:
+                extra[dd] = ws
+        except Exception:  # noqa: BLE001
+            continue
+    return closed, extra
+
+
+def _intersect_windows(a: dict[int, list[tuple[time, time]]],
+                       b: dict[int, list[tuple[time, time]]]) -> dict[int, list[tuple[time, time]]]:
+    """اشتراک بازه‌های مشاور و شعبه (بند ۵-۲: ترکیب بازهٔ کاری با محدودیت‌ها)."""
+    out: dict[int, list[tuple[time, time]]] = {}
+    for wd in set(a) | set(b):
+        merged = []
+        for o1, c1 in a.get(wd, []):
+            for o2, c2 in b.get(wd, []):
+                o, c = max(o1, o2), min(c1, c2)
+                if o < c:
+                    merged.append((o, c))
+        if merged:
+            out[wd] = sorted(set(merged))
+    return out
+
+
+def counselor_branch(db: Session, counselor_id):
+    """شعبهٔ مشاور از Counselor.branch_id (ممکن است None باشد)."""
+    from app.models.branch import Branch
+    from app.models.people import Counselor
+
+    c = db.get(Counselor, counselor_id)
+    if c is None or getattr(c, "branch_id", None) is None:
+        return None
+    return db.get(Branch, c.branch_id)
+
+
+def combined_windows(db: Session, counselor_id) -> tuple[dict[int, list[tuple[time, time]]] | None, object | None]:
+    """پنجرهٔ هفتگی مؤثر مشاور = مشاور ∩ شعبه؛ خروجی (پنجره یا None، شعبه یا None)."""
+    cw = counselor_windows(db, counselor_id)
+    branch = counselor_branch(db, counselor_id)
+    bw = branch_windows(db, branch)
+    if cw is not None and bw is not None:
+        return _intersect_windows(cw, bw), branch
+    if cw is not None:
+        return cw, branch
+    if bw is not None:
+        return bw, branch
+    return None, branch
+
+
+def day_plan(day: date, *, windows=None, closed=(), extra_open=None) -> list[tuple[time, time]]:
+    """پنجرهٔ نهایی یک روز — بند ۵-۲ سند: استثنای باز > روز بسته > پنجرهٔ هفتگی > پیش‌فرض سامانه."""
+    if extra_open and day in extra_open:
+        return extra_open[day]
+    if closed and day in closed:
+        return []
+    if windows is not None:
+        return windows.get(day.weekday()) or []
+    if day.weekday() in CLOSED_WEEKDAYS:
+        return []
+    return [WORK_HOURS[day.weekday()]]
+
 
 def _now_wall() -> datetime:
     """«اکنون» با قرارداد ذخیره‌سازی سیستم"""
@@ -59,11 +191,9 @@ def counselor_windows(db: Session, counselor_id) -> dict[int, list[tuple[time, t
     return out
 
 
-def _slot_starts(day: date, windows: dict[int, list[tuple[time, time]]] | None = None) -> list[datetime]:
-    """اسلات‌های یک روز — اگر windows داده شود ملاک همان است (فاز ۷۴)."""
-    if windows is not None:
-        day_windows = windows.get(day.weekday()) or []
-    else:
+def _slot_starts(day: date, day_windows: list[tuple[time, time]] | None = None) -> list[datetime]:
+    """اسلات‌های یک روز — پنجرهٔ نهایی روز (فاز ۱۱۹: از day_plan می‌آید)."""
+    if day_windows is None:  # سازگاری: پنجرهٔ پیش‌فرض سامانه
         if day.weekday() in CLOSED_WEEKDAYS:
             return []
         day_windows = [WORK_HOURS[day.weekday()]]
@@ -146,13 +276,15 @@ def free_slots(db: Session, counselor_id, from_day: date, to_day: date) -> list[
     if (to_day - from_day).days > 31:
         to_day = from_day + timedelta(days=31)
     busy = _busy_intervals(db, counselor_id, from_day, to_day)
-    windows = counselor_windows(db, counselor_id)
+    # فاز ۱۱۹ — P1-03: پنجرهٔ مؤثر مشاور ∩ شعبه + تقویم تعطیلات شعبه
+    windows, branch = combined_windows(db, counselor_id)
+    closed, extra_open = branch_calendar(db, branch)
     now = _now_wall()
     days: list[dict] = []
     day = from_day
     while day <= to_day:
         slots = []
-        for s in _slot_starts(day, windows):
+        for s in _slot_starts(day, day_plan(day, windows=windows, closed=closed, extra_open=extra_open)):
             if s <= now:
                 continue
             s_end = s + timedelta(minutes=SLOT_MINUTES)
@@ -171,8 +303,10 @@ def validate_slot(db: Session, counselor_id, raw: datetime) -> datetime | None:
         raw = raw.replace(tzinfo=UTC)
     s = raw
     day = s.date()
-    windows = counselor_windows(db, counselor_id)
-    if all(x != s for x in _slot_starts(day, windows)):
+    # فاز ۱۱۹ — P1-03: اعتبارسنجی با پنجرهٔ مؤثر مشاور ∩ شعبه + تعطیلات
+    windows, branch = combined_windows(db, counselor_id)
+    closed, extra_open = branch_calendar(db, branch)
+    if all(x != s for x in _slot_starts(day, day_plan(day, windows=windows, closed=closed, extra_open=extra_open))):
         return None
     f, t = bookable_range()
     if not (f <= day <= t):

@@ -1632,6 +1632,22 @@ Get-ChildItem 'C:\rosepsy\backups\rosepsy-*.dump' | Where-Object { `$_.LastWrite
     Write-Ok 'وظیفهٔ زمان‌بندی‌شدهٔ «Rosepsy Backup» ثبت شد'
 }
 
+# ---------- فاز ۱۱۹ — P1-01: تسک یادآوری نوبت + پمپ صندوق اعلان ----------
+function Install-JobsTask {
+    Write-Step 'گام ۱۲-۲: یادآوری نوبت + پمپ اعلان (هر ۱۵ دقیقه، idempotent)'
+    $jobsDir = "$BaseDir\logs\appointment-jobs"
+    New-Item -ItemType Directory -Force -Path $jobsDir | Out-Null
+    $jb = @"
+`$ErrorActionPreference = 'Continue'
+& '$VenvPy' '$AppDir\backend\run_appointment_jobs.py' *>> '$jobsDir\run.log'
+"@
+    # BOM‌دار: سازگاری powershell.exe 5.1 با متن فارسی (همان درس فاز ۱۰۲)
+    [System.IO.File]::WriteAllText("$BaseDir\scripts\appointment-jobs.ps1", $jb, (New-Object System.Text.UTF8Encoding($true)))
+    schtasks /Create /TN 'Rosepsy Appointment Jobs' /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\rosepsy\scripts\appointment-jobs.ps1" /SC MINUTE /MO 15 /RU SYSTEM /F | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw ("ثبت schtasks یادآوری ناموفق بود (کد {0})" -f $LASTEXITCODE) }
+    Write-Ok 'وظیفهٔ زمان‌بندی‌شدهٔ «Rosepsy Appointment Jobs» ثبت شد (هر ۱۵ دقیقه)'
+}
+
 # ---------- بررسی سلامت نهایی + جمع‌بندی ----------
 function Invoke-HealthAndSummary {
     Write-Step 'بررسی سلامت نهایی'
@@ -1729,6 +1745,7 @@ function Invoke-Setup {
     Install-ApiService
     Install-Caddy
     Install-BackupTask
+    Install-JobsTask
     Invoke-HealthAndSummary
     try { Stop-Transcript | Out-Null } catch {}
 }

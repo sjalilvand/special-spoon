@@ -84,6 +84,9 @@ class Branch(Base):
     postal_code: Mapped[str | None] = mapped_column(String(20), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
     working_hours: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    # فاز ۱۱۹ — P1-03 سند توسعه: تعطیلات و روزهای استثنایی باز شعبه
+    # {"closed": ["YYYY-MM-DD", ...], "extra_open": [{"date": "YYYY-MM-DD", "windows": [["HH:MM","HH:MM"]]}]}
+    holidays: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
     latitude: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
     longitude: Mapped[float | None] = mapped_column(Numeric(9, 6), nullable=True)
     status: Mapped[str] = mapped_column(String(20), default=BranchStatus.DRAFT)

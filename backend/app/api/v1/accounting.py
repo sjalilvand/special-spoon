@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_db, require_roles
+from app.api.deps import get_db, require_roles, require_roles_strict
 from app.models.accounting import (
     Account,
     JournalEntry,
@@ -26,6 +26,10 @@ from app.services import settlements as stl
 router = APIRouter(tags=["accounting"])
 
 MANAGE_ROLES = ("SYSTEM_ADMIN", "ORG_MANAGER")
+# فاز ۱۱۹ — P2-02 سند توسعه: گارد سخت‌گیرانه (بدون fallback ماتریس منو) +
+# جداسازی مجوز خواندن گزارش‌های مالی از مجوز اجرای عملیات مالی
+FINANCE_READ_ROLES = ("SYSTEM_ADMIN", "ORG_MANAGER", "FINANCE_OFFICER")
+FINANCE_WRITE_ROLES = ("SYSTEM_ADMIN", "ORG_MANAGER")
 
 
 def _acc_error(exc: acc.AccountingError, status: int = 422) -> HTTPException:
@@ -37,7 +41,7 @@ def _acc_error(exc: acc.AccountingError, status: int = 422) -> HTTPException:
 def list_accounts(
     include_inactive: bool = Query(default=True),
     db: Session = Depends(get_db),
-    _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    _actor: User = Depends(require_roles_strict(*FINANCE_READ_ROLES)),
 ) -> dict:
     acc.ensure_chart(db)
     db.commit()
@@ -60,7 +64,7 @@ class AccountCreate(BaseModel):
 def create_account(
     payload: AccountCreate,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    actor: User = Depends(require_roles_strict(*FINANCE_WRITE_ROLES)),
 ) -> dict:
     if db.scalars(select(Account).where(Account.code == payload.code)).first() is not None:
         raise HTTPException(status_code=409, detail="این کد حساب قبلاً ثبت شده است")
@@ -92,7 +96,7 @@ def patch_account(
     account_id: uuid.UUID,
     payload: AccountPatch,
     db: Session = Depends(get_db),
-    _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    _actor: User = Depends(require_roles_strict(*FINANCE_WRITE_ROLES)),
 ) -> dict:
     item = db.get(Account, account_id)
     if item is None:
@@ -118,7 +122,7 @@ def list_journal_entries(
     date_to: date | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     db: Session = Depends(get_db),
-    _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    _actor: User = Depends(require_roles_strict(*FINANCE_READ_ROLES)),
 ) -> dict:
     from app.models.accounting import JournalLine
 
@@ -143,7 +147,7 @@ def list_journal_entries(
 def get_journal_entry(
     entry_id: uuid.UUID,
     db: Session = Depends(get_db),
-    _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    _actor: User = Depends(require_roles_strict(*FINANCE_READ_ROLES)),
 ) -> dict:
     entry = db.get(JournalEntry, entry_id)
     if entry is None:
@@ -168,7 +172,7 @@ class EntryCreate(BaseModel):
 def create_manual_entry(
     payload: EntryCreate,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    actor: User = Depends(require_roles_strict(*FINANCE_WRITE_ROLES)),
 ) -> dict:
     """سند دستی — قاعده «سند متوازن» در سرویس کنترل می‌شود (خطا = 422)."""
     for ln in payload.lines:
@@ -199,7 +203,7 @@ def reverse_journal_entry(
     entry_id: uuid.UUID,
     reason: str | None = Query(default=None, max_length=500),
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    actor: User = Depends(require_roles_strict(*FINANCE_WRITE_ROLES)),
 ) -> dict:
     entry = db.get(JournalEntry, entry_id)
     if entry is None:
@@ -217,7 +221,7 @@ def reverse_journal_entry(
 @router.post("/journal-entries/backfill")
 def backfill(
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    actor: User = Depends(require_roles_strict(*FINANCE_WRITE_ROLES)),
 ) -> dict:
     """سند زدن رویدادهای مالی بدون سند — idempotent (تکرار = صفر جدید)."""
     try:
@@ -234,7 +238,7 @@ def list_settlements(
     status: str | None = Query(default=None),
     gateway: str | None = Query(default=None),
     db: Session = Depends(get_db),
-    _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    _actor: User = Depends(require_roles_strict(*FINANCE_READ_ROLES)),
 ) -> dict:
     q = select(Settlement).order_by(Settlement.created_at.desc())
     if status:
@@ -249,7 +253,7 @@ def list_settlements(
 def get_settlement(
     settlement_id: uuid.UUID,
     db: Session = Depends(get_db),
-    _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    _actor: User = Depends(require_roles_strict(*FINANCE_READ_ROLES)),
 ) -> dict:
     st = db.get(Settlement, settlement_id)
     if st is None:
@@ -268,7 +272,7 @@ class SettlementCreate(BaseModel):
 def create_settlement(
     payload: SettlementCreate,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    actor: User = Depends(require_roles_strict(*FINANCE_WRITE_ROLES)),
 ) -> dict:
     try:
         st = stl.create_draft(
@@ -290,7 +294,7 @@ def settle_settlement(
     settlement_id: uuid.UUID,
     payload: SettlementExec,
     db: Session = Depends(get_db),
-    actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    actor: User = Depends(require_roles_strict(*FINANCE_WRITE_ROLES)),
 ) -> dict:
     st = db.get(Settlement, settlement_id)
     if st is None:
@@ -307,7 +311,7 @@ def settle_settlement(
 @router.get("/reports/trial-balance")
 def get_trial_balance(
     db: Session = Depends(get_db),
-    _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    _actor: User = Depends(require_roles_strict(*FINANCE_READ_ROLES)),
 ) -> dict:
     return acc.trial_balance(db)
 
@@ -315,6 +319,6 @@ def get_trial_balance(
 @router.get("/reports/financial-reconciliation")
 def get_reconciliation(
     db: Session = Depends(get_db),
-    _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+    _actor: User = Depends(require_roles_strict(*FINANCE_READ_ROLES)),
 ) -> dict:
     return acc.reconciliation(db)

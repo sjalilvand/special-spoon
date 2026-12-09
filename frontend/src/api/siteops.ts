@@ -52,10 +52,17 @@ export const ORG_REQUEST_TYPE_META: Record<string, { label: string; color: "succ
   phone: { label: "تلفنی", color: "warning" },
 };
 
+// فاز ۱۱۹ — P1-02 سند توسعه v2: واژگان کامل چرخهٔ پذیرش (فیلتر و دیالوگ از همین مپ تغذیه می‌شوند)
 export const CONSULT_STATUS_META: Record<string, { label: string; color: "success" | "warning" | "info" | "default" }> = {
   new: { label: "جدید", color: "warning" },
   in_review: { label: "در حال بررسی", color: "info" },
+  needs_info: { label: "نیازمند اطلاعات تکمیلی", color: "warning" },
+  accepted: { label: "پذیرفته‌شده", color: "success" },
+  assignment_pending: { label: "در انتظار تخصیص", color: "info" },
   converted: { label: "تبدیل به متقاضی", color: "success" },
+  referred: { label: "ارجاع‌شده", color: "info" },
+  declined: { label: "عدم پذیرش", color: "default" },
+  cancelled: { label: "لغوشده", color: "default" },
   archived: { label: "بایگانی", color: "default" },
 };
 

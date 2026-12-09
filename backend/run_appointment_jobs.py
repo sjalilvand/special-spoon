@@ -1,0 +1,28 @@
+# -*- coding: utf-8 -*-
+"""فاز ۱۱۹ — P1-01: job زمان‌بندی‌شدهٔ نوبت‌ها (یادآوری + پمپ صندوق).
+
+روی سرور با Task Scheduler اجرا می‌شود:
+  C:\rosepsy\runtime\venv\Scripts\python.exe C:\rosepsy\app\backend\run_appointment_jobs.py
+اجرای تکراری idempotent است (یادآوری با dedup؛ پمپ صندوق فقط صف‌های pending را می‌کشد).
+"""
+import sys
+
+sys.path.insert(0, __file__.rsplit("\\", 1)[0] if "\\" in __file__ else ".")
+
+from app.db.session import SessionLocal  # noqa: E402
+from app.services.appointment_notify import pump_outboxes, send_due_reminders  # noqa: E402
+
+
+def main() -> int:
+    db = SessionLocal()
+    try:
+        sent = send_due_reminders(db)
+        pumped = pump_outboxes(db)
+        print(f"[appointment-jobs] reminders_sent={sent} outbox={pumped}")
+        return 0
+    finally:
+        db.close()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

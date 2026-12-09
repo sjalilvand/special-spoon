@@ -107,6 +107,8 @@ class Settings(BaseSettings):
     otp_request_max: int = 3
     otp_request_window_seconds: int = 600
     otp_verify_token_seconds: int = 600
+    # فاز ۱۱۹ — P1-01: یادآوری نوبت چند ساعت قبل (job روزانه سرور)
+    appointment_reminder_hours_before: int = 24
     booking_require_otp: bool = False  # سخت‌گیری کامل پس از تصمیم D04
 
     # فاز ۲۷ - B39-plus: آنتی‌ویروس واقعی ClamAV

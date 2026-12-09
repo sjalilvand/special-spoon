@@ -107,7 +107,8 @@ export default function ConsultationRequestsPage() {
             )}
             {data?.items.map((row) => {
               const m = CONSULT_STATUS_META[row.status] ?? { label: row.status, color: "default" as const };
-              const canConvert = (row.status === "new" || row.status === "in_review") && canCreate;
+              // فاز ۱۱۹ — P1-02: وضعیت‌های قابل تبدیل به پرونده (هم‌راستا با CONVERTIBLE بک‌اند)
+              const canConvert = (["new", "in_review", "needs_info", "accepted", "assignment_pending"].includes(row.status)) && canCreate;
               return (
                 <TableRow key={row.id}>
                   <TableCell>

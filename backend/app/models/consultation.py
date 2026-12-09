@@ -26,8 +26,10 @@ class ConsultationRequest(Base):
 
     __tablename__ = "consultation_requests"
     __table_args__ = (
+        # فاز ۱۱۹ — P1-02 سند توسعه: واژگان کامل چرخهٔ پذیرش
         CheckConstraint(
-            "status IN ('new','in_review','converted','archived')",
+            "status IN ('new','in_review','needs_info','accepted','assignment_pending',"
+            "'converted','referred','declined','cancelled','archived')",
             name="ck_consult_status",
         ),
         CheckConstraint(
@@ -86,3 +88,27 @@ class ConsultationRequest(Base):
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     review_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+class ConsultRequestStatusHistory(Base):
+    """فاز ۱۱۹ — P1-02: تاریخچهٔ وضعیت پذیرش (actor/time/reason) — ضمیمهٔ سند توسعه.
+
+    انتقال وضعیت فقط از سرویس consult_status انجام می‌شود؛ یادداشت داخلی از متن
+    قابل نمایش به مراجع جدا است (reception_note مدل درخواست).
+    """
+
+    __tablename__ = "consult_request_status_history"
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    request_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("consultation_requests.id", ondelete="CASCADE"), index=True
+    )
+    from_status: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    to_status: Mapped[str] = mapped_column(String(30))
+    actor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    actor_role: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    reason_code: Mapped[str | None] = mapped_column(String(60), nullable=True)
+    note_internal: Mapped[str | None] = mapped_column(String(2000), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+

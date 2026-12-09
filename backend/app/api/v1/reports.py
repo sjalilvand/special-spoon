@@ -217,7 +217,7 @@ def admin_dashboard(
     تجمیعی و بی‌نام (بند ۱۵): هیچ محتوای بالینی فردی در خروجی نیست.
     """
     roles = _roles(actor)
-    if not roles & {"ORG_MANAGER", "SYSTEM_ADMIN"}:
+    if not roles & {"ORG_MANAGER", "SYSTEM_ADMIN", "FINANCE_OFFICER"}:
         raise HTTPException(status_code=403, detail="دسترسی مجاز نیست")
 
     now = datetime.now(timezone.utc)

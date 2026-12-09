@@ -16,6 +16,12 @@ from app.models.people import Counselor
 from app.models.user import User, UserStatus
 from app.models.org_contract import Organization  # فاز ۱۱۳ — نام سازمان مبدأ
 from app.services.audit import record_audit
+from app.services.consult_status import (
+    ALL_STATUSES as CONSULT_LIST_STATUSES,
+    CONVERTIBLE,
+    InvalidTransition,
+    transition_consultation,
+)
 from app.models.case import Case, CaseAssignment, CaseStatus
 from app.models.people import Applicant
 from app.api.v1.cases import generate_case_number
@@ -88,9 +94,12 @@ async def upload_counselor_photo(
 
 
 class ConsultStatusUpdate(BaseModel):
-    status: str = Field(pattern="^(new|in_review|converted|archived)$")
+    # فاز ۱۱۹ — P1-02: واژگان کامل چرخهٔ پذیرش (بند ۴-۱ سند توسعه v2)
+    status: str = Field(pattern="^(new|in_review|needs_info|accepted|assignment_pending|"
+                                "converted|referred|declined|cancelled|archived)$")
     reception_note: str | None = Field(default=None, max_length=2000)
     add_contact_attempt: bool = False
+    reason_code: str | None = Field(default=None, max_length=60)
 
 
 def _out(db: Session, r: ConsultationRequest) -> dict:
@@ -162,7 +171,8 @@ def list_consultation_requests(
             ConsultationRequest.preferred_counselor_id == _c.id,
             ConsultationRequest.case_id.in_(_my_case_ids),
         ))
-    if status in ("new", "in_review", "converted", "archived"):
+    # فاز ۱۱۹ — P1-02: فیلتر وضعیت روی واژگان کامل چرخهٔ پذیرش
+    if status in CONSULT_LIST_STATUSES:
         q = q.where(ConsultationRequest.status == status)
     if search.strip():
         like = f"%{search.strip()}%"
@@ -194,7 +204,13 @@ def update_consultation_request(
     r = db.get(ConsultationRequest, request_id)
     if r is None:
         raise HTTPException(status_code=404, detail="درخواست یافت نشد")
-    r.status = payload.status
+    # فاز ۱۱۹ — P1-02: انتقال وضعیت فقط از ماشین وضعیت (ماتریس + تاریخچه)
+    try:
+        transition_consultation(db, r, payload.status, actor,
+                                reason_code=payload.reason_code, note=payload.reception_note)
+    except InvalidTransition as exc:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=str(exc))
     if payload.reception_note is not None:
         r.reception_note = payload.reception_note
     if payload.add_contact_attempt:
@@ -204,7 +220,7 @@ def update_consultation_request(
     db.commit()
     record_audit(db, action="consultation.status_changed", actor_user_id=actor.id,
                  entity_type="consultation_request", entity_id=str(r.id),
-                 detail={"status": payload.status})
+                 detail={"status": payload.status, "reason_code": payload.reason_code})
     return _out(db, r)
 
 
@@ -232,7 +248,7 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
         # فاز ۱۱۴ — مشاور انتخابی مراجع هم به‌عنوان مشاور مجازِ تبدیل پذیرفته می‌شود
         if counselor is None or (payload.counselor_id or r.preferred_counselor_id) != counselor.id:
             raise HTTPException(status_code=403, detail="مشاور فقط می‌تواند درخواست را با خودش به‌عنوان مشاور تبدیل کند")
-    if r.status not in ("new", "in_review"):
+    if r.status not in CONVERTIBLE:
         raise HTTPException(status_code=409, detail="این درخواست قبلاً تبدیل یا بایگانی شده است")
 
     full_name = (r.full_name or "").strip()
@@ -326,7 +342,12 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
             ))
             appt_created = True
 
-    r.status = "converted"
+    # فاز ۱۱۹ — انتقال «converted» از ماشین وضعیت (تاریخچهٔ استاندارد)
+    try:
+        transition_consultation(db, r, "converted", actor)
+    except InvalidTransition:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="انتقال وضعیت به «converted» مجاز نیست")
     r.applicant_id = applicant.id
     r.case_id = case_id
     r.handled_by = actor.id
