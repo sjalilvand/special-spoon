@@ -34,7 +34,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -1605,3 +1605,143 @@ async def chat_ws(ws: WebSocket) -> None:
             except Exception:
                 db.rollback()
         db.close()
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۱۶ — جلسات گفتگوی آنلاین زمان‌بندی‌شده (چت مشاوره)
+# ---------------------------------------------------------------------------
+
+CHAT_SESSION_WINDOW_HOURS = 2  # هر درخواست در زمان رزرو فعال و تا ۲ ساعت معتبر است
+
+
+@router.get("/online-sessions")
+def my_online_sessions(
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """جلسات چت آنلاین من: نوبت‌های رزروشده با نوع «چت آنلاین» پرونده‌های من.
+
+    مشاور: نوبت‌های چت پرونده‌های خودش؛ متقاضی: نوبت‌های چت پرونده‌های خودش.
+    پنجرهٔ فعال‌سازی: از زمان رزرو (scheduled_at) تا ۲ ساعت بعد؛ خارج از پنجره
+    گفتگو فقط به‌صورت «در انتظار»/«پایان‌یافته» نمایش داده می‌شود.
+    """
+    from app.models.appointment import Appointment
+    from app.models.case import Case
+    from app.models.people import Applicant, Counselor
+    from datetime import timedelta
+
+    roles = {rc.code for rc in actor.roles}
+    now = datetime.now(timezone.utc)
+    is_counselor = "COUNSELOR" in roles and not (roles & {"ORG_MANAGER", "SYSTEM_ADMIN", "RECEPTION"})
+    my_counselor_id = None
+    my_applicant_id = None
+    if is_counselor:
+        c = db.scalar(select(Counselor).where(Counselor.user_id == actor.id))
+        if c is not None:
+            my_counselor_id = c.id
+    if "APPLICANT" in roles:
+        a = db.scalar(select(Applicant).where(Applicant.user_id == actor.id))
+        if a is not None:
+            my_applicant_id = a.id
+
+    rows = []
+    if my_counselor_id is not None or my_applicant_id is not None:
+        conds = []
+        if my_counselor_id is not None:
+            conds.append(Appointment.counselor_id == my_counselor_id)
+        if my_applicant_id is not None:
+            conds.append(Case.applicant_id == my_applicant_id)
+        q = (
+            select(Appointment, Case)
+            .join(Case, Appointment.case_id == Case.id)
+            .where(
+                or_(*conds),
+                or_(
+                    Appointment.session_type == "chat",
+                    and_(Case.session_type == "chat", Appointment.session_type.is_(None)),
+                ),
+            )
+            .order_by(Appointment.scheduled_at.desc())
+            .limit(50)
+        )
+        rows = db.execute(q).all()
+
+    items = []
+    seen_convs = set()
+    for ap, case in rows:
+        # طرف مقابل گفتگو
+        partner_user_id = None
+        partner_name = None
+        if my_counselor_id is not None:
+            applicant = db.get(Applicant, case.applicant_id) if case.applicant_id else None
+            partner_user_id = applicant.user_id if applicant else None
+            partner_name = f"{applicant.first_name} {applicant.last_name}".strip() if applicant else "مراجع"
+        else:
+            ap_c = db.get(Counselor, ap.counselor_id) if ap.counselor_id else None
+            partner_user_id = ap_c.user_id if ap_c else None
+            partner_name = ap_c.full_name if ap_c else "مشاور"
+
+        scheduled_at = ap.scheduled_at
+        if scheduled_at.tzinfo is None:
+            scheduled_at = scheduled_at.replace(tzinfo=timezone.utc)
+        opens_at = scheduled_at
+        closes_at = scheduled_at + timedelta(hours=CHAT_SESSION_WINDOW_HOURS)
+        state = "upcoming" if now < opens_at else ("ended" if now >= closes_at else "active")
+
+        # get-or-create گفتگوی دو نفره با طرف مقابل (مشابه start_conversation)
+        conversation_id = None
+        if partner_user_id and partner_user_id != actor.id and state != "ended":
+            peer = db.get(User, partner_user_id)
+            if peer is not None:
+                convs = db.scalars(
+                    select(Conversation).where(
+                        Conversation.kind == ConversationKind.DM,
+                        Conversation.id.in_(
+                            select(ConversationMember.conversation_id).where(
+                                ConversationMember.user_id == actor.id
+                            )
+                        ),
+                    )
+                ).all()
+                for cv in convs:
+                    if cv.id in seen_convs:
+                        continue
+                    others = [m.user_id for m in cv.members if m.user_id != actor.id]
+                    if others == [peer.id]:
+                        conversation_id = str(cv.id)
+                        seen_convs.add(cv.id)
+                        break
+                if conversation_id is None:
+                    cv = Conversation(
+                        kind=ConversationKind.DM, created_by_id=actor.id,
+                        title=f"جلسهٔ گفتگوی آنلاین — پروندهٔ {case.case_number}",
+                    )
+                    db.add(cv)
+                    db.flush()
+                    db.add(ConversationMember(conversation_id=cv.id, user_id=actor.id))
+                    db.add(ConversationMember(conversation_id=cv.id, user_id=peer.id))
+                    db.add(Message(
+                        conversation_id=cv.id, kind=MessageKind.SYSTEM,
+                        body=(f"جلسهٔ گفتگوی آنلاین پروندهٔ {case.case_number} — "
+                              f"زمان شروع: {scheduled_at.strftime('%Y-%m-%d %H:%M')} "
+                              f"(اعتبار ۲ ساعت)"),
+                    ))
+                    conversation_id = str(cv.id)
+                    seen_convs.add(cv.id)
+
+        items.append({
+            "appointment_id": str(ap.id),
+            "case_id": str(case.id),
+            "case_number": case.case_number,
+            "partner_name": partner_name,
+            "partner_id": str(partner_user_id) if partner_user_id else None,
+            "scheduled_at": scheduled_at.isoformat(),
+            "opens_at": opens_at.isoformat(),
+            "closes_at": closes_at.isoformat(),
+            "state": state,
+            "conversation_id": conversation_id,
+        })
+
+    # اگر گفتگوی تازه‌ای ساخته شد کامیت لازم است
+    db.commit()
+    return {"items": items, "window_hours": CHAT_SESSION_WINDOW_HOURS, "now": now.isoformat()}

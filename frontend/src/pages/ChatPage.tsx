@@ -74,6 +74,8 @@ import {
 } from "../api/forms";
 import FormRenderer, { validateFormValues, type FormValues } from "../components/FormRenderer";
 import { formatJalaliDateTime } from "../utils/jalali";
+import { fetchOnlineSessions, type OnlineSession } from "../api/chat";
+import TimerRoundedIcon from "@mui/icons-material/TimerRounded";
 import {
   type CallMedia,
   CallManager,
@@ -1137,6 +1139,10 @@ export default function ChatPage() {
       <Stack direction="row" spacing={2} sx={{ flex: 1, minHeight: 0 }}>
         {/* لیست گفتگوها */}
         <Paper variant="outlined" sx={{ width: { xs: "100%", md: 340 }, flexShrink: 0, overflowY: "auto", display: { xs: active ? "none" : "block", md: "block" } }}>
+          {/* فاز ۱۱۶ — جلسات گفتگوی آنلاین من (چت مشاورهٔ رزروشده) */}
+          <OnlineSessionsBar meId={meId}
+            onOpen={(cid) => { setActiveId(cid); setReplyTo(null); setEditing(null); }}
+            activeId={activeId} />
           {convs.isLoading && <CircularProgress size={24} sx={{ mx: "auto", display: "block", mt: 4 }} />}
           {!convs.isLoading && filtered.length === 0 && (
             <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: "center" }}>
@@ -2443,6 +2449,56 @@ function ForwardDialog({
 // ---------------------------------------------------------------------------
 // فاز ۱۰۷ — جست‌وجوی سراسری کاربر/گفتگو/پیام
 // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------- فاز ۱۱۶
+/** نوار «جلسات گفتگوی آنلاین من»: نوبت‌های چت رزروشده؛ ورود فقط در پنجرهٔ فعال (رزرو تا ۲ ساعت) */
+function OnlineSessionsBar({ meId, onOpen, activeId }: {
+  meId: string;
+  onOpen: (conversationId: string) => void;
+  activeId: string | null;
+}) {
+  const sessionsQ = useQuery({
+    queryKey: ["chat-online-sessions", meId],
+    queryFn: fetchOnlineSessions,
+    refetchInterval: 60_000,
+  });
+  const sessions: OnlineSession[] = sessionsQ.data?.items ?? [];
+  if (sessionsQ.isLoading || sessions.length === 0) return null;
+  return (
+    <Box sx={{ px: 1.5, py: 1, borderBottom: 1, borderColor: "divider", bgcolor: "#fdf6f8" }}>
+      <Typography variant="caption" fontWeight={800} sx={{ display: "flex", alignItems: "center", gap: 0.5, mb: 0.5 }}>
+        <TimerRoundedIcon sx={{ fontSize: 15 }} />
+        جلسات گفتگوی آنلاین ({sessions.length.toLocaleString("fa-IR")})
+      </Typography>
+      {sessions.slice(0, 5).map((t) => (
+        <Box key={t.appointment_id}
+          sx={{ display: "flex", alignItems: "center", gap: 1, flexWrap: "wrap", py: 0.4 }}>
+          <Chip size="small" variant="outlined"
+            color={t.state === "active" ? "success" : t.state === "upcoming" ? "warning" : "default"}
+            label={t.state === "active"
+              ? `فعال تا ${formatJalaliDateTime(t.closes_at).split("،")[1] ?? ""}`
+              : t.state === "upcoming" ? `شروع: ${formatJalaliDateTime(t.opens_at)}` : "پایان‌یافته"} />
+          <Typography variant="caption" flexGrow={1} noWrap>
+            {t.partner_name ?? "مراجع"} — پروندهٔ {t.case_number}
+          </Typography>
+          {t.state !== "ended" && t.conversation_id && (
+            <Button size="small" variant={t.state === "active" ? "contained" : "outlined"}
+              disabled={t.state !== "active"}
+              onClick={() => { onOpen(t.conversation_id!); }}
+              color={activeId === t.conversation_id ? "secondary" : "primary"}>
+              {t.state === "active" ? "ورود به گفتگو" : "در انتظار شروع"}
+            </Button>
+          )}
+          {t.state === "active" && !t.conversation_id && (
+            <Typography variant="caption" color="text.secondary">
+              حساب طرف مقابل فعال نیست
+            </Typography>
+          )}
+        </Box>
+      ))}
+    </Box>
+  );
+}
+
 function SearchDialog({
   open,
   onClose,

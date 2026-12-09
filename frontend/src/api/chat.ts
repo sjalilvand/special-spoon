@@ -336,3 +336,23 @@ export async function uploadMyAvatar(file: File): Promise<MyChatProfile> {
 export async function deleteMyAvatar(): Promise<void> {
   await apiClient.delete("/users/me/avatar");
 }
+
+// ---------------------------------------------------------------- فاز ۱۱۶
+export interface OnlineSession {
+  appointment_id: string;
+  case_id: string;
+  case_number: string;
+  partner_name: string | null;
+  partner_id: string | null;
+  scheduled_at: string;
+  opens_at: string;
+  closes_at: string;
+  state: "upcoming" | "active" | "ended";
+  conversation_id: string | null;
+}
+
+/** جلسات چت آنلاین من — نوبت‌های چت رزروشده؛ فعال از زمان رزرو تا ۲ ساعت */
+export async function fetchOnlineSessions(): Promise<{ items: OnlineSession[]; window_hours: number }> {
+  const res = await apiClient.get<{ items: OnlineSession[]; window_hours: number }>("/chat/online-sessions");
+  return res.data;
+}

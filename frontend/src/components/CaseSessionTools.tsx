@@ -11,7 +11,7 @@ import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { errDetail } from "../api/client";
 import { fetchPsychTests, type PsychTest } from "../api/psych";
-import { fetchFormTemplates } from "../api/forms";
+import { fetchAssignableTemplates } from "../api/forms";
 import { assignPsychTest, fetchCaseTaskAssignments, sendFormToApplicant, sendSatisfactionSurvey, type CaseTaskRow } from "../api/siteops";
 import { formatJalaliDateTime } from "../utils/jalali";
 import { useNavigate } from "react-router-dom";
@@ -43,8 +43,8 @@ export default function CaseSessionTools({ caseId }: { caseId: string }) {
   const tasks: CaseTaskRow[] = tasksQ.data?.items ?? [];
 
   const formsQ = useQuery({
-    queryKey: ["form-templates-list"],
-    queryFn: fetchFormTemplates,
+    queryKey: ["form-templates-assignable"],
+    queryFn: fetchAssignableTemplates,
     enabled: formOpen,
   });
 
@@ -157,7 +157,7 @@ export default function CaseSessionTools({ caseId }: { caseId: string }) {
             <InputLabel>پرسشنامه</InputLabel>
             <Select value={formId} label="پرسشنامه" onChange={(e) => setFormId(e.target.value)}>
               {(formsQ.data ?? []).map((t) => (
-                <MenuItem key={t.id} value={t.id}>{t.title}{t.is_active ? "" : " (غیرفعال)"}</MenuItem>
+                <MenuItem key={t.id} value={t.id}>{t.title}</MenuItem>
               ))}
             </Select>
           </FormControl>

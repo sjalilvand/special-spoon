@@ -458,3 +458,23 @@ def submit_response(
     )
     db.commit()
     return {"ok": True, "id": str(r.id), "template_title": t.title}
+
+
+@router.get("/assignable")
+def list_assignable_templates(
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """فاز ۱۱۶ — فهرست پرسشنامه‌های فعال برای تخصیص به مراجع (کادر درمان؛
+    جایگزین مسیر admin که فقط برای مجوز forms.manage بود و خطای ۴۰۳ می‌داد)."""
+    rows = db.scalars(
+        select(FormTemplate).where(FormTemplate.is_active.is_(True))
+        .order_by(FormTemplate.created_at.desc()).limit(200)
+    ).all()
+    return {
+        "items": [
+            {"id": str(t.id), "title": t.title, "kind": t.kind,
+             "created_at": t.created_at.isoformat() if t.created_at else None}
+            for t in rows
+        ]
+    }

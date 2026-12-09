@@ -146,6 +146,22 @@ def list_consultation_requests(
     _actor=Depends(require_roles("ORG_MANAGER", "RECEPTION", "SYSTEM_ADMIN", "COUNSELOR")),
 ) -> dict:
     q = select(ConsultationRequest)
+    # فاز ۱۱۶ — مشاور فقط درخواست‌های خودش را می‌بیند (سایر نقش‌ها همه)
+    _roles = {rc.code for rc in _actor.roles}
+    if "COUNSELOR" in _roles and not (_roles & {"ORG_MANAGER", "SYSTEM_ADMIN", "RECEPTION"}):
+        _c = db.scalar(select(Counselor).where(Counselor.user_id == _actor.id))
+        if _c is None:
+            return {"items": [], "total": 0, "page": page, "page_size": page_size}
+        _my_case_ids = select(Case.id).where(
+            or_(
+                Case.primary_counselor_id == _c.id,
+                Case.id.in_(select(CaseAssignment.case_id).where(CaseAssignment.counselor_id == _c.id)),
+            )
+        )
+        q = q.where(or_(
+            ConsultationRequest.preferred_counselor_id == _c.id,
+            ConsultationRequest.case_id.in_(_my_case_ids),
+        ))
     if status in ("new", "in_review", "converted", "archived"):
         q = q.where(ConsultationRequest.status == status)
     if search.strip():

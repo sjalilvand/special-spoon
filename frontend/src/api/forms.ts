@@ -141,3 +141,11 @@ export async function submitFormResponse(
   });
   return res.data;
 }
+
+/** فاز ۱۱۶ — پرسشنامه‌های فعال قابل‌تخصیص (کادر درمان؛ بدون نیاز به مجوز forms.manage) */
+export interface AssignableTemplate { id: string; title: string; kind: string; created_at: string | null; }
+
+export async function fetchAssignableTemplates(): Promise<AssignableTemplate[]> {
+  const res = await apiClient.get<{ items: AssignableTemplate[] }>("/form-templates/assignable");
+  return res.data.items;
+}
