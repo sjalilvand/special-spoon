@@ -59,6 +59,12 @@ class ConsultationRequest(Base):
     reception_note: Mapped[str | None] = mapped_column(Text, nullable=True)
     # فاز ۸۷ - نوع دریافت درخواست: online (رزرو سایت) | in_person (حضوری) | phone (تلفنی)
     request_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # فاز ۱۱۲ - نوع پذیرش (بند ۲ سند): آزاد | سازمانی | ارجاعی — از کانال ورود جداست
+    intake_type: Mapped[str] = mapped_column(String(20), default="open", server_default="open")
+    # فاز ۱۱۲ - سازمان معرفی‌کننده/طرف قرارداد (پذیرش سازمانی)
+    organization_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True
+    )
     contact_attempts: Mapped[int] = mapped_column(Integer, default=0)
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     referral_source: Mapped[str | None] = mapped_column(String(200), nullable=True)

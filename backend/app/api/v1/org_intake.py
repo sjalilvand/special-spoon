@@ -1,0 +1,730 @@
+"""فاز ۱۱۲ — API پذیرش سازمانی (سند فرایند پذیرش/رزرو/خدمات مشاوره).
+
+مسیرها (بند ۱۲ سند — با حفظ الگوی مسیرهای موجود):
+
+- GET/PUT ``/organizations/{org_id}/intake-policy``          — قواعد پذیرش سازمان (بند ۱۰)
+- GET  ``/organizations/{org_id}/referrals``                 — فهرست معرفی‌نامه‌ها
+- POST ``/organizations/{org_id}/referrals``                 — ثبت معرفی‌نامه + یافتن/ساخت متقاضی
+- GET  ``/organization-referrals``                           — کارتابل معرفی‌نامه‌ها (چند سازمانی)
+- GET  ``/organization-referrals/{id}``                      — جزئیات + تاریخچهٔ کنترل مدارک
+- POST ``/organization-referrals/{id}/file``                 — بارگذاری اسکن معرفی‌نامه (اسکن AV)
+- POST ``/organization-referrals/{id}/verify``               — ثبت نتیجهٔ کنترل کارت ملی/پیامک/معرفی‌نامه
+- POST ``/organization-referrals/{id}/accept``               — تأیید پذیرش سازمانی → اتصال به درخواست مشاوره
+- POST ``/organization-referrals/{id}/reject``               — رد معرفی‌نامه با ثبت علت
+- GET/POST ``/organizations/{org_id}/service-records``       — رکورد اداری خدمت ارائه‌شده
+- GET  ``/organizations/{org_id}/service-report``            — گزارش تجمیعی سازمانی (بدون محتوای بالینی)
+
+محرمانگی (بند ۱۴ سند): این ماژول فقط دادهٔ اداری حمل می‌کند؛ یادداشت
+بالینی در پرونده/جلسه می‌ماند و در گزارش سازمانی بازتاب ندارد.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timezone
+
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    UploadFile,
+)
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user
+from app.core.config import get_settings
+from app.db.session import get_db
+from app.models.consultation import ConsultationRequest
+from app.models.org_contract import Organization
+from app.models.org_intake import (
+    INTAKE_TYPES,
+    REFERRAL_METHODS,
+    SERVICE_RECORD_STATUSES,
+    VERIFY_METHODS,
+    VERIFY_RESULTS,
+    OrganizationIntakePolicy,
+    OrganizationReferral,
+    OrganizationServiceRecord,
+    ReferralVerification,
+)
+from app.models.people import Applicant
+from app.models.user import User, UserStatus
+from app.services.audit import record_audit
+from app.services import av_scan
+from app.services import object_storage as objstore
+
+router = APIRouter()
+
+WRITE_ROLES = {"SYSTEM_ADMIN", "RECEPTION", "ORG_OFFICER", "ORG_MANAGER"}
+READ_ROLES = WRITE_ROLES | {"TECHNICAL_SUPERVISOR", "FINANCE_OFFICER"}
+
+
+def _roles(actor: User) -> set[str]:
+    return {r.code for r in actor.roles}
+
+
+def _require_read(actor: User) -> None:
+    if not (_roles(actor) & READ_ROLES):
+        raise HTTPException(status_code=403, detail="دسترسی به پذیرش سازمانی مجاز نیست")
+
+
+def _require_write(actor: User) -> None:
+    if not (_roles(actor) & WRITE_ROLES):
+        raise HTTPException(status_code=403, detail="ثبت/ویرایش پذیرش سازمانی برای نقش شما مجاز نیست")
+
+
+def _org_scope_ok(actor: User, org_id: uuid.UUID) -> None:
+    """فاز ۷۴ — ایزولاسیون سازمانی: مدیر سازمان فقط سازمان خودش."""
+    roles = _roles(actor)
+    if "SYSTEM_ADMIN" in roles:
+        return
+    if actor.organization_id is not None and actor.organization_id == org_id:
+        return
+    if "ORG_MANAGER" in roles or "ORG_OFFICER" in roles:
+        raise HTTPException(status_code=403, detail="این سازمان در محدودهٔ دسترسی شما نیست")
+    # پذیرش/سایر نقش‌های مجاز به همهٔ سازمان‌ها دسترسی مرکزی دارند
+    return
+
+
+def _get_org_or_404(db: Session, org_id: uuid.UUID) -> Organization:
+    org = db.get(Organization, org_id)
+    if org is None:
+        raise HTTPException(status_code=404, detail="سازمان یافت نشد")
+    return org
+
+
+def _get_policy(db: Session, org_id: uuid.UUID) -> OrganizationIntakePolicy:
+    policy = db.scalar(select(OrganizationIntakePolicy).where(OrganizationIntakePolicy.organization_id == org_id))
+    if policy is None:
+        policy = OrganizationIntakePolicy(organization_id=org_id)
+        db.add(policy)
+        db.commit()
+        db.refresh(policy)
+    return policy
+
+
+def _referral_out(db: Session, r: OrganizationReferral) -> dict:
+    applicant = db.get(Applicant, r.applicant_id) if r.applicant_id else None
+    org = db.get(Organization, r.organization_id)
+    return {
+        "id": str(r.id),
+        "organization_id": str(r.organization_id),
+        "organization_name": org.name if org else None,
+        "applicant_id": str(r.applicant_id) if r.applicant_id else None,
+        "applicant_name": f"{applicant.first_name} {applicant.last_name}".strip() if applicant else None,
+        "applicant_national_id": applicant.national_id if applicant else None,
+        "applicant_mobile": applicant.mobile if applicant else None,
+        "consultation_request_id": str(r.consultation_request_id) if r.consultation_request_id else None,
+        "referral_no": r.referral_no,
+        "referral_date": r.referral_date.isoformat() if r.referral_date else None,
+        "valid_until": r.valid_until.isoformat() if r.valid_until else None,
+        "file_name": r.file_name,
+        "file_scan_status": r.file_scan_status,
+        "status": r.status,
+        "verify_note": r.verify_note,
+        "verified_at": r.verified_at.isoformat() if r.verified_at else None,
+        "accepted_at": r.accepted_at.isoformat() if r.accepted_at else None,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    }
+
+
+def _policy_out(p: OrganizationIntakePolicy) -> dict:
+    return {
+        "organization_id": str(p.organization_id),
+        "referral_method": p.referral_method,
+        "booking_required": p.booking_required,
+        "require_id_card": p.require_id_card,
+        "require_sms_match": p.require_sms_match,
+        "referral_validity_days": p.referral_validity_days,
+        "session_cap": p.session_cap,
+        "note": p.note,
+    }
+
+
+class PolicyIn(BaseModel):
+    referral_method: str = Field(default="paper")
+    booking_required: bool = True
+    require_id_card: bool = True
+    require_sms_match: bool = False
+    referral_validity_days: int | None = Field(default=None, ge=0, le=3650)
+    session_cap: int | None = Field(default=None, ge=0, le=1000)
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ReferralIn(BaseModel):
+    referral_no: str = Field(min_length=1, max_length=80)
+    referral_date: date | None = None
+    valid_until: date | None = None
+    # متقاضی — با کد ملی یافته یا ساخته می‌شود (بند ۱۴: جلوگیری از فرد تکراری)
+    national_id: str | None = Field(default=None, max_length=20)
+    first_name: str = Field(min_length=1, max_length=100)
+    last_name: str = Field(min_length=1, max_length=100)
+    mobile: str | None = Field(default=None, max_length=20)
+    consultation_request_id: uuid.UUID | None = None
+
+
+class VerifyIn(BaseModel):
+    method: str
+    result: str
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class RejectIn(BaseModel):
+    note: str | None = Field(default=None, max_length=1000)
+
+
+class ServiceRecordIn(BaseModel):
+    service_date: date
+    service_type: str = Field(min_length=1, max_length=100)
+    applicant_id: uuid.UUID | None = None
+    referral_id: uuid.UUID | None = None
+    consultation_request_id: uuid.UUID | None = None
+    case_id: uuid.UUID | None = None
+    counselor_id: uuid.UUID | None = None
+    service_id: uuid.UUID | None = None
+    session_no: int | None = Field(default=None, ge=1, le=1000)
+    duration_min: int | None = Field(default=None, ge=0, le=1440)
+    status: str = "done"
+    note: str | None = Field(default=None, max_length=1000)
+
+
+# ---------------------------------------------------------------- قواعد پذیرش
+@router.get("/organizations/{org_id}/intake-policy")
+def get_intake_policy_real(
+    org_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    _require_read(actor)
+    _org_scope_ok(actor, org_id)
+    _get_org_or_404(db, org_id)
+    return _policy_out(_get_policy(db, org_id))
+
+
+@router.put("/organizations/{org_id}/intake-policy")
+def put_intake_policy(
+    org_id: uuid.UUID,
+    payload: PolicyIn,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    _require_write(actor)
+    _org_scope_ok(actor, org_id)
+    _get_org_or_404(db, org_id)
+    if payload.referral_method not in REFERRAL_METHODS:
+        raise HTTPException(status_code=422, detail="روش معرفی نامعتبر است")
+    policy = _get_policy(db, org_id)
+    policy.referral_method = payload.referral_method
+    policy.booking_required = payload.booking_required
+    policy.require_id_card = payload.require_id_card
+    policy.require_sms_match = payload.require_sms_match
+    policy.referral_validity_days = payload.referral_validity_days
+    policy.session_cap = payload.session_cap
+    policy.note = payload.note
+    db.commit()
+    record_audit(
+        db,
+        action="org_intake.policy_updated",
+        actor_user_id=actor.id,
+        entity_type="organization",
+        entity_id=str(org_id),
+    )
+    return _policy_out(policy)
+
+
+# ---------------------------------------------------------------- معرفی‌نامه‌ها
+@router.get("/organizations/{org_id}/referrals")
+def list_org_referrals(
+    org_id: uuid.UUID,
+    status: str = "",
+    search: str = "",
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    _require_read(actor)
+    _org_scope_ok(actor, org_id)
+    _get_org_or_404(db, org_id)
+    q = select(OrganizationReferral).where(OrganizationReferral.organization_id == org_id)
+    if status.strip():
+        q = q.where(OrganizationReferral.status == status.strip())
+    if search.strip():
+        like = f"%{search.strip()}%"
+        q = q.where(or_(OrganizationReferral.referral_no.ilike(like), OrganizationReferral.verify_note.ilike(like)))
+    rows = db.scalars(q.order_by(OrganizationReferral.created_at.desc()).limit(500)).all()
+    return {"items": [_referral_out(db, r) for r in rows]}
+
+
+@router.get("/organization-referrals")
+def list_referrals_worklist(
+    status: str = "",
+    search: str = "",
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """کارتابل مرکزی پذیرش — همهٔ سازمان‌ها برای نقش‌های مرکزی."""
+    _require_read(actor)
+    q = select(OrganizationReferral)
+    if _roles(actor) & {"ORG_MANAGER", "ORG_OFFICER"} and "SYSTEM_ADMIN" not in _roles(actor):
+        if actor.organization_id is None:
+            return {"items": []}
+        q = q.where(OrganizationReferral.organization_id == actor.organization_id)
+    if status.strip():
+        q = q.where(OrganizationReferral.status == status.strip())
+    if search.strip():
+        like = f"%{search.strip()}%"
+        q = q.where(OrganizationReferral.referral_no.ilike(like))
+    rows = db.scalars(q.order_by(OrganizationReferral.created_at.desc()).limit(500)).all()
+    return {"items": [_referral_out(db, r) for r in rows]}
+
+
+@router.get("/organization-referrals/{referral_id}")
+def get_referral(
+    referral_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    _require_read(actor)
+    r = db.get(OrganizationReferral, referral_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="معرفی‌نامه یافت نشد")
+    _org_scope_ok(actor, r.organization_id)
+    verifications = db.scalars(
+        select(ReferralVerification)
+        .where(ReferralVerification.referral_id == r.id)
+        .order_by(ReferralVerification.checked_at.desc())
+    ).all()
+    return {
+        **_referral_out(db, r),
+        "verifications": [
+            {
+                "id": str(v.id),
+                "method": v.method,
+                "result": v.result,
+                "note": v.note,
+                "checked_by": str(v.checked_by) if v.checked_by else None,
+                "checked_at": v.checked_at.isoformat() if v.checked_at else None,
+            }
+            for v in verifications
+        ],
+    }
+
+
+def _find_or_create_applicant(db: Session, payload: ReferralIn, org_id: uuid.UUID) -> Applicant:
+    """یافتن متقاضی با کد ملی یا ساخت حساب جدید — بدون فرد تکراری (بند ۱۴)."""
+    national_id = (payload.national_id or "").strip()
+    applicant: Applicant | None = None
+    if national_id:
+        applicant = db.scalar(select(Applicant).where(Applicant.national_id == national_id))
+    if applicant is None:
+        applicant = Applicant(
+            first_name=payload.first_name.strip(),
+            last_name=payload.last_name.strip(),
+            national_id=national_id or None,
+            mobile=(payload.mobile or "").strip() or None,
+            organization_id=org_id,
+            status="active",
+            record_source="manual",
+        )
+        db.add(applicant)
+        db.flush()
+    else:
+        # اتصال به سازمان معرفی‌کننده اگر خالی است + بروزرسانی موبایل
+        if applicant.organization_id is None:
+            applicant.organization_id = org_id
+        if payload.mobile and applicant.mobile != payload.mobile.strip():
+            applicant.mobile = payload.mobile.strip()
+        db.flush()
+    return applicant
+
+
+@router.post("/organizations/{org_id}/referrals", status_code=201)
+def create_referral(
+    org_id: uuid.UUID,
+    payload: ReferralIn,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    _require_write(actor)
+    _org_scope_ok(actor, org_id)
+    _get_org_or_404(db, org_id)
+
+    # هشدار ثبت دوبارهٔ شمارهٔ معرفی‌نامه (بند ۱۴ سند) → خطای ۴۰۹
+    dup = db.scalar(
+        select(OrganizationReferral).where(
+            OrganizationReferral.organization_id == org_id,
+            OrganizationReferral.referral_no == payload.referral_no.strip(),
+        )
+    )
+    if dup is not None:
+        raise HTTPException(status_code=409, detail="این شمارهٔ معرفی‌نامه قبلاً در همین سازمان ثبت شده است")
+
+    applicant = _find_or_create_applicant(db, payload, org_id)
+
+    cr_id = None
+    if payload.consultation_request_id is not None:
+        cr = db.get(ConsultationRequest, payload.consultation_request_id)
+        if cr is None:
+            raise HTTPException(status_code=404, detail="درخواست مشاورهٔ مرجع یافت نشد")
+        cr_id = cr.id
+        if cr.organization_id is None:
+            cr.organization_id = org_id
+        if cr.intake_type == "open":
+            cr.intake_type = "organizational"
+
+    r = OrganizationReferral(
+        organization_id=org_id,
+        applicant_id=applicant.id,
+        consultation_request_id=cr_id,
+        referral_no=payload.referral_no.strip(),
+        referral_date=payload.referral_date,
+        valid_until=payload.valid_until,
+        status="pending",
+        created_by=actor.id,
+    )
+    db.add(r)
+    db.commit()
+    db.refresh(r)
+    record_audit(
+        db,
+        action="org_intake.referral_created",
+        actor_user_id=actor.id,
+        entity_type="organization_referral",
+        entity_id=str(r.id),
+        detail={"org": str(org_id), "no": r.referral_no},
+    )
+    return _referral_out(db, r)
+
+
+@router.post("/organization-referrals/{referral_id}/file")
+def upload_referral_file(
+    referral_id: uuid.UUID,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """بارگذاری اسکن معرفی‌نامه — ذخیره‌سازی امن + اسکن AV (بند ۱۴ سند)."""
+    _require_write(actor)
+    r = db.get(OrganizationReferral, referral_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="معرفی‌نامه یافت نشد")
+    _org_scope_ok(actor, r.organization_id)
+
+    data = file.file.read()
+    if not data:
+        raise HTTPException(status_code=422, detail="فایل خالی است")
+    if len(data) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="حجم فایل بیش از ۱۵ مگابایت است")
+    settings = get_settings()
+    mime = (file.content_type or "application/octet-stream").split(";")[0].strip()
+    name = (file.filename or "معرفی‌نامه")[:255]
+    allowed = settings.allowed_mime_list
+    scan = av_scan.scan_bytes(name, mime, data, allowed)
+    if scan.status != "clean":
+        raise HTTPException(
+            status_code=422,
+            detail=f"فایل از نظر امنیتی تأیید نشد ({scan.status}): {scan.detail}",
+        )
+    provider, storage_key, sha, _fallback = objstore.store(data, settings)
+    r.file_path = storage_key
+    r.file_name = name
+    r.file_size = len(data)
+    r.file_scan_status = scan.status
+    db.commit()
+    record_audit(
+        db,
+        action="org_intake.referral_file_uploaded",
+        actor_user_id=actor.id,
+        entity_type="organization_referral",
+        entity_id=str(r.id),
+        detail={"sha256": sha[:16], "scan": scan.status, "storage": provider},
+    )
+    return {"ok": True, "file_name": r.file_name, "file_scan_status": r.file_scan_status}
+
+
+@router.post("/organization-referrals/{referral_id}/verify")
+def verify_referral(
+    referral_id: uuid.UUID,
+    payload: VerifyIn,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """ثبت نتیجهٔ کنترل مدارک (بند ۶ـ۲) — مغایرت، پذیرش را مسدود می‌کند."""
+    _require_write(actor)
+    r = db.get(OrganizationReferral, referral_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="معرفی‌نامه یافت نشد")
+    _org_scope_ok(actor, r.organization_id)
+    if r.status in ("accepted", "rejected", "cancelled"):
+        raise HTTPException(status_code=409, detail="این معرفی‌نامه در وضعیت پایانی است و قابل کنترل نیست")
+    if payload.method not in VERIFY_METHODS:
+        raise HTTPException(status_code=422, detail="روش کنترل نامعتبر است (id_card | sms | letter)")
+    if payload.result not in VERIFY_RESULTS:
+        raise HTTPException(status_code=422, detail="نتیجهٔ کنترل نامعتبر است (match | mismatch | pending)")
+
+    v = ReferralVerification(
+        referral_id=r.id,
+        method=payload.method,
+        result=payload.result,
+        note=payload.note,
+        checked_by=actor.id,
+    )
+    db.add(v)
+    if payload.result == "mismatch":
+        # بند ۶ـ۲: در صورت مغایرت کد ملی یا مشخصات کلیدی، پذیرش مسدود و
+        # درخواست به وضعیت «نیازمند بررسی مغایرت» می‌رود
+        r.status = "mismatch"
+        r.verify_note = payload.note
+        r.verified_by = actor.id
+        r.verified_at = datetime.now(timezone.utc)
+    elif payload.result == "match":
+        r.status = "verified"
+        r.verify_note = payload.note
+        r.verified_by = actor.id
+        r.verified_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(r)
+    record_audit(
+        db,
+        action="org_intake.referral_verified",
+        actor_user_id=actor.id,
+        entity_type="organization_referral",
+        entity_id=str(r.id),
+        detail={"method": payload.method, "result": payload.result, "to": r.status},
+    )
+    return _referral_out(db, r)
+
+
+@router.post("/organization-referrals/{referral_id}/accept")
+def accept_referral(
+    referral_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """تأیید پذیرش سازمانی — فقط پس از کنترل‌های الزامی قواعد سازمان (بند ۶ـ۲)."""
+    _require_write(actor)
+    r = db.get(OrganizationReferral, referral_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="معرفی‌نامه یافت نشد")
+    _org_scope_ok(actor, r.organization_id)
+    if r.status == "accepted":
+        return _referral_out(db, r)  # idempotent
+    if r.status == "mismatch":
+        raise HTTPException(status_code=409, detail="مغایرت مدارک ثبت شده است؛ پذیرش مسدود است — به مدیر پذیرش ارجاع دهید")
+    if r.status != "verified":
+        raise HTTPException(status_code=409, detail="پذیرش فقط پس از کنترل موفق مدارک ممکن است")
+
+    policy = _get_policy(db, r.organization_id)
+    verifications = db.scalars(select(ReferralVerification).where(ReferralVerification.referral_id == r.id)).all()
+    results = {(v.method, v.result) for v in verifications}
+    # کنترل‌های الزامی طبق قواعد سازمان (بند ۱۰)
+    if policy.require_id_card and ("id_card", "match") not in results:
+        raise HTTPException(status_code=409, detail="طبق قواعد سازمان، کنترل کارت ملی (تطبیق) الزامی است")
+    if policy.require_sms_match and ("sms", "match") not in results:
+        raise HTTPException(status_code=409, detail="طبق قواعد سازمان، تطبیق پیامک معرفی/تأیید الزامی است")
+    # policy.booking_required در سطح نوبت‌دهی (appointments) اعمال می‌شود؛
+    # در این مرحله درخواست سازمانی به‌طور خودکار ساخته/اتصال داده می‌شود تا
+    # زنجیرهٔ «معرفی‌نامه ← درخواست ← نوبت» کامل بماند.
+    if r.valid_until is not None and r.valid_until < date.today():
+        raise HTTPException(status_code=409, detail="اعتبار معرفی‌نامه به پایان رسیده است")
+
+    # اتصال به درخواست مشاوره — ساخت در صورت نبود (بند ۶ و ۱۱ سند)
+    cr = db.get(ConsultationRequest, r.consultation_request_id) if r.consultation_request_id else None
+    if cr is None:
+        applicant = db.get(Applicant, r.applicant_id) if r.applicant_id else None
+        cr = ConsultationRequest(
+            full_name=f"{applicant.first_name} {applicant.last_name}".strip() if applicant else r.referral_no,
+            mobile=(applicant.mobile or "")[:20] if applicant else "",
+            topic="پذیرش سازمانی",
+            message=f"معرفی‌نامهٔ سازمانی شمارهٔ {r.referral_no}",
+            status="new",
+            intake_type="organizational",
+            organization_id=r.organization_id,
+            request_type="in_person",
+        )
+        db.add(cr)
+        db.flush()
+        r.consultation_request_id = cr.id
+    else:
+        if cr.organization_id is None:
+            cr.organization_id = r.organization_id
+        if cr.intake_type == "open":
+            cr.intake_type = "organizational"
+
+    r.status = "accepted"
+    r.accepted_by = actor.id
+    r.accepted_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(r)
+    record_audit(
+        db,
+        action="org_intake.referral_accepted",
+        actor_user_id=actor.id,
+        entity_type="organization_referral",
+        entity_id=str(r.id),
+        detail={"consultation_request_id": str(r.consultation_request_id)},
+    )
+    return _referral_out(db, r)
+
+
+@router.post("/organization-referrals/{referral_id}/reject")
+def reject_referral(
+    referral_id: uuid.UUID,
+    payload: RejectIn,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    _require_write(actor)
+    r = db.get(OrganizationReferral, referral_id)
+    if r is None:
+        raise HTTPException(status_code=404, detail="معرفی‌نامه یافت نشد")
+    _org_scope_ok(actor, r.organization_id)
+    if r.status == "accepted":
+        raise HTTPException(status_code=409, detail="معرفی‌نامهٔ پذیرفته‌شده قابل رد نیست")
+    r.status = "rejected"
+    r.verify_note = payload.note
+    db.commit()
+    record_audit(
+        db,
+        action="org_intake.referral_rejected",
+        actor_user_id=actor.id,
+        entity_type="organization_referral",
+        entity_id=str(r.id),
+        detail={"note": payload.note},
+    )
+    return _referral_out(db, r)
+
+
+# ---------------------------------------------------------------- رکورد خدمت
+@router.get("/organizations/{org_id}/service-records")
+def list_service_records(
+    org_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    _require_read(actor)
+    _org_scope_ok(actor, org_id)
+    _get_org_or_404(db, org_id)
+    rows = db.scalars(
+        select(OrganizationServiceRecord)
+        .where(OrganizationServiceRecord.organization_id == org_id)
+        .order_by(OrganizationServiceRecord.service_date.desc(), OrganizationServiceRecord.created_at.desc())
+        .limit(500)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(s.id),
+                "service_date": s.service_date.isoformat(),
+                "service_type": s.service_type,
+                "session_no": s.session_no,
+                "duration_min": s.duration_min,
+                "status": s.status,
+                "note": s.note,
+                "applicant_id": str(s.applicant_id) if s.applicant_id else None,
+                "referral_id": str(s.referral_id) if s.referral_id else None,
+                "consultation_request_id": str(s.consultation_request_id) if s.consultation_request_id else None,
+                "counselor_id": str(s.counselor_id) if s.counselor_id else None,
+            }
+            for s in rows
+        ]
+    }
+
+
+@router.post("/organizations/{org_id}/service-records", status_code=201)
+def create_service_record(
+    org_id: uuid.UUID,
+    payload: ServiceRecordIn,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    _require_write(actor)
+    _org_scope_ok(actor, org_id)
+    _get_org_or_404(db, org_id)
+    if payload.status not in SERVICE_RECORD_STATUSES:
+        raise HTTPException(status_code=422, detail="وضعیت خدمت نامعتبر است (done | cancelled | no_show)")
+    s = OrganizationServiceRecord(
+        organization_id=org_id,
+        applicant_id=payload.applicant_id,
+        referral_id=payload.referral_id,
+        consultation_request_id=payload.consultation_request_id,
+        case_id=payload.case_id,
+        counselor_id=payload.counselor_id,
+        service_id=payload.service_id,
+        service_date=payload.service_date,
+        service_type=payload.service_type.strip(),
+        session_no=payload.session_no,
+        duration_min=payload.duration_min,
+        status=payload.status,
+        note=payload.note,
+        created_by=actor.id,
+    )
+    db.add(s)
+    db.commit()
+    db.refresh(s)
+    record_audit(
+        db,
+        action="org_intake.service_record_created",
+        actor_user_id=actor.id,
+        entity_type="organization_service_record",
+        entity_id=str(s.id),
+        detail={"org": str(org_id), "type": s.service_type, "status": s.status},
+    )
+    return {"id": str(s.id), "status": s.status}
+
+
+@router.get("/organizations/{org_id}/service-report")
+def service_report(
+    org_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """گزارش تجمیعی خدمات سازمان — فقط دادهٔ اداری، بدون محتوای بالینی (بند ۱۵)."""
+    _require_read(actor)
+    _org_scope_ok(actor, org_id)
+    _get_org_or_404(db, org_id)
+
+    ref_status = dict(
+        db.execute(
+            select(OrganizationReferral.status, func.count())
+            .where(OrganizationReferral.organization_id == org_id)
+            .group_by(OrganizationReferral.status)
+        ).all()
+    )
+    svc_status = dict(
+        db.execute(
+            select(OrganizationServiceRecord.status, func.count())
+            .where(OrganizationServiceRecord.organization_id == org_id)
+            .group_by(OrganizationServiceRecord.status)
+        ).all()
+    )
+    svc_type = dict(
+        db.execute(
+            select(OrganizationServiceRecord.service_type, func.count())
+            .where(OrganizationServiceRecord.organization_id == org_id)
+            .group_by(OrganizationServiceRecord.service_type)
+        ).all()
+    )
+    distinct_applicants = db.scalar(
+        select(func.count(func.distinct(OrganizationServiceRecord.applicant_id))).where(
+            OrganizationServiceRecord.organization_id == org_id
+        )
+    ) or 0
+    total_sessions = db.scalar(
+        select(func.count()).where(
+            OrganizationServiceRecord.organization_id == org_id,
+            OrganizationServiceRecord.status == "done",
+        )
+    ) or 0
+    org = db.get(Organization, org_id)
+    return {
+        "organization": {"id": str(org_id), "name": org.name, "slug": org.slug},
+        "referrals_by_status": {k: int(v) for k, v in ref_status.items()},
+        "service_records_by_status": {k: int(v) for k, v in svc_status.items()},
+        "service_records_by_type": {k: int(v) for k, v in svc_type.items()},
+        "distinct_recipients": int(distinct_applicants),
+        "completed_sessions": int(total_sessions),
+        # یادآوری محرمانگی — خروجی سازمانی محتوای بالینی ندارد
+        "clinical_note": "این گزارش فقط دادهٔ اداری است؛ محتوای بالینی در آن افشا نمی‌شود.",
+    }

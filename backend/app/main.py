@@ -47,6 +47,7 @@ from app.api.v1.notifications import router as notifications_router
 from app.api.v1.org import router as org_router
 from app.api.v1.organizations import router as organizations_router
 from app.api.v1.org_programs import router as org_programs_router
+from app.api.v1.org_intake import router as org_intake_router
 from app.api.v1.org_exam_results import router as org_exam_results_router
 from app.api.v1.payments import router as payments_router
 from app.api.v1.provinces import router as provinces_router
@@ -144,6 +145,8 @@ _ROUTERS: list[tuple[object, list[str] | None]] = [
     (topics_router, None),
     (organizations_router, None),
     (org_programs_router, None),
+    # فاز ۱۱۲: پذیرش سازمانی — قواعد پذیرش، معرفی‌نامه، کنترل مدارک، رکورد خدمت
+    (org_intake_router, None),
     # فاز ۷۴: آزمون‌های برگزارشده سازمانی (اسکوپ مدیر سازمان)
     (org_exam_results_router, None),
     (counselors_router, None),

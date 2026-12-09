@@ -160,6 +160,10 @@ MENU_GROUPS: list[dict] = [
             # آزمون‌های سازمان خودش را می‌بیند (اسکوپ users.organization_id)
             MenuEntry(key="org-exam-results", title="آزمون‌های برگزارشده سازمانی",
                       path="/org-exam-results", prefixes=["/org-exam-results"]),
+            # فاز ۱۱۲: پذیرش سازمانی — قواعد پذیرش، معرفی‌نامه‌ها و گزارش خدمات
+            MenuEntry(key="org-intake", title="پذیرش سازمانی",
+                      path="/org-intake",
+                      prefixes=["/org-intake", "/organization-referrals"]),
             MenuEntry(key="counselors", title="مشاوران", path="/counselors",
                       prefixes=["/counselors"],
                       # فاز ۷۴: روزها/ساعت‌های مشاورهٔ خود مشاور (کارتابل خودش)

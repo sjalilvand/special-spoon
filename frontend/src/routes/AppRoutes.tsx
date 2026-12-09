@@ -50,6 +50,7 @@ const OrganizationsPage = lazyRetry(() => import("../pages/OrganizationsPage"));
 const OrgProgramsPage = lazyRetry(() => import("../pages/OrgProgramsPage"));
 const OrgProgramWorkdeskPage = lazyRetry(() => import("../pages/OrgProgramWorkdeskPage"));
 const OrgExamResultsPage = lazyRetry(() => import("../pages/OrgExamResultsPage"));
+const OrgIntakePage = lazyRetry(() => import("../pages/OrgIntakePage"));
 const LearningPage = lazyRetry(() => import("../pages/LearningPage"));
 const IntegrationsPage = lazyRetry(() => import("../pages/IntegrationsPage"));
 const MyAssessmentsPage = lazyRetry(() => import("../pages/MyAssessmentsPage"));
@@ -194,6 +195,12 @@ export default function AppRoutes() {
         </ProtectedRoute>
       } />
       {/* فاز ۵۸ - پنل آزمون‌های سازمانی: فهرست برنامه‌ها + کارتابل */}
+      {/* فاز ۱۱۲ — پذیرش سازمانی: قواعد پذیرش، معرفی‌نامه‌ها و گزارش خدمات */}
+      <Route path="/org-intake" element={
+        <ProtectedRoute roles={["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "ORG_OFFICER", "TECHNICAL_SUPERVISOR", "FINANCE_OFFICER"]}>
+          <Layout><OrgIntakePage /></Layout>
+        </ProtectedRoute>
+      } />
       <Route path="/org-programs" element={
         <ProtectedRoute roles={["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR", "APPLICANT"]}>
           <Layout><OrgProgramsPage /></Layout>
