@@ -136,6 +136,8 @@ export const NAV_GROUPS: NavGroup[] = [
     icon: <CorporateFareRoundedIcon />,
     items: [
       { label: "سازمان‌ها", code: "B21", path: "/organizations", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR"], menuKey: "organizations", icon: <CorporateFareRoundedIcon /> },
+      // فاز ۱۱۲: پذیرش سازمانی — قواعد پذیرش، معرفی‌نامه‌ها و گزارش خدمات
+      { label: "پذیرش سازمانی", path: "/org-intake", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "ORG_OFFICER", "TECHNICAL_SUPERVISOR", "FINANCE_OFFICER"], menuKey: "org-intake", icon: <Badge /> },
       // فاز ۵۸: پنل آزمون‌های سازمانی — برنامهٔ ارزیابی + کارتابل سازمان
       { label: "آزمون‌های سازمانی", path: "/org-programs", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR", "APPLICANT"], menuKey: "org-programs", icon: <AssignmentTurnedInRoundedIcon /> },
       // فاز ۷۴: نتایج آزمون‌های برگزارشدهٔ سازمان‌ها — مدیر سازمان فقط سازمان خودش
