@@ -307,6 +307,12 @@ export function errDetail(e: unknown): string {
   const body = anyE?.response?.data;
   const status = anyE?.response?.status;
 
+  // فاز ۱۲۲ — گزارش میدانی: مدیر در «حالت مشاهده» (impersonate) اکشن تغییردهنده
+  // می‌زند و ۴۰۳ خام («دسترسی مجاز نیست») گمراه‌کننده است؛ ریشه را همان‌جا توضیح بده
+  if (status === 403 && readImpersonation()) {
+    return "این عملیات در «حالت مشاهده» مجاز نیست — برای انجام تغییرات، ابتدا از نوار نارنجی بالای صفحه به حساب مدیر برگردید";
+  }
+
   // پاکت v2: errors: [{code, message, details?}]
   if (body && typeof body === "object" && Array.isArray((body as EnvelopeBody).errors)) {
     const errs = ((body as EnvelopeBody).errors ?? []) as { code?: string; message?: string }[];

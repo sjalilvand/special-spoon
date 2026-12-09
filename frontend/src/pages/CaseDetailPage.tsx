@@ -20,6 +20,7 @@ import CaseAssessments from "../components/CaseAssessments";
 import CaseAppointments from "../components/CaseAppointments";
 import CaseSessionTools from "../components/CaseSessionTools";
 import CaseSessions from "../components/CaseSessions";
+import CaseOrgReferralCard from "../components/CaseOrgReferralCard";
 import CaseRecommendations from "../components/CaseRecommendations";
 import CaseFiles from "../components/CaseFiles";
 import CasePsychAttempts from "../components/CasePsychAttempts";
@@ -194,6 +195,8 @@ export default function CaseDetailPage() {
       {/* فاز ۱۱۴ — ابزار جلسه: گرفتن آزمون توسط مشاور + نظرسنجی رضایت */}
       <CaseSessionTools caseId={c.id} />
       <CaseAppointments caseId={c.id} />
+      {/* فاز ۱۱۲ — معرفی‌نامهٔ سازمانی مرتبط با پرونده (کوپن جلسه/آزمون) */}
+      <CaseOrgReferralCard caseId={c.id} />
       <CaseSessions caseId={c.id} />
       <CaseRecommendations caseId={c.id} />
       {editOpen && <EditDialog caseData={c} onClose={() => setEditOpen(false)} />}

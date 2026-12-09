@@ -178,7 +178,8 @@ class Applicant(Base):
     __tablename__ = "applicants"
     __table_args__ = (
         CheckConstraint("status IN ('active','inactive','archived')", name="ck_applicants_status"),
-        CheckConstraint("record_source IN ('manual','excel')", name="ck_applicants_source"),
+        # فاز ۱۱۲ — org_voucher: متقاضیِ ثبت‌شده از معرفی‌نامهٔ سازمانی
+        CheckConstraint("record_source IN ('manual','excel','org_voucher')", name="ck_applicants_source"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)

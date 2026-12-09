@@ -50,6 +50,7 @@ const OrganizationsPage = lazyRetry(() => import("../pages/OrganizationsPage"));
 const OrgProgramsPage = lazyRetry(() => import("../pages/OrgProgramsPage"));
 const OrgProgramWorkdeskPage = lazyRetry(() => import("../pages/OrgProgramWorkdeskPage"));
 const OrgExamResultsPage = lazyRetry(() => import("../pages/OrgExamResultsPage"));
+const OrgReferralsPage = lazyRetry(() => import("../pages/OrgReferralsPage"));
 const OrgIntakePage = lazyRetry(() => import("../pages/OrgIntakePage"));
 const LearningPage = lazyRetry(() => import("../pages/LearningPage"));
 const IntegrationsPage = lazyRetry(() => import("../pages/IntegrationsPage"));
@@ -332,6 +333,12 @@ export default function AppRoutes() {
       <Route path="/consultation-requests" element={
         <ProtectedRoute roles={["ORG_MANAGER", "RECEPTION", "SYSTEM_ADMIN", "COUNSELOR"]}>
           <Layout><ConsultationRequestsPage /></Layout>
+        </ProtectedRoute>
+      } />
+      {/* فاز ۱۱۲ — معرفی‌نامه‌های سازمانی (کوپن سهمیهٔ جلسه/آزمون) */}
+      <Route path="/org-referrals" element={
+        <ProtectedRoute roles={["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR"]}>
+          <Layout><OrgReferralsPage /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/cases" element={

@@ -8,6 +8,7 @@ import {
   useMediaQuery, useTheme,
 } from "@mui/material";
 import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
+import ConfirmationNumberRoundedIcon from "@mui/icons-material/ConfirmationNumberRounded";
 import PersonAddAltRoundedIcon from "@mui/icons-material/PersonAddAltRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import ExpandLessRoundedIcon from "@mui/icons-material/ExpandLessRounded";
@@ -138,6 +139,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "سازمان‌ها", code: "B21", path: "/organizations", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR"], menuKey: "organizations", icon: <CorporateFareRoundedIcon /> },
       // فاز ۱۱۲: پذیرش سازمانی — قواعد پذیرش، معرفی‌نامه‌ها و گزارش خدمات
       { label: "پذیرش سازمانی", path: "/org-intake", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "ORG_OFFICER", "TECHNICAL_SUPERVISOR", "FINANCE_OFFICER"], menuKey: "org-intake", icon: <Badge /> },
+      // فاز ۱۱۲: معرفی‌نامه‌های سازمانی — کوپن سهمیهٔ جلسه/آزمون و تسویه
+      { label: "معرفی‌نامه‌های سازمانی", path: "/org-referrals", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR"], menuKey: "org-referrals", icon: <ConfirmationNumberRoundedIcon /> },
       // فاز ۵۸: پنل آزمون‌های سازمانی — برنامهٔ ارزیابی + کارتابل سازمان
       { label: "آزمون‌های سازمانی", path: "/org-programs", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR", "APPLICANT"], menuKey: "org-programs", icon: <AssignmentTurnedInRoundedIcon /> },
       // فاز ۷۴: نتایج آزمون‌های برگزارشدهٔ سازمان‌ها — مدیر سازمان فقط سازمان خودش

@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { errDetail } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
+import { readImpersonation } from "../auth/impersonation";
 import {
   CONSULT_PAYMENT_META, CONSULT_STATUS_META, ORG_INTAKE_META, SESSION_TYPE_LABEL,
   createManualConsultationRequest,
@@ -36,6 +37,8 @@ export default function ConsultationRequestsPage() {
   const canCreate =
     roles.includes("ORG_MANAGER") || roles.includes("RECEPTION") || roles.includes("COUNSELOR")
     || roles.includes("SYSTEM_ADMIN");
+  // فاز ۱۲۲ — «حالت مشاهده» (مشاهدهٔ سامانه با هویت کاربر دیگر): تغییرات ممنوع
+  const isViewMode = !!readImpersonation();
 
   const [page, setPage] = useState(0);
   const [status, setStatus] = useState("");
@@ -108,7 +111,8 @@ export default function ConsultationRequestsPage() {
             {data?.items.map((row) => {
               const m = CONSULT_STATUS_META[row.status] ?? { label: row.status, color: "default" as const };
               // فاز ۱۱۹ — P1-02: وضعیت‌های قابل تبدیل به پرونده (هم‌راستا با CONVERTIBLE بک‌اند)
-              const canConvert = (["new", "in_review", "needs_info", "accepted", "assignment_pending"].includes(row.status)) && canCreate;
+              // فاز ۱۲۲ — در «حالت مشاهده» (impersonate) تبدیل ممکن نیست؛ دکمه غیرفعال تا ۴۰۳ گمراه‌کننده ندهد
+              const canConvert = (["new", "in_review", "needs_info", "accepted", "assignment_pending"].includes(row.status)) && canCreate && !isViewMode;
               return (
                 <TableRow key={row.id}>
                   <TableCell>
@@ -186,6 +190,12 @@ export default function ConsultationRequestsPage() {
                         <Button size="small" variant="outlined" onClick={() => setConvertRow(row)}>
                           تبدیل
                         </Button>
+                      )}
+                      {/* فاز ۱۲۲ — در حالت مشاهده تبدیل مجاز نیست؛ راهنمای برگشت به حساب مدیر */}
+                      {!canConvert && isViewMode && canCreate && (
+                        <Typography variant="caption" color="text.secondary">
+                          تبدیل در حالت مشاهده غیرفعال است
+                        </Typography>
                       )}
                       <Button size="small" onClick={() => setFollowRow(row)}>پیگیری</Button>
                       <Button size="small" variant="outlined" onClick={() => setIntakeRow(row)}>
