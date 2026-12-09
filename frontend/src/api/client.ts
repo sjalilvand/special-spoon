@@ -224,6 +224,25 @@ apiClient.interceptors.response.use(unwrapEnvelope, async (error: AxiosError) =>
     return Promise.reject(error);
   }
 
+  // فاز ۱۱۷ — WAF/CDN پارس‌پک گاهی درخواست‌های مجاز را با ۴۰۳ و صفحهٔ HTML
+  // «Upstream Error» مسدود می‌کند (مثلاً فهرست سازمان‌ها در دیالوگ تشکیل پرونده).
+  // تشخیص: بدنهٔ HTML با عبارت Upstream Error → یک تلاش دوباره با تأخیر.
+  const wafBody =
+    error.response?.status === 403 &&
+    typeof error.response?.data === "string" &&
+    (error.response.data as string).includes("Upstream Error");
+  if (
+    wafBody &&
+    original &&
+    !original._retry &&
+    (original._netTries ?? 0) < 2
+  ) {
+    original._retry = true;
+    original._netTries = (original._netTries ?? 0) + 1;
+    await new Promise((r) => setTimeout(r, 900));
+    return apiClient(original);
+  }
+
   const shouldTryRefresh =
     error.response?.status === 401 &&
     original &&

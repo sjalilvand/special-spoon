@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type FocusEvent, type MouseEvent } from "react";
-import { Box, Popover, TextField, Typography } from "@mui/material";
+import { Box, Paper, TextField, Typography } from "@mui/material";
 import { Calendar } from "react-multi-date-picker";
 import persian from "react-date-object/calendars/persian";
 import persian_fa from "react-date-object/locales/persian_fa";
@@ -15,9 +15,10 @@ import DateObject from "react-date-object";
  *    ذخیره می‌کرد → تاریخ‌های ~۵۷۸ سال در آینده در پایگاه‌داده. حالا DateObject
  *    شمسی با toDate() به تاریخ میلادی واقعی تبدیل می‌شود.
  *
- * فاز ۶۲ — رفع بریده‌شدن تقویم در دیالوگ‌ها:
+ * فاز ۱۱۷ — پنل تقویم با مختصات fixed محاسبه‌شده از مستطیل فیلد (معادل رفتار
+ * پرتال‌شدهٔ فاز ۶۲، ولی هرگز از لنگر جدا نمی‌شود و کلامپ در دید است):
  * پنل تقویم به‌جای رندر مطلق داخل ظرف فیلد (که توسط overflow دیالوگ بریده
- * می‌شد) داخل MUI Popover با Portal به body رندر می‌شود؛ نتیجه: تقویم کامل
+ * می‌شد) با getBoundingClientRect زیر فیلد رندر می‌شود؛ نتیجه: تقویم کامل
  * (سرصفحهٔ سال + ناوبری ماه) همیشه دیده می‌شود و با لبهٔ دیالوگ برخورد نمی‌کند.
  */
 
@@ -71,7 +72,7 @@ function jalaliDisplayText(iso: string | undefined | null): string {
 // فاز ۴۹: فیلد تاریخ تمام‌عرض با minWidth صفر — در گرید/فرم باریک دیگر
 // از کادر بیرون نمی‌زند (رفع سرریز تاریخ انقضا در مدارک مشاور و ...)
 // فاز ۵۹: تبدیل درست میلادی↔شمسی + نمایش placeholder شمسی
-// فاز ۶۲: تقویم در Popover پرتال‌شده — هیچ‌گاه در دیالوگ بریده نمی‌شود
+// فاز ۶۲/۱۱۷: تقویم کامل — هیچ‌گاه در دیالوگ بریده یا جدا نمی‌شود
 export default function JalaliDateField({
   label, value, onChange, required = false,
 }: {
@@ -93,9 +94,26 @@ export default function JalaliDateField({
   const closedAtRef = useRef(0);
   const display = useMemo(() => jalaliDisplayText(typeof value === "string" ? value : undefined), [value]);
 
+  // فاز ۱۱۷ — ضد «تقویم در پایین صفحه»: به‌جای MUI Popover (که در دیالوگ‌های
+  // بلند/اسکرول‌دار گاهی از لنگر جدا و بیرون از دید رندر می‌شد)، مستطیل فیلد با
+  // getBoundingClientRect خوانده می‌شود و پنل تقویم با position:fixed دقیقاً
+  // زیر فیلد — با گیرهٔ چپ و سقفِ کلامپ‌شده در دید — قرار می‌گیرد؛ اگر فاصله تا
+  // پایین صفحه کم باشد، به‌صورت رو به بالا باز می‌شود. پنل هیچ‌گاه از فیلد جدا نیست.
+  const [panelPos, setPanelPos] = useState<{ left: number; top: number } | null>(null);
+
   const openPicker = (e: FocusEvent<HTMLElement> | MouseEvent<HTMLElement>) => {
     if (Date.now() - closedAtRef.current < 400) return; // چرخهٔ باز/بستن شکسته می‌شود
-    setAnchor(e.currentTarget);
+    const el = e.currentTarget as HTMLElement;
+    const r = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const width = Math.max(r.width, 300);
+    const panelH = 430;
+    const left = Math.max(8, Math.min(r.right - width, vw - width - 8));
+    const flipUp = vh - r.bottom < panelH + 12 && r.top > panelH + 12;
+    const top = flipUp ? Math.max(8, r.top - panelH - 6) : Math.min(r.bottom + 6, vh - panelH - 8);
+    setPanelPos({ left, top });
+    setAnchor(el);
   };
 
   return (
@@ -117,35 +135,46 @@ export default function JalaliDateField({
         }}
         inputProps={{ readOnly: true, "aria-label": label }}
       />
-      <Popover
-        open={!!anchor}
-        anchorEl={anchor}
-        onClose={() => {
-          closedAtRef.current = Date.now();
-          setAnchor(null);
-        }}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
-        slotProps={{ paper: { elevation: 8, sx: { mt: 0.5, borderRadius: 2 } } }}
-        // فاز ۸۷ — رفع قفل‌شدن فرم بعد از انتخاب تاریخ:
-        disableRestoreFocus
-        disableAutoFocus
-        disableEnforceFocus
-        // بالای دیالوگ‌ها (z-index پیش‌فرض دیالوگ = 1300)
-        sx={{ zIndex: 1500 }}
-      >
-        <Box sx={{ direction: "rtl", "& .rmdp-wrapper": { width: "100%" } }}>
-          <Calendar
-            value={isoToJalaliObject(value) || undefined}
-            onChange={(d) => {
-              onChange(safeJalaliToIso(d));
+      {anchor && panelPos && (
+        <>
+          {/* لایهٔ بستن با کلیک بیرون */}
+          <Box
+            onClick={() => {
+              closedAtRef.current = Date.now();
               setAnchor(null);
+              setPanelPos(null);
             }}
-            calendar={persian}
-            locale={persian_fa}
+            sx={{ position: "fixed", inset: 0, zIndex: 1499 }}
           />
-        </Box>
-      </Popover>
+          {/* پنل تقویم — fixed روی مختصات فیلد، گیرهٔ چپ، کلامپ در دید */}
+          <Paper
+            elevation={8}
+            sx={{
+              position: "fixed",
+              left: panelPos.left,
+              top: panelPos.top,
+              zIndex: 1500, // بالای دیالوگ‌ها (z-index پیش‌فرض دیالوگ = 1300)
+              maxHeight: 430,
+              overflowY: "auto",
+              borderRadius: 2,
+              direction: "rtl",
+              "& .rmdp-wrapper": { width: "100%" },
+            }}
+          >
+            <Calendar
+              value={isoToJalaliObject(value) || undefined}
+              onChange={(d) => {
+                onChange(safeJalaliToIso(d));
+                closedAtRef.current = Date.now();
+                setAnchor(null);
+                setPanelPos(null);
+              }}
+              calendar={persian}
+              locale={persian_fa}
+            />
+          </Paper>
+        </>
+      )}
     </Box>
   );
 }

@@ -49,6 +49,8 @@ import {
   fetchOrgReferrals,
   fetchReferral,
   fetchServiceRecords,
+  exportServiceRecordsXlsx,
+  serviceLetterUrl,
   fetchServiceReport,
   rejectReferral,
   saveIntakePolicy,
@@ -268,8 +270,16 @@ export default function OrgIntakePage() {
       {orgId && tab === 2 && (
         <Stack spacing={2}>
           <ReportSummary report={reportQ.data} loading={reportQ.isLoading} error={reportQ.error} onRetry={() => reportQ.refetch()} />
-          <Box>
+          <Box sx={{ display: "flex", gap: 1, flexWrap: "wrap" }}>
             <Button variant="contained" onClick={() => setServiceOpen(true)}>ثبت خدمت ارائه‌شده</Button>
+            {/* فاز ۱۱۷ — خروجی اکسل و مکاتبهٔ اداری */}
+            <Button variant="outlined" onClick={() => exportServiceRecordsXlsx(orgId)}>
+              خروجی اکسل
+            </Button>
+            <Button variant="outlined" color="secondary"
+              onClick={() => window.open(serviceLetterUrl(orgId), "_blank")}>
+              مکاتبهٔ اداری
+            </Button>
           </Box>
           <ServiceRecordsTable rows={serviceQ.data ?? []} loading={serviceQ.isLoading} error={serviceQ.error} onRetry={() => serviceQ.refetch()} />
         </Stack>
@@ -924,6 +934,9 @@ function ServiceRecordsTable({
         <TableHead>
           <TableRow>
             <TableCell>تاریخ (شمسی)</TableCell>
+            <TableCell>گیرندهٔ خدمت</TableCell>
+            <TableCell>کد ملی</TableCell>
+            <TableCell>مشاور</TableCell>
             <TableCell>نوع خدمت</TableCell>
             <TableCell>شمارهٔ جلسه</TableCell>
             <TableCell>مدت (دقیقه)</TableCell>
@@ -937,6 +950,9 @@ function ServiceRecordsTable({
             return (
               <TableRow key={s.id}>
                 <TableCell>{formatJalali(s.service_date)}</TableCell>
+                <TableCell>{s.applicant_name || "—"}</TableCell>
+                <TableCell>{s.applicant_national_id || "—"}</TableCell>
+                <TableCell>{s.counselor_name || "—"}</TableCell>
                 <TableCell>{s.service_type}</TableCell>
                 <TableCell>{s.session_no ?? "—"}</TableCell>
                 <TableCell>{s.duration_min ?? "—"}</TableCell>

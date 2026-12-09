@@ -118,6 +118,10 @@ export interface ServiceRecord {
   referral_id: string | null;
   consultation_request_id: string | null;
   counselor_id: string | null;
+  /** فاز ۱۱۷ — مشخصات کسانی که خدمت گرفته‌اند + مشاور */
+  applicant_name: string | null;
+  applicant_national_id: string | null;
+  counselor_name: string | null;
 }
 
 export interface ServiceReport {
@@ -206,4 +210,25 @@ export async function createServiceRecord(orgId: string, payload: Record<string,
 export async function fetchServiceReport(orgId: string): Promise<ServiceReport> {
   const r = await apiClient.get<ServiceReport>(`/organizations/${orgId}/service-report`);
   return r.data;
+}
+
+/** فاز ۱۱۷ — خروجی اکسل خدمات ارائه‌شده (با مشخصات گیرندگان) */
+export async function exportServiceRecordsXlsx(orgId: string, referralId?: string): Promise<void> {
+  const r = await apiClient.get(`/organizations/${orgId}/service-records/export.xlsx`, {
+    params: referralId ? { referral_id: referralId } : undefined,
+    responseType: "blob",
+  });
+  const url = URL.createObjectURL(r.data as Blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "service-records.xlsx";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+/** فاز ۱۱۷ — نشانی نامهٔ اداری خدمات (پنجرهٔ جدید؛ چاپ‌آمیز) */
+export function serviceLetterUrl(orgId: string, referralId?: string): string {
+  const base = `${apiClient.defaults.baseURL ?? ""}/organizations/${orgId}/service-records/letter`.replace(/([^:])\/\//, "$1/");
+  const q = referralId ? `?referral_id=${encodeURIComponent(referralId)}` : "";
+  return `${base}${q}`;
 }

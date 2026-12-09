@@ -27,6 +27,7 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Response,
     UploadFile,
 )
 from pydantic import BaseModel, Field
@@ -832,6 +833,8 @@ def list_service_records(
         q.order_by(OrganizationServiceRecord.service_date.desc(), OrganizationServiceRecord.created_at.desc())
         .limit(500)
     ).all()
+    # فاز ۱۱۷ — مشخصات کسانی که خدمت گرفته‌اند (نام، کد ملی) + نام مشاور
+    names = _svc_names(db, rows)
     return {
         "items": [
             {
@@ -846,6 +849,9 @@ def list_service_records(
                 "referral_id": str(s.referral_id) if s.referral_id else None,
                 "consultation_request_id": str(s.consultation_request_id) if s.consultation_request_id else None,
                 "counselor_id": str(s.counselor_id) if s.counselor_id else None,
+                "applicant_name": names[str(s.id)][0],
+                "counselor_name": names[str(s.id)][1],
+                "applicant_national_id": names[str(s.id)][2],
             }
             for s in rows
         ]
@@ -948,3 +954,205 @@ def service_report(
         # یادآوری محرمانگی — خروجی سازمانی محتوای بالینی ندارد
         "clinical_note": "این گزارش فقط دادهٔ اداری است؛ محتوای بالینی در آن افشا نمی‌شود.",
     }
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۱۷ — خدمات: مشخصات گیرندگان + خروجی اکسل + مکاتبه اداری
+# ---------------------------------------------------------------------------
+
+def _jalali_text(gd: date) -> str:
+    """میلادی → رشتهٔ شمسی «۱۴۰۵/۰۹/۱۸» (الگوریتم JDN استاندارد)."""
+    gy, gm, gd_ = gd.year, gd.month, gd.day
+    g_d_m = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334]
+    gy2 = gy + 1 if gm > 2 else gy
+    days = 355666 + (365 * gy) + ((gy2 + 3) // 4) - ((gy2 + 99) // 100) \
+        + ((gy2 + 399) // 400) + gd_ + g_d_m[gm - 1]
+    jy = -1595 + (33 * (days // 12053))
+    days %= 12053
+    jy += 4 * (days // 1461)
+    days %= 1461
+    if days > 365:
+        jy += (days - 1) // 365
+        days = (days - 1) % 365
+    if days < 186:
+        jm = 1 + (days // 31)
+        jd = 1 + (days % 31)
+    else:
+        jm = 7 + ((days - 186) // 30)
+        jd = 1 + ((days - 186) % 30)
+    fa = str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹")
+    return f"{jy:04d}/{jm:02d}/{jd:02d}".translate(fa)
+
+
+def _svc_names(db: Session, rows: list[OrganizationServiceRecord]) -> dict[str, tuple[str | None, str | None]]:
+    """نام + کد ملی گیرندهٔ خدمت و نام مشاور برای هر رکورد (دسته‌ای)."""
+    app_ids = {r.applicant_id for r in rows if r.applicant_id}
+    cou_ids = {r.counselor_id for r in rows if r.counselor_id}
+    from app.models.people import Applicant, Counselor
+    apps = {}
+    if app_ids:
+        apps = {a.id: a for a in db.scalars(select(Applicant).where(Applicant.id.in_(app_ids))).all()}
+    cous = {}
+    if cou_ids:
+        cous = {c.id: c for c in db.scalars(select(Counselor).where(Counselor.id.in_(cou_ids))).all()}
+    out = {}
+    for r in rows:
+        a = apps.get(r.applicant_id) if r.applicant_id else None
+        c = cous.get(r.counselor_id) if r.counselor_id else None
+        a_name = f"{a.first_name} {a.last_name}".strip() if a else None
+        c_name = c.full_name if c else None
+        out[str(r.id)] = (a_name, c_name, (a.national_id if a else None))
+    return out
+
+
+def _load_service_records(db: Session, org_id: uuid.UUID, referral_id: uuid.UUID | None):
+    q = select(OrganizationServiceRecord).where(OrganizationServiceRecord.organization_id == org_id)
+    if referral_id is not None:
+        q = q.where(OrganizationServiceRecord.referral_id == referral_id)
+    return db.scalars(
+        q.order_by(OrganizationServiceRecord.service_date.desc(),
+                   OrganizationServiceRecord.created_at.desc()).limit(2000)
+    ).all()
+
+
+_SERVICE_STATUS_FA = {"done": "انجام‌شده", "cancelled": "لغو‌شده", "no_show": "بی"}
+
+
+@router.get("/organizations/{org_id}/service-records/export.xlsx")
+def export_service_records_xlsx(
+    org_id: uuid.UUID,
+    referral_id: uuid.UUID | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+):
+    """فاز ۱۱۷ — خروجی اکسل خدمات ارائه‌شده با مشخصات کامل گیرندگان."""
+    _require_read(actor)
+    _org_scope_ok(actor, org_id)
+    org = _get_org_or_404(db, org_id)
+    rows = _load_service_records(db, org_id, referral_id)
+    names = _svc_names(db, rows)
+
+    from io import BytesIO
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "خدمات ارائه‌شده"
+    ws.sheet_view.rightToLeft = True
+    headers = ["ردیف", "تاریخ (شمسی)", "تاریخ (میلادی)", "گیرندهٔ خدمت", "کد ملی",
+               "نوع خدمت", "شمارهٔ جلسه", "مدت (دقیقه)", "وضعیت", "مشاور", "یادداشت اداری"]
+    ws.append(headers)
+    head_fill = PatternFill("solid", fgColor="8E1B4B")
+    for c in ws[1]:
+        c.font = Font(bold=True, color="FFFFFF")
+        c.fill = head_fill
+        c.alignment = Alignment(horizontal="center", vertical="center")
+    status_fa = {"done": "انجام‌شده", "cancelled": "لغوشده", "no_show": "عدم حضور"}
+    total_min = 0
+    for i, s in enumerate(rows, start=1):
+        a_name, c_name, nid = names[str(s.id)]
+        total_min += s.duration_min or 0
+        ws.append([
+            i, _jalali_text(s.service_date), s.service_date.isoformat(),
+            a_name or "—", nid or "—", s.service_type,
+            s.session_no or "—", s.duration_min if s.duration_min is not None else "—",
+            status_fa.get(s.status, s.status), c_name or "—", s.note or "",
+        ])
+    ws.append([])
+    ws.append(["جمع", f"{len(rows):n} رکورد", "", "", "", "", "", total_min, "", "", ""])
+    for c in ws[ws.max_row]:
+        c.font = Font(bold=True)
+    widths = [7, 13, 13, 24, 15, 26, 10, 11, 12, 22, 36]
+    for idx, w in enumerate(widths, start=1):
+        ws.column_dimensions[ws.cell(row=1, column=idx).column_letter].width = w
+    ws.freeze_panes = "A2"
+    buf = BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fname = f"service-records-{org_id}.xlsx"
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f"attachment; filename=\"{fname}\"; filename*=UTF-8''{fname}",
+        },
+    )
+
+
+@router.get("/organizations/{org_id}/service-records/letter")
+def service_records_letter(
+    org_id: uuid.UUID,
+    referral_id: uuid.UUID | None = None,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+):
+    """فاز ۱۱۷ — مکاتبهٔ اداری: نامهٔ رسمی گزارش خدمات ارائه‌شده به سازمان (چاپ‌آمیز)."""
+    _require_read(actor)
+    _org_scope_ok(actor, org_id)
+    org = _get_org_or_404(db, org_id)
+    rows = _load_service_records(db, org_id, referral_id)
+    names = _svc_names(db, rows)
+    today = date.today()
+    status_fa = {"done": "انجام‌شده", "cancelled": "لغوشده", "no_show": "عدم حضور"}
+    total_min = sum(s.duration_min or 0 for s in rows)
+    letter_no = f"RZ/SR/{today.year}/{len(rows):04d}"
+
+    trs = ""
+    for i, s in enumerate(rows, start=1):
+        a_name, c_name, nid = names[str(s.id)]
+        trs += (
+            "<tr>"
+            f"<td>{i:n}</td><td>{_jalali_text(s.service_date)}</td>"
+            f"<td>{a_name or '—'}</td><td>{nid or '—'}</td>"
+            f"<td>{s.service_type}</td><td>{s.session_no if s.session_no else '—'}</td>"
+            f"<td>{s.duration_min if s.duration_min is not None else '—'}</td>"
+            f"<td>{status_fa.get(s.status, s.status)}</td><td>{c_name or '—'}</td>"
+            "</tr>"
+        )
+
+    html = f"""<!DOCTYPE html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
+<title>نامهٔ اداری — گزارش خدمات ارائه‌شده</title>
+<style>
+  @page {{ size: A4; margin: 18mm 16mm; }}
+  body {{ font-family: Vazirmatn, Tahoma, "Iran Sans", sans-serif; color: #222; margin: 0; }}
+  .head {{ text-align: center; border-bottom: 3px double #8E1B4B; padding-bottom: 10px; }}
+  .head h1 {{ font-size: 20px; margin: 0 0 4px; color: #8E1B4B; }}
+  .head p {{ margin: 0; font-size: 12px; color: #555; }}
+  .meta {{ display: flex; justify-content: space-between; font-size: 13px; margin-top: 18px; }}
+  h2 {{ font-size: 15px; text-align: center; text-decoration: underline; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}
+  th, td {{ border: 1px solid #999; padding: 5px 6px; text-align: center; }}
+  th {{ background: #f3e6ee; }}
+  .sum {{ font-size: 13px; margin-top: 12px; line-height: 2; }}
+  .sign {{ display: flex; justify-content: space-between; margin-top: 46px; font-size: 13px; }}
+  .print {{ position: fixed; top: 10px; left: 12px; }}
+  .print button {{ font-family: inherit; padding: 8px 22px; cursor: pointer; }}
+  @media print {{ .print {{ display: none; }} }}
+</style></head><body>
+<div class="print"><button onclick="window.print()">چاپ نامه</button></div>
+<div class="head">
+  <h1>شرکت رز — کلینیک‌های مشاوره و خدمات روان‌شناسی</h1>
+  <p>روابط سازمانی و پذیرش سازمانی | تلفن: ۰۳۱-۳۸۳۶۹۰۲۰ | rosedoctor.ir</p>
+</div>
+<div class="meta">
+  <span>شمارهٔ نامه: {letter_no}</span>
+  <span>تاریخ: {_jalali_text(today)}</span>
+  <span>پیوست: فهرست خدمات</span>
+</div>
+<h2>موضوع: گزارش خدمات ارائه‌شده به {org.name}</h2>
+<p style="font-size:13px; line-height:2;">مدیریت محترم {org.name} — سلام و احترام؛
+به پیوست، فهرست خدمات ارائه‌شده به کارکنان معرفی‌شده از سوی سازمانِ جنابعالی طی دورهٔ اخیر به شرح جدول زیر تقدیم می‌گردد.
+جمع مدت خدمات در جدول برحسب دقیقه درج شده است. هرگونه مغایرت ظرف یک هفته به روابط سازمانی شرکت رز اعلام گردد.</p>
+<table>
+<thead><tr><th>ردیف</th><th>تاریخ</th><th>گیرندهٔ خدمت</th><th>کد ملی</th>
+<th>نوع خدمت</th><th>جلسه</th><th>مدت (دقیقه)</th><th>وضعیت</th><th>مشاور</th></tr></thead>
+<tbody>{trs if trs else '<tr><td colspan="9">موردی ثبت نشده است</td></tr>'}</tbody>
+</table>
+<div class="sum">
+  تعداد کل رکوردها: {len(rows):n} &nbsp;|&nbsp; جمع مدت خدمات: {total_min:n} دقیقه
+  ({total_min // 60:n} ساعت و {total_min % 60:n} دقیقه)
+</div>
+<div class="sign"><span>با احترام — روابط سازمانی شرکت رز</span><span>مهر و امضا</span></div>
+</body></html>"""
+    return Response(content=html, media_type="text/html; charset=utf-8")

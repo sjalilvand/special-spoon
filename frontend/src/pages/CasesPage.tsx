@@ -117,6 +117,15 @@ function CreateCaseDialog({ open, onClose, onError }: { open: boolean; onClose: 
   const [counselorValue, setCounselorValue] = useState<OptionRow | null>(null);
   const prefilledRef = useRef(false);
 
+  // فاز ۱۱۷ — پخش زمانی گزینه‌های دیالوگ: چهار درخواست هم‌زمان WAF را تحریک می‌کرد
+  // (۴۰۳ Upstream Error). سازمان‌ها فوری؛ بقیه پله‌پله.
+  const [stagger, setStagger] = useState(0);
+  useEffect(() => {
+    if (!open) { setStagger(0); return; }
+    const t1 = setTimeout(() => setStagger(1), 350);
+    const t2 = setTimeout(() => setStagger(2), 750);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [open]);
   const { data: organizations, error: orgError } = useQuery({
     queryKey: ["organization-list"],
     queryFn: fetchOrganizations,
@@ -133,10 +142,10 @@ function CreateCaseDialog({ open, onClose, onError }: { open: boolean; onClose: 
     staleTime: 30_000,
   });
   const { data: counselors, error: counselorsError } = useQuery({
-    queryKey: ["counselor-options"], queryFn: fetchCounselorOptions, enabled: open,
+    queryKey: ["counselor-options"], queryFn: fetchCounselorOptions, enabled: open && stagger >= 1,
   });
   const { data: locations, error: locationsError } = useQuery({
-    queryKey: ["locations"], queryFn: fetchServiceLocations, enabled: open,
+    queryKey: ["locations"], queryFn: fetchServiceLocations, enabled: open && stagger >= 2,
   });
 
   useEffect(() => {
