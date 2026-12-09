@@ -130,7 +130,6 @@ def list_appointments(
     return {"items": [_appt_out(db, a) for a in items], "total": total, "page": page, "page_size": page_size}
 
 
-@router.post("/appointments", status_code=201)
 def scheduled_overlap(db: Session, counselor_id, start_at, duration_min, exclude_id=None):
     """فاز ۱۱۸ — تداخل بازه‌ای با نوبت‌های برنامه‌ریزی‌شدهٔ همان مشاور (AC-06).
 
@@ -156,6 +155,7 @@ def scheduled_overlap(db: Session, counselor_id, start_at, duration_min, exclude
     return None
 
 
+@router.post("/appointments", status_code=201)
 def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db), actor=Depends(get_current_user)) -> dict:
     case = db.get(Case, payload.case_id)
     if case is None:
