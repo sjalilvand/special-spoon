@@ -170,7 +170,13 @@ def test_results_viewed_marking(client, env, psych_env):
     assert r.status_code == 200 and r.json()["viewed_at"]
     # دوباره — زمان اولین بازدید دست نمی‌خورد
     r2 = client.post(f"/api/v1/my/psych-results/{aid}/viewed", headers=psych_env["applicant"])
-    assert r2.json()["viewed_at"] == r.json()["viewed_at"]
+    # فاز ۱۲۱ — مقایسهٔ instant (نه رشته): روی سرور با منطقهٔ زمانی غیر UTC،
+    # دو پاسخ ممکن است آفست متفاوت (-08:00/+00:00) برای همان لحظه بدهند
+    from datetime import datetime
+
+    assert datetime.fromisoformat(r2.json()["viewed_at"]) == datetime.fromisoformat(
+        r.json()["viewed_at"]
+    )
 
 
 def test_staff_attempts_list_shows_person(client, env, psych_env):

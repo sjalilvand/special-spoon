@@ -255,6 +255,26 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
         if counselor is None or (payload.counselor_id or r.preferred_counselor_id) != counselor.id:
             raise HTTPException(status_code=403, detail="مشاور فقط می‌تواند درخواست را با خودش به‌عنوان مشاور تبدیل کند")
     if r.status not in CONVERTIBLE:
+        # فاز ۱۲۱ — تبدیل idempotent: اگر درخواست قبلاً «تبدیل» شده باشد (مثلاً
+        # پاسخ موفق در مسیر CDN/WAF به کلاینت نرسیده و کلاینت همان POST را دوباره
+        # فرستاده)، به‌جای ۴۰۹ گیج‌کننده، همان نتیجهٔ موفق با پرچم idempotent
+        # برگردد — تلاش دوبارهٔ تبدیل همیشه امن است.
+        if r.status == "converted" and r.applicant_id is not None:
+            _case_number = None
+            if r.case_id:
+                _case = db.get(Case, r.case_id)
+                _case_number = _case.case_number if _case else None
+            return {
+                "status": "converted",
+                "idempotent": True,
+                "applicant_id": str(r.applicant_id),
+                "applicant_created": False,
+                "user_created": False,
+                "activation_path": None,
+                "case_id": str(r.case_id) if r.case_id else None,
+                "case_number": _case_number,
+                "first_appointment_created": False,
+            }
         raise HTTPException(status_code=409, detail="این درخواست قبلاً تبدیل یا بایگانی شده است")
 
     full_name = (r.full_name or "").strip()

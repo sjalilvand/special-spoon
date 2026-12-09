@@ -35,6 +35,14 @@ os.environ["ENVIRONMENT"] = "test"
 # Redis وصل است و هزاران لاگینِ آزمون را با ۴۲۹ بلاک می‌کرد؛ محیط آزمون
 # همیشه بدون سقف‌نرخ سراسری است (متغیر env بر فایل .env غلبه می‌کند).
 os.environ["RATE_LIMIT_ENABLED"] = "false"
+# فاز ۱۲۱ — شمارندهٔ Redis ویژگی‌های عمومی (public.py: ۵ درخواست/۱۲ نگهداشت در
+# ساعت بر پایهٔ IP) روی سرور واقعی بین اجراهای pytest باقی می‌ماند (TTL یک
+# ساعته) و اجرای دوبارهٔ suite را با ۴۲۹ می‌شکند؛ در آزمون Redis این شمارنده
+# خاموش می‌شود تا مسیر درون‌حافظه‌ای با فیکسچر سراسریِ زیر کنترل شود.
+os.environ["RATE_LIMIT_REDIS_URL"] = ""
+# فاز ۱۲۱ — تست فاز ۳۷ مقدار پیش‌فرض ADR-04 (s3) را می‌سنجد؛ روی سرور .env
+# مقدار local دارد و نباید به نشست آزمون نشت کند.
+os.environ["STORAGE_BACKEND"] = "s3"
 # فاز ۱۲۰ — همهٔ تست‌ها با یک IP مشترک (testclient) کار می‌کنند و نگهداشت‌های
 # آزادنشدهٔ تست‌های پیشین در DB می‌ماند؛ سقف نگهداشت هر IP در آزمون بالا می‌رود.
 os.environ["BOOKING_HOLD_MAX_PER_IP"] = "100"
@@ -115,6 +123,28 @@ def env():
     db.commit()
     yield data
     db.close()
+
+
+@pytest.fixture(autouse=True)
+def _reset_public_in_memory_rate_limits():
+    """فاز ۱۲۱ — پاک‌سازی/خنثی‌سازی محدودسازهای درون‌حافظهٔ endpoints عمومی.
+
+    همهٔ تست‌ها از یک IP مشترک (testclient) می‌آیند و سقف‌های ۵ درخواست/۱۲
+    نگهداشت در ساعت بین فایل‌های آزمون انباشته می‌شد (روی سرور: فایل‌هایی که
+    fixture پاک‌سازی نداشتند با ۴۲۹ می‌شکستند). پیش از هر آزمون، شمارنده‌ها
+    پاک و سقف‌ها تا پایان همان آزمون عملاً برداشته می‌شوند.
+    """
+    from app.api.v1 import public as public_mod
+
+    public_mod._req_ip.clear()
+    public_mod._hold_ip.clear()
+    saved = (public_mod._RATE, public_mod._HOLD_RATE)
+    public_mod._RATE = 10**9
+    public_mod._HOLD_RATE = 10**9
+    yield
+    public_mod._RATE, public_mod._HOLD_RATE = saved
+    public_mod._req_ip.clear()
+    public_mod._hold_ip.clear()
 
 
 @pytest.fixture(scope="session")
