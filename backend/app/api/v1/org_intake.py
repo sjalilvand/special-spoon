@@ -39,7 +39,7 @@ from app.db.session import get_db
 from app.models.appointment import Appointment
 from app.models.case import Case
 from app.models.consultation import ConsultationRequest
-from app.models.org_contract import Contract, ContractTest, Organization
+from app.models.org_contract import Contract, ContractCounselor, ContractLocation, ContractTest, Organization
 from app.models.org_intake import (
     INTAKE_TYPES,
     REFERRAL_METHODS,
@@ -51,7 +51,7 @@ from app.models.org_intake import (
     OrganizationServiceRecord,
     ReferralVerification,
 )
-from app.models.people import Applicant, Counselor
+from app.models.people import Applicant, Counselor, ServiceLocation
 from app.models.psych_test import PsychTest
 from app.models.user import User, UserStatus
 from app.services.audit import record_audit
@@ -207,12 +207,10 @@ def _policy_out(p: OrganizationIntakePolicy) -> dict:
     }
 
 
-def _contract_tests_out(db: Session, org_id: uuid.UUID) -> list[dict]:
-    """فاز ۱۱۳ — آزمون‌های بازِ قرارداد فعال سازمان (بند ۸ سند: مجوز دسترسی).
-
-    None یعنی قرارداد فعال ندارد؛ [] یعنی همهٔ آزمون‌ها باز است؛
-    فهرست یعنی فقط همین آزمون‌ها مجازند.
-    """
+def _latest_contract(db: Session, org_id: uuid.UUID) -> tuple[Contract | None, bool]:
+    """فاز ۱۱۳ب — قرارداد ملاک مجوز: اول قرارداد فعال؛ نبود، آخرین قرارداد
+    غیرملغی (حتی پیش‌نویس) تا کاربر ببیند آزمون‌ها ثبت شده ولی قرارداد
+    فعال نشده. خروجی: (قرارداد، آیا فعال است)."""
     today = date.today()
     contract = db.scalar(
         select(Contract).where(
@@ -222,15 +220,61 @@ def _contract_tests_out(db: Session, org_id: uuid.UUID) -> list[dict]:
             or_(Contract.valid_to.is_(None), Contract.valid_to >= today),
         )
     )
+    if contract is not None:
+        return contract, True
+    contract = db.scalar(
+        select(Contract)
+        .where(Contract.organization_id == org_id, Contract.status != "terminated")
+        .order_by(Contract.created_at.desc())
+        .limit(1)
+    )
+    return contract, False
+
+
+def _contract_scope_out(db: Session, org_id: uuid.UUID) -> dict:
+    """فاز ۱۱۳ب — دامنهٔ قرارداد برای قواعد پذیرش و تخصیص:
+
+    - tests: آزمون‌های مجاز (خالی = همه باز)؛
+    - info: وضعیت قرارداد ملاک (None = قراردادی ثبت نشده)؛
+    - counselors/locations: مشاوران و شعبه‌های درگیر (خالی = بدون محدودیت).
+    """
+    contract, is_active = _latest_contract(db, org_id)
     if contract is None:
-        return []
-    rows = db.scalars(
+        return {"tests": [], "info": None, "counselors": [], "locations": []}
+    test_rows = db.scalars(
         select(PsychTest)
         .join(ContractTest, ContractTest.test_id == PsychTest.id)
         .where(ContractTest.contract_id == contract.id)
         .order_by(PsychTest.title)
     ).all()
-    return [{"id": str(t.id), "slug": t.slug, "title": t.title} for t in rows]
+    counselor_rows = db.scalars(
+        select(Counselor)
+        .join(ContractCounselor, ContractCounselor.counselor_id == Counselor.id)
+        .where(ContractCounselor.contract_id == contract.id)
+        .order_by(Counselor.last_name)
+    ).all()
+    location_rows = db.scalars(
+        select(ServiceLocation)
+        .join(ContractLocation, ContractLocation.service_location_id == ServiceLocation.id)
+        .where(ContractLocation.contract_id == contract.id)
+        .order_by(ServiceLocation.title)
+    ).all()
+    return {
+        "tests": [{"id": str(t.id), "slug": t.slug, "title": t.title} for t in test_rows],
+        "info": {
+            "id": str(contract.id),
+            "title": contract.title,
+            "status": contract.status,
+            "is_active": is_active,
+            "valid_from": str(contract.valid_from),
+            "valid_to": str(contract.valid_to) if contract.valid_to else None,
+        },
+        "counselors": [
+            {"id": str(c.id), "name": f"{c.first_name} {c.last_name}".strip()}
+            for c in counselor_rows
+        ],
+        "locations": [{"id": str(l.id), "title": l.title} for l in location_rows],
+    }
 
 
 class PolicyIn(BaseModel):
@@ -293,7 +337,14 @@ def get_intake_policy_real(
     _require_read(actor)
     _org_scope_ok(actor, org_id)
     _get_org_or_404(db, org_id)
-    return {**_policy_out(_get_policy(db, org_id)), "contract_tests": _contract_tests_out(db, org_id)}
+    scope = _contract_scope_out(db, org_id)
+    return {
+        **_policy_out(_get_policy(db, org_id)),
+        "contract_tests": scope["tests"],
+        "contract_info": scope["info"],
+        "contract_counselors": scope["counselors"],
+        "contract_locations": scope["locations"],
+    }
 
 
 @router.put("/organizations/{org_id}/intake-policy")
@@ -325,7 +376,14 @@ def put_intake_policy(
         entity_type="organization",
         entity_id=str(org_id),
     )
-    return {**_policy_out(policy), "contract_tests": _contract_tests_out(db, org_id)}
+    scope = _contract_scope_out(db, org_id)
+    return {
+        **_policy_out(policy),
+        "contract_tests": scope["tests"],
+        "contract_info": scope["info"],
+        "contract_counselors": scope["counselors"],
+        "contract_locations": scope["locations"],
+    }
 
 
 # ---------------------------------------------------------------- معرفی‌نامه‌ها

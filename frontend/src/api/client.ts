@@ -146,8 +146,19 @@ function exitImpersonationAndReload(): void {
 }
 
 apiClient.interceptors.response.use(unwrapEnvelope, async (error: AxiosError) => {
-  const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
+  const original = error.config as (InternalAxiosRequestConfig & { _retry?: boolean; _netRetry?: boolean }) | undefined;
   const url = original?.url ?? "";
+
+  // فاز ۱۱۳ب — خطاهای مقطعی شبکه (ERR_NETWORK/ERR_CONNECTION_RESET و…)
+  // برای درخواست‌های GET یک‌بار خودکار تکرار می‌شوند؛ عارضهٔ میدانی: رقابت
+  // keep-alive سرور با مرورگر، خطای موقت می‌داد که با تلاش دوم بی‌اثر می‌شد.
+  const networkCodes = ["ERR_NETWORK", "ERR_CONNECTION_RESET", "ERR_CONNECTION_ABORTED", "ERR_EMPTY_RESPONSE", "ECONNABORTED"];
+  const isNetworkDrop = !error.response && original && networkCodes.includes(error.code ?? "");
+  if (isNetworkDrop && original.method === "get" && !original._netRetry) {
+    original._netRetry = true;
+    await new Promise((r) => setTimeout(r, 700));
+    return apiClient(original);
+  }
 
   // فاز ۶۰: در حالت مشاهده (impersonation) با 401 هرگز refresh نمی‌زنیم —
   // کوکی refresh متعلق به مدیر است؛ خروج تمیز از حالت مشاهده به حساب مدیر.

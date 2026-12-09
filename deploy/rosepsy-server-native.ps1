@@ -531,6 +531,24 @@ function New-WinSvc {
     $xmlPath = Join-Path $dir "$Name.xml"
     $svc = Get-Service -Name $Name -ErrorAction SilentlyContinue
     if ($svc -and (Test-Path $wrapper) -and (Test-Path $xmlPath)) {
+        # فاز ۱۱۳ب — اگر آرگومان‌های سرویسِ موجود با پیکربندی فعلی تفاوت دارد
+        # (مثلاً افزودن --timeout-keep-alive)، xml به‌روزرسانی و سرویس ری‌استارت می‌شود
+        $desiredArgs = [System.Security.SecurityElement]::Escape($ArgsStr)
+        $curArgs = $null
+        $m = Select-String -Path $xmlPath -Pattern '<arguments>(.*?)</arguments>' | Select-Object -First 1
+        if ($m) { $curArgs = $m.Matches[0].Groups[1].Value }
+        if ($curArgs -ne $desiredArgs) {
+            Write-Host ("  [i] به‌روزرسانی آرگومان‌های سرویس «{0}» ← {1}" -f $Name, $ArgsStr) -ForegroundColor Yellow
+            if ($svc.Status -eq 'Running') {
+                try {
+                    Stop-Service -Name $Name -Force -ErrorAction Stop
+                    (Get-Service -Name $Name).WaitForStatus('Stopped', '00:00:40')
+                } catch { Start-Sleep -Seconds 5 }
+            }
+            $xmlContent = Get-Content $xmlPath -Raw
+            $xmlContent = $xmlContent -replace '<arguments>.*?</arguments>', ("<arguments>{0}</arguments>" -f $desiredArgs)
+            Set-Content -Path $xmlPath -Value $xmlContent -Encoding UTF8
+        }
         if ($svc.Status -eq 'Running') { Write-Ok ("سرویس «{0}» از قبل آماده و در حال اجراست" -f $Name) }
         return $wrapper
     }
@@ -1577,9 +1595,11 @@ function Invoke-Migration {
 }
 function Install-ApiService {
     Write-Step 'گام ۱۱: سرویس rosepsy-api (uvicorn روی 127.0.0.1)'
+    # فاز ۱۱۳ب — timeout-keep-alive بلندتر: عارضهٔ «ERR_NETWORK» مقطعی وقتی
+    # uvicorn اتصال بیکار ۵ثانیه‌ای را دقیقاً هم‌زمان با درخواست تازهٔ مرورگر می‌بندد
     New-WinSvc -Name 'rosepsy-api' -DisplayName 'Rosepsy API (uvicorn)' `
         -Description 'FastAPI backend - فقط 127.0.0.1' `
-        -Exe $VenvPy -ArgsStr ("-m uvicorn app.main:app --host 127.0.0.1 --port {0}" -f $ApiPort) `
+        -Exe $VenvPy -ArgsStr ("-m uvicorn app.main:app --host 127.0.0.1 --port {0} --timeout-keep-alive 75" -f $ApiPort) `
         -WorkDir "$AppDir\backend"
     Start-WinSvc 'rosepsy-api'
 }

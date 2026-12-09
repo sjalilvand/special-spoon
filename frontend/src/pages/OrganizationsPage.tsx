@@ -1,8 +1,9 @@
 // فاز ۳۳/۳۴ - B21 + B21-plus: سازمان‌ها/قراردادها + صورتحساب دوره‌ای و تسویه مطالبات
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
-  InputLabel, ListItemText, MenuItem, OutlinedInput, Paper, Select, Snackbar, Stack, Switch,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+  FormControlLabel, InputLabel, ListItemText, MenuItem, OutlinedInput, Paper, Select, Snackbar,
+  Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField,
+  Tooltip, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useMemo, useRef, useState } from "react";
@@ -11,6 +12,8 @@ import JalaliDateField from "../components/JalaliDateField";
 import { formatJalali } from "../utils/jalali";
 import { fetchAllServices } from "../api/branches";
 import { fetchPsychTests, type PsychTest } from "../api/psych";
+import { fetchCounselorOptions } from "../api/cases";
+import { fetchServiceLocations } from "../api/people";
 import {
   Contract, Organization, ReceivablesReport, createContract, createOrganization,
   createStatement, deleteOrgLogo, fetchContracts, fetchOrganizations, fetchReceivables,
@@ -203,6 +206,7 @@ export default function OrganizationsPage() {
                   <TableCell>اعتبار</TableCell>
                   <TableCell>دامنه خدمات</TableCell>
                   <TableCell>آزمون‌های باز</TableCell>
+                  <TableCell>مشاوران/شعب درگیر</TableCell>
                   <TableCell>وضعیت</TableCell>
                   <TableCell align="left">عملیات</TableCell>
                 </TableRow>
@@ -213,7 +217,7 @@ export default function OrganizationsPage() {
                                onStatus={(s) => setContractStatusMut.mutate({ id: c.id, status: s })} />
                 ))}
                 {(contracts.data ?? []).length === 0 && (
-                  <TableRow><TableCell colSpan={8} align="center" sx={{ py: 3, color: "text.secondary" }}>
+                  <TableRow><TableCell colSpan={9} align="center" sx={{ py: 3, color: "text.secondary" }}>
                     قراردادی ثبت نشده است.
                   </TableCell></TableRow>
                 )}
@@ -286,6 +290,15 @@ function ContractRow({ c, onStatus }: { c: Contract; onStatus: (s: string) => vo
                   label={`${fa(c.tests.length)} آزمون مشخص`} />
           </Tooltip>
         )}
+      </TableCell>
+      {/* فاز ۱۱۳ب — مشاوران و شعب درگیر قرارداد؛ خالی = بدون محدودیت */}
+      <TableCell sx={{ maxWidth: 240 }}>
+        <Typography variant="body2">
+          {c.counselors.length === 0 ? "همه مشاوران" : c.counselors.map((x) => x.name).join("، ")}
+        </Typography>
+        <Typography variant="caption" color="text.secondary" display="block">
+          {c.locations.length === 0 ? "همه شعب/مراکز" : c.locations.map((x) => x.title).join("، ")}
+        </Typography>
       </TableCell>
       <TableCell><Chip size="small" color={st.color} label={st.label} /></TableCell>
       <TableCell align="left">
@@ -363,6 +376,21 @@ function CreateContractDialog({ org, services, tests, loading, onClose, onSubmit
   const [validTo, setValidTo] = useState("");
   const [serviceIds, setServiceIds] = useState<string[]>([]);
   const [testIds, setTestIds] = useState<string[]>([]);
+  // فاز ۱۱۳ب — مشاوران و شعب درگیر + فعال‌سازی فوری
+  const [counselorIds, setCounselorIds] = useState<string[]>([]);
+  const [locationIds, setLocationIds] = useState<string[]>([]);
+  const [activate, setActivate] = useState(true);
+
+  const counselorsQ = useQuery({
+    queryKey: ["counselor-options"],
+    queryFn: fetchCounselorOptions,
+    enabled: !!org,
+  });
+  const locationsQ = useQuery({
+    queryKey: ["locations"],
+    queryFn: fetchServiceLocations,
+    enabled: !!org,
+  });
   if (!org) return null;
 
   const submit = (e: FormEvent) => {
@@ -375,8 +403,13 @@ function CreateContractDialog({ org, services, tests, loading, onClose, onSubmit
       service_ids: serviceIds,
       // فاز ۶۲: خالی = همه آزمون‌ها برای سازمان باز باشد
       test_ids: testIds,
+      // فاز ۱۱۳ب: مشاوران/شعب درگیر؛ خالی = بدون محدودیت
+      counselor_ids: counselorIds,
+      location_ids: locationIds,
+      activate,
     });
     setTitle(""); setPercent(30); setCap(""); setServiceIds([]); setTestIds([]);
+    setCounselorIds([]); setLocationIds([]); setActivate(true);
   };
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
@@ -439,6 +472,52 @@ function CreateContractDialog({ org, services, tests, loading, onClose, onSubmit
                 اگر آزمونی انتخاب کنید، فقط همان آزمون‌ها برای اعضای این سازمان باز می‌شود.
               </Typography>
             </FormControl>
+            {/* فاز ۱۱۳ب: مشاوران درگیر قرارداد — در تخصیص مشاور گزینه‌ها از همین دامنه می‌آید */}
+            <FormControl size="small">
+              <InputLabel>مشاوران درگیر قرارداد (خالی = همه مشاوران)</InputLabel>
+              <Select multiple value={counselorIds}
+                      onChange={(e) => setCounselorIds(e.target.value as string[])}
+                      input={<OutlinedInput label="مشاوران درگیر قرارداد (خالی = همه مشاوران)" />}
+                      renderValue={(sel) => (sel as string[]).length === 0
+                        ? "همه مشاوران"
+                        : (sel as string[])
+                          .map((id) => counselorsQ.data?.items.find((o) => o.id === id)?.label ?? "؟").join("، ")}>
+                {(counselorsQ.data?.items ?? []).map((o) => (
+                  <MenuItem key={o.id} value={o.id}>
+                    <ListItemText primary={o.label} />
+                  </MenuItem>
+                ))}
+                {(counselorsQ.data?.items ?? []).length === 0 && (
+                  <MenuItem disabled>مشاوری یافت نشد</MenuItem>
+                )}
+              </Select>
+            </FormControl>
+            {/* فاز ۱۱۳ب: شعب/مراکز ارائهٔ خدمت قرارداد */}
+            <FormControl size="small">
+              <InputLabel>شعب/مراکز ارائهٔ خدمت قرارداد (خالی = همه)</InputLabel>
+              <Select multiple value={locationIds}
+                      onChange={(e) => setLocationIds(e.target.value as string[])}
+                      input={<OutlinedInput label="شعب/مراکز ارائهٔ خدمت قرارداد (خالی = همه)" />}
+                      renderValue={(sel) => (sel as string[]).length === 0
+                        ? "همه شعب/مراکز"
+                        : (sel as string[])
+                          .map((id) => locationsQ.data?.find((l) => l.id === id)?.title ?? "؟").join("، ")}>
+                {(locationsQ.data ?? []).map((l) => (
+                  <MenuItem key={l.id} value={l.id}>
+                    <ListItemText primary={l.title} />
+                  </MenuItem>
+                ))}
+                {(locationsQ.data ?? []).length === 0 && (
+                  <MenuItem disabled>مرکز ارائهٔ خدمتی یافت نشد</MenuItem>
+                )}
+              </Select>
+              <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5, display: "block" }}>
+                در تخصیص مشاوره، فقط این شعب/مراکز پیشنهاد می‌شوند.
+              </Typography>
+            </FormControl>
+            <SwitchRow checked={activate} onChange={setActivate}
+                       label="فعال‌سازی فوری قرارداد در همان ثبت"
+                       helper="اگر خاموش بماند، قرارداد پیش‌نویس ذخیره می‌شود و باید از جدول «فعال‌سازی» شود؛ آزمون‌ها و مجوزها فقط پس از فعال‌شدن اعمال می‌شوند." />
           </Stack>
         </DialogContent>
         <DialogActions>
@@ -447,6 +526,23 @@ function CreateContractDialog({ org, services, tests, loading, onClose, onSubmit
         </DialogActions>
       </form>
     </Dialog>
+  );
+}
+
+function SwitchRow({ checked, onChange, label, helper }: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+  helper?: string;
+}) {
+  return (
+    <Stack>
+      <FormControlLabel
+        control={<Switch checked={checked} onChange={(e) => onChange(e.target.checked)} />}
+        label={label}
+      />
+      {helper && <Typography variant="caption" color="text.secondary">{helper}</Typography>}
+    </Stack>
   );
 }
 

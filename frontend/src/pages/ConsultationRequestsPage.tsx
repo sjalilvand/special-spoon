@@ -5,7 +5,7 @@ import {
   TablePagination, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { errDetail } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import {
@@ -17,6 +17,7 @@ import { convertConsultationRequest } from "../api/referrals";
 import { fetchCounselorOptions } from "../api/cases";
 import type { OptionRow } from "../api/cases";
 import { fetchServiceLocations } from "../api/people";
+import { fetchIntakePolicy } from "../api/orgIntake";
 import IntakeDialog from "../components/IntakeDialog";
 import { useNavigate } from "react-router-dom";
 import JalaliDateField from "../components/JalaliDateField";
@@ -338,7 +339,9 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
   const [createCase, setCreateCase] = useState(true);
   const [counselorId, setCounselorId] = useState("");
   const [serviceLocationId, setServiceLocationId] = useState("");
-  const [firstAppt, setFirstAppt] = useState("");
+  // فاز ۱۱۳ب — نوبت اولیه با تقویم شمسی + زمان جداگانه
+  const [firstApptDate, setFirstApptDate] = useState<string | undefined>(undefined);
+  const [firstApptTime, setFirstApptTime] = useState("");
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -353,11 +356,35 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
     queryFn: fetchServiceLocations,
     enabled: Boolean(row) && createCase,
   });
+  // فاز ۱۱۳ب — دامنهٔ قرارداد سازمان: مشاوران و شعب مجاز برای تخصیص
+  const { data: contractScope } = useQuery({
+    queryKey: ["intake-policy", row?.organization_id ?? ""],
+    queryFn: () => fetchIntakePolicy(row!.organization_id!),
+    enabled: Boolean(row?.organization_id),
+  });
+  const contractCounselors = contractScope?.contract_counselors ?? [];
+  const contractLocations = contractScope?.contract_locations ?? [];
+  const counselorOptions: OptionRow[] = useMemo(() => {
+    const all = counselors?.items ?? [];
+    if (contractCounselors.length === 0) return all;
+    const order = new Map(contractCounselors.map((c, i) => [c.id, i]));
+    return all
+      .filter((o) => order.has(o.id))
+      .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
+  }, [counselors, contractCounselors]);
+  const locationOptions = useMemo(() => {
+    const all = locations ?? [];
+    if (contractLocations.length === 0) return all;
+    const allow = new Set(contractLocations.map((l) => l.id));
+    return all.filter((l) => allow.has(l.id));
+  }, [locations, contractLocations]);
 
   useEffect(() => {
     if (row) {
       setCreateCase(true); setCounselorId(""); setServiceLocationId("");
-      setFirstAppt(row.preferred_start_at ? row.preferred_start_at.slice(0, 16) : "");
+      // فاز ۱۱۳ب — پیش‌پرکردن نوبت اولیه از درخواست مراجع (تاریخ + ساعت جدا)
+      setFirstApptDate(row.preferred_start_at ? row.preferred_start_at.slice(0, 10) : undefined);
+      setFirstApptTime(row.preferred_start_at ? row.preferred_start_at.slice(11, 16) : "");
       setFormError(null); setSuccess(null);
     }
   }, [row]);
@@ -368,11 +395,14 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
     setFormError(null);
     setBusy(true);
     try {
+      const firstApptIso = firstApptDate
+        ? `${firstApptDate}T${firstApptTime || "09:00"}:00`
+        : undefined;
       const res = await convertConsultationRequest(row.id, {
         create_case: createCase,
         counselor_id: createCase && counselorId ? counselorId : undefined,
         service_location_id: createCase && serviceLocationId ? serviceLocationId : undefined,
-        first_appointment_at: createCase && counselorId && firstAppt ? firstAppt : undefined,
+        first_appointment_at: createCase && counselorId && firstApptIso ? firstApptIso : undefined,
       });
       const parts = ["متقاضی " + (res.applicant_created ? "ایجاد" : "یافت") + " شد."];
       if (res.case_number) parts.push("پرونده " + res.case_number + " تشکیل شد.");
@@ -421,29 +451,48 @@ function ConvertDialog({ row, onClose, invalidate, onError }: {
                     <Select value={counselorId} label="مشاور (اختیاری)"
                       onChange={(e) => setCounselorId(e.target.value)}>
                       <MenuItem value="">— بعداً تخصیص می‌شود —</MenuItem>
-                      {counselors?.items.map((o: OptionRow) => (
+                      {counselorOptions.map((o: OptionRow) => (
                         <MenuItem key={o.id} value={o.id}>{o.label}</MenuItem>
                       ))}
                     </Select>
                   </FormControl>
+                  {row.organization_id && contractCounselors.length > 0 && (
+                    <Typography variant="caption" color="text.secondary">
+                      فقط مشاوران قرارداد «{contractScope?.contract_info?.title}» نشان داده می‌شود.
+                    </Typography>
+                  )}
                   <FormControl size="small" fullWidth>
                     <InputLabel>مرکز ارائه خدمت</InputLabel>
                     <Select value={serviceLocationId} label="مرکز ارائه خدمت"
                       onChange={(e) => setServiceLocationId(e.target.value)}>
                       <MenuItem value="">—</MenuItem>
-                      {locations?.map((l) => (
+                      {locationOptions.map((l) => (
                         <MenuItem key={l.id} value={l.id}>{l.title} ({l.code})</MenuItem>
                       ))}
                     </Select>
                   </FormControl>
+                  {row.organization_id && contractLocations.length > 0 && (
+                    <Typography variant="caption" color="text.secondary">
+                      شعب قرارداد: {contractLocations.map((l) => l.title).join("، ")}
+                    </Typography>
+                  )}
                   {counselorId && (
-                    <TextField
-                      label="نوبت اولیه (اختیاری)"
-                      type="datetime-local"
-                      value={firstAppt}
-                      onChange={(e) => setFirstAppt(e.target.value)}
-                      fullWidth
-                    />
+                    <Stack direction={{ xs: "column", sm: "row" }} spacing={1}>
+                      <JalaliDateField
+                        label="نوبت اولیه (شمسی)"
+                        value={firstApptDate}
+                        onChange={(iso) => setFirstApptDate(iso)}
+                      />
+                      <TextField
+                        label="ساعت"
+                        type="time"
+                        size="small"
+                        dir="ltr"
+                        value={firstApptTime}
+                        onChange={(e) => setFirstApptTime(e.target.value)}
+                        sx={{ width: 140 }}
+                      />
+                    </Stack>
                   )}
                 </>
               )}

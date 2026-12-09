@@ -8,6 +8,26 @@ export interface ContractTestRef {
   title: string;
 }
 
+/** فاز ۱۱۳ب — قرارداد ملاک مجوز (None = قراردادی ثبت نشده) */
+export interface ContractInfoRef {
+  id: string;
+  title: string;
+  status: string;
+  is_active: boolean;
+  valid_from: string;
+  valid_to: string | null;
+}
+
+export interface ContractPersonRef {
+  id: string;
+  name: string;
+}
+
+export interface ContractLocationRef {
+  id: string;
+  title: string;
+}
+
 export interface IntakePolicy {
   organization_id: string;
   referral_method: string;
@@ -18,8 +38,12 @@ export interface IntakePolicy {
   referral_validity_days: number | null;
   session_cap: number | null;
   note: string | null;
-  /** فاز ۱۱۳ — None=بدون قرارداد فعال؛ []=همهٔ آزمون‌ها باز؛ فهرست=مجازها */
+  /** فاز ۱۱۳ — خالی = همهٔ آزمون‌ها باز؛ فهرست = مجازها */
   contract_tests?: ContractTestRef[];
+  /** فاز ۱۱۳ب — وضعیت قرارداد ملاک + مشاوران و شعب درگیر */
+  contract_info?: ContractInfoRef | null;
+  contract_counselors?: ContractPersonRef[];
+  contract_locations?: ContractLocationRef[];
 }
 
 export interface ReferralBooking {

@@ -26,9 +26,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db, require_roles, require_roles_strict
 from app.models.catalog import Service
-from app.models.org_contract import Contract, ContractService, ContractTest, Organization
+from app.models.org_contract import Contract, ContractCounselor, ContractLocation, ContractService, ContractTest, Organization
 from app.models.org_statement import OrgStatement, OrgStatementItem, OrgStatementStatus
 from app.models.payment import Order, OrderStatus
+from app.models.people import Counselor, ServiceLocation
 from app.models.psych_test import PsychTest
 from app.models.user import User
 from app.services.accounting import entry_for_org_statement
@@ -102,6 +103,11 @@ class ContractCreate(BaseModel):
     service_ids: list[uuid.UUID] = Field(default_factory=list)
     # فاز ۶۲: کدام آزمون‌ها برای سازمان باز باشد؛ خالی = همه آزمون‌ها
     test_ids: list[uuid.UUID] = Field(default_factory=list)
+    # فاز ۱۱۳ب: مشاوران و مراکز/شعب درگیر قرارداد؛ خالی = بدون محدودیت
+    counselor_ids: list[uuid.UUID] = Field(default_factory=list)
+    location_ids: list[uuid.UUID] = Field(default_factory=list)
+    # فاز ۱۱۳ب: فعال‌سازی فوری قرارداد در همان ثبت (پیش‌فرض: پیش‌نویس)
+    activate: bool = False
 
 
 class ContractUpdate(BaseModel):
@@ -114,6 +120,9 @@ class ContractUpdate(BaseModel):
     status: str | None = None
     service_ids: list[uuid.UUID] | None = None
     test_ids: list[uuid.UUID] | None = None
+    # فاز ۱۱۳ب — مشاوران و مراکز/شعب درگیر قرارداد
+    counselor_ids: list[uuid.UUID] | None = None
+    location_ids: list[uuid.UUID] | None = None
 
 
 # ---------------------------------------------------------------- helpers
@@ -139,6 +148,19 @@ def _contract_out(db: Session, c: Contract) -> dict:
         .where(ContractTest.contract_id == c.id)
         .order_by(PsychTest.title)
     ).scalars().all()
+    # فاز ۱۱۳ب — مشاوران و مراکز/شعب درگیر قرارداد
+    counselor_rows = db.execute(
+        select(Counselor)
+        .join(ContractCounselor, ContractCounselor.counselor_id == Counselor.id)
+        .where(ContractCounselor.contract_id == c.id)
+        .order_by(Counselor.last_name)
+    ).scalars().all()
+    location_rows = db.execute(
+        select(ServiceLocation)
+        .join(ContractLocation, ContractLocation.service_location_id == ServiceLocation.id)
+        .where(ContractLocation.contract_id == c.id)
+        .order_by(ServiceLocation.title)
+    ).scalars().all()
     return {
         "id": str(c.id),
         "organization_id": str(c.organization_id),
@@ -155,6 +177,9 @@ def _contract_out(db: Session, c: Contract) -> dict:
         ],
         # فاز ۶۲: فهرست آزمون‌های باز این قرارداد؛ خالی = همه آزمون‌ها
         "tests": [{"id": str(t.id), "title": t.title} for t in test_rows],
+        # فاز ۱۱۳ب: خالی = بدون محدودیت
+        "counselors": [{"id": str(x.id), "name": f"{x.first_name} {x.last_name}".strip()} for x in counselor_rows],
+        "locations": [{"id": str(x.id), "title": x.title} for x in location_rows],
         "created_at": c.created_at.isoformat() if c.created_at else None,
     }
 
@@ -257,6 +282,43 @@ def _set_contract_tests(db: Session, contract: Contract, test_ids: list[uuid.UUI
         ).first()
         if exists is None:
             db.add(ContractTest(contract_id=contract.id, test_id=tid))
+
+
+def _set_contract_counselors(db: Session, contract: Contract, counselor_ids: list[uuid.UUID]) -> None:
+    """فاز ۱۱۳ب: مشاوران درگیر قرارداد؛ idempotent — مشاور ناشناس ۴۰۴."""
+    seen: set[uuid.UUID] = set()
+    for cid in counselor_ids:
+        if cid in seen:
+            continue
+        seen.add(cid)
+        if db.get(Counselor, cid) is None:
+            raise HTTPException(status_code=404, detail=f"مشاور یافت نشد: {cid}")
+        exists = db.scalars(
+            select(ContractCounselor).where(
+                ContractCounselor.contract_id == contract.id, ContractCounselor.counselor_id == cid
+            )
+        ).first()
+        if exists is None:
+            db.add(ContractCounselor(contract_id=contract.id, counselor_id=cid))
+
+
+def _set_contract_locations(db: Session, contract: Contract, location_ids: list[uuid.UUID]) -> None:
+    """فاز ۱۱۳ب: مراکز/شعب ارائهٔ خدمت قرارداد؛ idempotent — مرکز ناشناس ۴۰۴."""
+    seen: set[uuid.UUID] = set()
+    for lid in location_ids:
+        if lid in seen:
+            continue
+        seen.add(lid)
+        if db.get(ServiceLocation, lid) is None:
+            raise HTTPException(status_code=404, detail=f"مرکز ارائهٔ خدمت یافت نشد: {lid}")
+        exists = db.scalars(
+            select(ContractLocation).where(
+                ContractLocation.contract_id == contract.id,
+                ContractLocation.service_location_id == lid,
+            )
+        ).first()
+        if exists is None:
+            db.add(ContractLocation(contract_id=contract.id, service_location_id=lid))
 
 
 # ---------------------------------------------------------------- organizations
@@ -476,7 +538,8 @@ def create_contract(
         coverage_cap_amount=payload.coverage_cap_amount,
         valid_from=payload.valid_from,
         valid_to=payload.valid_to,
-        status="draft",
+        # فاز ۱۱۳ب — فعال‌سازی فوری در همان ثبت؛ پیش‌فرض پیش‌نویس
+        status="active" if payload.activate else "draft",
         notes=payload.notes,
         created_by=actor.id,
     )
@@ -484,6 +547,8 @@ def create_contract(
     db.flush()
     _set_contract_services(db, contract, payload.service_ids)
     _set_contract_tests(db, contract, payload.test_ids)
+    _set_contract_counselors(db, contract, payload.counselor_ids)
+    _set_contract_locations(db, contract, payload.location_ids)
     db.commit()
     db.refresh(contract)
     return _contract_out(db, contract)
@@ -534,6 +599,23 @@ def update_contract(
             select(ContractTest).where(ContractTest.contract_id == contract.id)
         ).all():
             if row.test_id not in keep_tests:
+                db.delete(row)
+    # فاز ۱۱۳ب — مشاوران و مراکز درگیر (حالت جایگزینی کامل مثل خدمات/آزمون‌ها)
+    if payload.counselor_ids is not None:
+        _set_contract_counselors(db, contract, payload.counselor_ids)
+        keep_counselors = set(payload.counselor_ids)
+        for row in db.scalars(
+            select(ContractCounselor).where(ContractCounselor.contract_id == contract.id)
+        ).all():
+            if row.counselor_id not in keep_counselors:
+                db.delete(row)
+    if payload.location_ids is not None:
+        _set_contract_locations(db, contract, payload.location_ids)
+        keep_locations = set(payload.location_ids)
+        for row in db.scalars(
+            select(ContractLocation).where(ContractLocation.contract_id == contract.id)
+        ).all():
+            if row.service_location_id not in keep_locations:
                 db.delete(row)
     db.commit()
     db.refresh(contract)

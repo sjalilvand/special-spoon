@@ -56,6 +56,9 @@ export interface Contract {
   services: ContractServiceRef[];
   /** فاز ۶۲: آزمون‌های باز این قرارداد؛ خالی = همه آزمون‌ها */
   tests: ContractTestRef[];
+  /** فاز ۱۱۳ب: مشاوران و مراکز/شعب درگیر قرارداد؛ خالی = بدون محدودیت */
+  counselors: { id: string; name: string }[];
+  locations: { id: string; title: string }[];
   created_at: string | null;
 }
 

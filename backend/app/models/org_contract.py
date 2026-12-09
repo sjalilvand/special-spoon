@@ -142,3 +142,47 @@ class ContractTest(Base):
         UUID(as_uuid=True), ForeignKey("psych_tests.id", ondelete="RESTRICT"), nullable=False
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContractCounselor(Base):
+    """فاز ۱۱۳ب - مشاوران درگیر قرارداد؛ بدون ردیف = همهٔ مشاوران مجاز.
+
+    هنگام عقد قرارداد، مشاوران قابل تخصیص مشخص می‌شوند تا در تخصیص
+    (تبدیل درخواست/پرونده) گزینه‌ها از همین دامنه فیلتر شود.
+    """
+
+    __tablename__ = "contract_counselors"
+    __table_args__ = (
+        UniqueConstraint("contract_id", "counselor_id", name="uq_contract_counselor"),
+        Index("ix_contract_counselors_contract", "contract_id"),
+        Index("ix_contract_counselors_counselor", "counselor_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    contract_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("contracts.id", ondelete="CASCADE"), nullable=False
+    )
+    counselor_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("counselors.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ContractLocation(Base):
+    """فاز ۱۱۳ب - مراکز/شعب ارائهٔ خدمت قرارداد؛ بدون ردیف = همهٔ مراکز."""
+
+    __tablename__ = "contract_locations"
+    __table_args__ = (
+        UniqueConstraint("contract_id", "service_location_id", name="uq_contract_location"),
+        Index("ix_contract_locations_contract", "contract_id"),
+        Index("ix_contract_locations_location", "service_location_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    contract_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("contracts.id", ondelete="CASCADE"), nullable=False
+    )
+    service_location_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("service_locations.id", ondelete="CASCADE"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

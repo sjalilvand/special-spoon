@@ -395,25 +395,69 @@ function PolicyTab({
         </Stack>
       </Paper>
 
-      {/* فاز ۱۱۳ — آزمون‌های بازِ قرارداد فعال (بند ۸ سند: مجوز دسترسی) */}
+      {/* فاز ۱۱۳ب — دامنهٔ قرارداد: آزمون‌های مجاز + مشاوران و شعب درگیر */}
       <Paper sx={{ p: 2 }}>
         <Typography variant="subtitle1" fontWeight={700} gutterBottom>
-          آزمون‌های مجاز بر پایهٔ قرارداد (بند ۸ سند)
+          آزمون‌ها، مشاوران و شعب مجاز بر پایهٔ قرارداد (بند ۸ سند)
         </Typography>
-        {policy.contract_tests === undefined || policy.contract_tests === null ? null : policy.contract_tests.length === 0 ? (
+        {!policy.contract_info ? (
           <Alert severity="info" sx={{ mt: 1 }}>
-            برای این سازمان قرارداد فعالِ دارای فهرست آزمون ثبت نشده است — همهٔ آزمون‌ها باز است.
-            اگر قرارداد فعال اصلاً وجود ندارد، از صفحهٔ «سازمان‌ها» قرارداد را ثبت کنید.
+            برای این سازمان هنوز قراردادی ثبت نشده است — از صفحهٔ «سازمان‌ها» قرارداد را ثبت کنید
+            (با گزینهٔ «فعال‌سازی فوری» تا مجوزها بلافاصله اعمال شود).
           </Alert>
         ) : (
-          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-            {policy.contract_tests.map((t) => (
-              <Chip key={t.id} label={t.title} color="primary" variant="outlined" size="small" />
-            ))}
-          </Stack>
+          <>
+            {!policy.contract_info.is_active && (
+              <Alert severity="warning" sx={{ mt: 1 }}>
+                قرارداد «{policy.contract_info.title}» در وضعیت{" "}
+                <b>{policy.contract_info.status === "draft" ? "پیش‌نویس" : policy.contract_info.status}</b> است —
+                آزمون‌ها و دامنهٔ آن ثبت شده ولی هنوز اعمال نمی‌شود. از صفحهٔ «سازمان‌ها» → جدول قراردادها
+                روی «فعال‌سازی» بزنید.
+              </Alert>
+            )}
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
+              <Chip size="small" label={`قرارداد: ${policy.contract_info.title}`} />
+              {policy.contract_info.is_active && <Chip size="small" color="success" label="فعال" />}
+              {policy.contract_info.valid_to && (
+                <Chip size="small" variant="outlined" label={`اعتبار تا: ${formatJalali(policy.contract_info.valid_to)}`} />
+              )}
+            </Stack>
+            <Typography variant="subtitle2" sx={{ mt: 1.5, fontWeight: 700 }}>آزمون‌های مجاز</Typography>
+            {policy.contract_tests && policy.contract_tests.length > 0 ? (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
+                {policy.contract_tests.map((t) => (
+                  <Chip key={t.id} label={t.title} color="primary" variant="outlined" size="small" />
+                ))}
+              </Stack>
+            ) : (
+              <Typography variant="body2" color="text.secondary">
+                همهٔ آزمون‌ها باز است (در قرارداد فهرست آزمون محدود نشده).
+              </Typography>
+            )}
+            <Typography variant="subtitle2" sx={{ mt: 1.5, fontWeight: 700 }}>مشاوران درگیر</Typography>
+            {policy.contract_counselors && policy.contract_counselors.length > 0 ? (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
+                {policy.contract_counselors.map((c) => (
+                  <Chip key={c.id} label={c.name} size="small" variant="outlined" />
+                ))}
+              </Stack>
+            ) : (
+              <Typography variant="body2" color="text.secondary">همهٔ مشاوران مجازند.</Typography>
+            )}
+            <Typography variant="subtitle2" sx={{ mt: 1.5, fontWeight: 700 }}>شعب / مراکز ارائهٔ خدمت</Typography>
+            {policy.contract_locations && policy.contract_locations.length > 0 ? (
+              <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mt: 0.5 }}>
+                {policy.contract_locations.map((l) => (
+                  <Chip key={l.id} label={l.title} size="small" variant="outlined" />
+                ))}
+              </Stack>
+            ) : (
+              <Typography variant="body2" color="text.secondary">همهٔ شعب/مراکز مجازند.</Typography>
+            )}
+          </>
         )}
         <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
-          این آزمون‌ها در گفتگو برای ارسال لینک به کاربران سازمان پیشنهاد می‌شوند.
+          در تخصیص مشاوره (تبدیل درخواست)، مشاور و مرکز خدمت از همین دامنهٔ قرارداد فیلتر می‌شود.
         </Typography>
       </Paper>
     </Stack>
