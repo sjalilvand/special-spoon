@@ -31,6 +31,7 @@ from app.models.people import Applicant
 from app.models.payment import Invoice, InvoiceItem, Order, OrderStatus
 from app.models.user import User
 from app.services import payments as pay
+from app.services import applicant_account
 from app.services.notifications import notify_user
 
 router = APIRouter(tags=["payments"])
@@ -477,6 +478,8 @@ def gateway_callback_redirect(
     req_id = None
     token = None
     academy_order_id = None
+    cb_u = None  # فاز ۱۲۰ — نام کاربری متقاضی ساخته/اتصال‌شده
+    cb_p = None  # فاز ۱۲۰ — رمز اولیه (فقط وقتی حساب تازه ساخته یا فعال شد)
     try:
         payment, result = pay.verify_payment(db, authority, approve=approve)
         order = db.get(Order, payment.order_id)
@@ -496,6 +499,11 @@ def gateway_callback_redirect(
                         from datetime import datetime, timezone
 
                         cr.paid_at = datetime.now(timezone.utc)
+                        # فاز ۱۲۰: ساخت خودکار حساب متقاضی با نقش APPLICANT —
+                        # شکست آن هرگز جریان پرداخت را برنمی‌گرداند (SAVEPOINT داخلی)
+                        _acct = applicant_account.ensure_for_paid_request(db, cr)
+                        cb_u = _acct.get("username")
+                        cb_p = _acct.get("initial_password")
                     # فاز ۶۹: اگر رزرو پیش از پرداخت منقضی و archived شده باشد،
                     # ابتدا آزاد بودن اسلات کنترل می‌شود؛ آزاد بود → دوباره فعال؛
                     # اشغال شده → archived می‌ماند (پرداخت ثبت است؛ استرداد دستی).
@@ -533,6 +541,10 @@ def gateway_callback_redirect(
         params["req"] = req_id
     if token:
         params["token"] = token
+    if cb_u:
+        params["u"] = cb_u
+    if cb_p:
+        params["p"] = cb_p
     return RedirectResponse(url=f"{base}/booking/result?{urlencode(params)}", status_code=303)
 
 

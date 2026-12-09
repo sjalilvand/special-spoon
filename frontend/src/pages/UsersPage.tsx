@@ -26,6 +26,7 @@ import {
   Typography,
 } from "@mui/material";
 import BlockRoundedIcon from "@mui/icons-material/BlockRounded";
+import EditRoundedIcon from "@mui/icons-material/EditRounded";
 import HowToRegRoundedIcon from "@mui/icons-material/HowToRegRounded";
 import LockResetRoundedIcon from "@mui/icons-material/LockResetRounded";
 import LoginRoundedIcon from "@mui/icons-material/LoginRounded";
@@ -48,6 +49,7 @@ import {
   roleTitle,
   setUserRoles,
   updateUserAccess,
+  updateUserFields,
   updateUserOrganization,
   updateUserStatus,
 } from "../api/auth";
@@ -89,6 +91,7 @@ export default function UsersPage() {
   const [tokenInfo, setTokenInfo] = useState<{ username: string; token: string; expires_at: string } | null>(null);
   const [rolesTarget, setRolesTarget] = useState<UserRow | null>(null);
   const [accessTarget, setAccessTarget] = useState<UserRow | null>(null);
+  const [editTarget, setEditTarget] = useState<UserRow | null>(null);
   const [pwTarget, setPwTarget] = useState<UserRow | null>(null);
   const [pwResult, setPwResult] = useState<string | null>(null);
   // فاز ۷۴: فهرست سازمان‌ها برای نمایش/انتساب ستون سازمان
@@ -256,6 +259,12 @@ export default function UsersPage() {
                           <VisibilityRoundedIcon fontSize="small" />
                         </IconButton>
                       </Tooltip>
+                      {/* فاز ۱۲۰: ویرایش مشخصات کاربر (نام/ایمیل/موبایل/وضعیت دسترسی) */}
+                      <Tooltip title="ویرایش کاربر و وضعیت دسترسی">
+                        <IconButton size="small" color="primary" onClick={() => setEditTarget(row)}>
+                          <EditRoundedIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
                       <Tooltip title={row.status === "disabled" ? "فعال‌سازی حساب" : "غیرفعال‌سازی حساب"}>
                         <IconButton
                           size="small"
@@ -326,6 +335,13 @@ export default function UsersPage() {
       <UserAccessDialog
         target={accessTarget}
         onClose={() => setAccessTarget(null)}
+        onError={setError}
+      />
+
+      {/* فاز ۱۲۰: ویرایش مشخصات کاربر — نام نمایشی/ایمیل/موبایل + وضعیت دسترسی */}
+      <EditUserDialog
+        target={editTarget}
+        onClose={() => setEditTarget(null)}
         onError={setError}
       />
 
@@ -708,6 +724,111 @@ function UserAccessDialog({
           انصراف
         </Button>
         <Button variant="contained" disabled={save.isPending} onClick={() => save.mutate()}>
+          {save.isPending ? "در حال ذخیره…" : "ذخیره"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// فاز ۱۲۰ - ویرایش کاربر توسط مدیر سامانه: نام نمایشی، ایمیل، موبایل و
+// وضعیت دسترسی (فعال/در انتظار فعال‌سازی/غیرفعال). تغییر وضعیت نشست‌های
+// فعلی کاربر را باطل می‌کند (backend: auth_version += 1).
+// ---------------------------------------------------------------------------
+function EditUserDialog({
+  target,
+  onClose,
+  onError,
+}: {
+  target: UserRow | null;
+  onClose: () => void;
+  onError: (msg: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [mobile, setMobile] = useState("");
+  const [status, setStatus] = useState<string>("active");
+  const [initialized, setInitialized] = useState<string | null>(null);
+
+  if (target && initialized !== target.id) {
+    setInitialized(target.id);
+    setDisplayName(target.display_name ?? "");
+    setEmail(target.email ?? "");
+    setMobile(target.mobile ?? "");
+    setStatus(target.status ?? "active");
+  }
+
+  const save = useMutation({
+    mutationFn: () =>
+      updateUserFields(target!.id, {
+        display_name: displayName.trim(),
+        email: email.trim(),
+        mobile: mobile.trim(),
+        status,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["users"] });
+      onClose();
+      setInitialized(null);
+    },
+    onError: (e) => onError(errDetail(e)),
+  });
+
+  return (
+    <Dialog open={target !== null} onClose={onClose} maxWidth="xs" fullWidth>
+      <DialogTitle>ویرایش کاربر — {target?.username}</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} mt={1}>
+          <TextField
+            label="نام نمایشی"
+            value={displayName}
+            onChange={(e) => setDisplayName(e.target.value)}
+            required
+          />
+          <TextField
+            label="ایمیل"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            slotProps={{ htmlInput: { dir: "ltr" } }}
+            helperText="خالی گذاشتن = حذف ایمیل"
+          />
+          <TextField
+            label="موبایل"
+            value={mobile}
+            onChange={(e) => setMobile(e.target.value)}
+            slotProps={{ htmlInput: { dir: "ltr" } }}
+            helperText="خالی گذاشتن = حذف موبایل"
+          />
+          <TextField
+            select
+            fullWidth
+            label="وضعیت دسترسی"
+            value={status}
+            onChange={(e) => setStatus(e.target.value)}
+            helperText="غیرفعال/در انتظار فعال‌سازی = کاربر نمی‌تواند وارد شود؛ تغییر وضعیت نشست‌های فعلی را باطل می‌کند"
+          >
+            {Object.entries(STATUS_META).map(([code, meta]) => (
+              <MenuItem key={code} value={code}>{meta.label}</MenuItem>
+            ))}
+          </TextField>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button
+          onClick={() => {
+            onClose();
+            setInitialized(null);
+          }}
+        >
+          انصراف
+        </Button>
+        <Button
+          variant="contained"
+          disabled={displayName.trim().length === 0 || save.isPending}
+          onClick={() => save.mutate()}
+        >
           {save.isPending ? "در حال ذخیره…" : "ذخیره"}
         </Button>
       </DialogActions>

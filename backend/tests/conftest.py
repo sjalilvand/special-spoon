@@ -28,7 +28,16 @@ with _admin.connect() as _c:
 os.environ["DATABASE_URL"] = TEST_URL
 # فاز ۳۹: محیط آزمون = test تا کوکی refresh پرچم secure نگیرد و TestClient
 # (http) بتواند آن را در جریان refresh ارسال کند (رفتار production دست‌نخورده).
-os.environ.setdefault("ENVIRONMENT", "test")
+# فاز ۱۲۰: override قطعی (نه setdefault) — روی سرور تولید env/.env مقدار
+# production دارد و نباید به نشست آزمون نشت کند.
+os.environ["ENVIRONMENT"] = "test"
+# فاز ۱۲۰ — بستن شکاف تست سرور: سقف‌نرخ سراسری (ADR-05) روی سرور واقعی به
+# Redis وصل است و هزاران لاگینِ آزمون را با ۴۲۹ بلاک می‌کرد؛ محیط آزمون
+# همیشه بدون سقف‌نرخ سراسری است (متغیر env بر فایل .env غلبه می‌کند).
+os.environ["RATE_LIMIT_ENABLED"] = "false"
+# فاز ۱۲۰ — همهٔ تست‌ها با یک IP مشترک (testclient) کار می‌کنند و نگهداشت‌های
+# آزادنشدهٔ تست‌های پیشین در DB می‌ماند؛ سقف نگهداشت هر IP در آزمون بالا می‌رود.
+os.environ["BOOKING_HOLD_MAX_PER_IP"] = "100"
 
 from alembic import command  # noqa: E402
 from alembic.config import Config  # noqa: E402

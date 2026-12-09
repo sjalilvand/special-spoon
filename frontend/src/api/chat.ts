@@ -312,6 +312,8 @@ export interface MyChatProfile {
   display_name: string;
   bio: string | null;
   avatar_url: string | null;
+  /** فاز ۱۲۰: تکمیل پروفایل — ایمیل از /users/me */
+  email?: string | null;
 }
 
 export async function fetchMyChatProfile(): Promise<MyChatProfile> {
@@ -319,7 +321,7 @@ export async function fetchMyChatProfile(): Promise<MyChatProfile> {
   return res.data;
 }
 
-export async function updateMyProfile(payload: { display_name?: string; bio?: string }): Promise<MyChatProfile> {
+export async function updateMyProfile(payload: { display_name?: string; bio?: string; email?: string }): Promise<MyChatProfile> {
   const res = await apiClient.patch<MyChatProfile>("/users/me", payload);
   return res.data;
 }

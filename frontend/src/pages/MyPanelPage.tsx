@@ -1,8 +1,9 @@
 import {
   Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Typography,
+  TableContainer, TableHead, TableRow, TextField, Typography,
 } from "@mui/material";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import PsychologyRoundedIcon from "@mui/icons-material/PsychologyRounded";
 import ForumRoundedIcon from "@mui/icons-material/ForumRounded";
@@ -16,6 +17,8 @@ import {
   MyOrgExamProgram,
 } from "../api/me";
 import { CounselingFileItem, fetchMyCounselingFile } from "../api/counseling";
+// فاز ۱۲۰ — تکمیل پروفایل خود کاربر (متقاضی): نام نمایشی/معرفی/ایمیل
+import { fetchMyChatProfile, updateMyProfile } from "../api/chat";
 import { formatJalali, formatJalaliDateTime } from "../utils/jalali";
 
 function isNotFound(e: unknown): boolean {
@@ -74,11 +77,36 @@ function FileTimeline({ items }: { items: CounselingFileItem[] }) {
 export default function MyPanelPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
   const { data: profile, isLoading, error } = useQuery({
     queryKey: ["me-profile"],
     queryFn: fetchMyProfile,
     retry: false,
+  });
+
+  // فاز ۱۲۰ — تکمیل پروفایل من: ویرایش نام نمایشی/معرفی کوتاه/ایمیل (PATCH /users/me)
+  const accountQ = useQuery({ queryKey: ["my-account"], queryFn: fetchMyChatProfile });
+  const [pfName, setPfName] = useState("");
+  const [pfBio, setPfBio] = useState("");
+  const [pfEmail, setPfEmail] = useState("");
+  const [pfSaved, setPfSaved] = useState(false);
+  const [pfError, setPfError] = useState<string | null>(null);
+  useEffect(() => {
+    if (accountQ.data) {
+      setPfName(accountQ.data.display_name ?? "");
+      setPfBio(accountQ.data.bio ?? "");
+      setPfEmail(accountQ.data.email ?? "");
+    }
+  }, [accountQ.data]);
+  const saveProfile = useMutation({
+    mutationFn: () =>
+      updateMyProfile({ display_name: pfName.trim(), bio: pfBio, email: pfEmail.trim() }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["my-account"] });
+      setPfSaved(true);
+    },
+    onError: (e) => setPfError(errDetail(e)),
   });
 
   // فاز ۱۱۵ — آزمون‌ها و پرسشنامه‌های تخصیص‌یافته (فردی و سازمانی)
@@ -136,6 +164,51 @@ export default function MyPanelPage() {
   return (
     <Stack spacing={2}>
       <Typography variant="h6" fontWeight={700}>پنل شخصی — {user?.display_name}</Typography>
+
+      {/* فاز ۱۲۰ — تکمیل پروفایل من: نام نمایشی/ایمیل/معرفی کوتاه */}
+      <Paper sx={{ p: 2, border: "1px solid #e8f5e9" }}>
+        <Stack direction="row" alignItems="center" spacing={1} mb={1} flexWrap="wrap" useFlexGap>
+          <Typography variant="subtitle1" fontWeight={700} flexGrow={1}>پروفایل من</Typography>
+          {pfSaved && <Chip size="small" color="success" label="ذخیره شد" />}
+          {pfError && <Alert severity="error" onClose={() => setPfError(null)}>{pfError}</Alert>}
+        </Stack>
+        <Stack
+          component="form"
+          spacing={2}
+          onSubmit={(e) => { e.preventDefault(); setPfSaved(false); saveProfile.mutate(); }}
+        >
+          <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
+            <TextField
+              size="small" fullWidth required
+              label="نام نمایشی"
+              value={pfName}
+              onChange={(e) => { setPfSaved(false); setPfName(e.target.value); }}
+            />
+            <TextField
+              size="small" fullWidth
+              label="ایمیل"
+              value={pfEmail}
+              onChange={(e) => { setPfSaved(false); setPfEmail(e.target.value); }}
+              slotProps={{ htmlInput: { dir: "ltr" } }}
+            />
+          </Stack>
+          <TextField
+            size="small" fullWidth multiline minRows={2}
+            label="معرفی کوتاه"
+            value={pfBio}
+            onChange={(e) => { setPfSaved(false); setPfBio(e.target.value); }}
+            helperText="این متن در پروفایل و گفتگوی آنلاین شما نمایش داده می‌شود"
+          />
+          <Box>
+            <Button
+              type="submit" variant="contained"
+              disabled={pfName.trim().length === 0 || saveProfile.isPending}
+            >
+              {saveProfile.isPending ? "در حال ذخیره…" : "ذخیره پروفایل"}
+            </Button>
+          </Box>
+        </Stack>
+      </Paper>
 
       {/* فاز ۴۷ - دسترسی سریع به مرکز آزمون */}
       <Paper

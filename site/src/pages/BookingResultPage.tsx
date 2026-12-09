@@ -25,6 +25,10 @@ export default function BookingResultPage() {
   const req = sp.get("req");
   const token = sp.get("token") ?? "";
   const success = state === "success";
+  // فاز ۱۲۰ — حساب خودکار متقاضی: پس از پرداخت موفق، نام کاربری (و رمز اولیه
+  // در صورت ساخت حساب تازه) از بازگشت درگاه به این صفحه می‌آید (u/p).
+  const accountU = sp.get("u") ?? "";
+  const accountP = sp.get("p") ?? "";
 
   // فاز ۱۰۱ — سئو: نتیجهٔ پرداخت/رزرو دادهٔ شخصی دارد؛ ایندکس نشود (بند WEB-04)
   useEffect(() => {
@@ -121,6 +125,37 @@ export default function BookingResultPage() {
               {success && req && (
                 <Chip color="primary" variant="outlined" sx={{ fontWeight: 700, letterSpacing: 1, mb: 2 }}
                   label={`کد پیگیری: ${req.slice(0, 8).toUpperCase()}`} />
+              )}
+
+              {/* فاز ۱۲۰ — حساب کاربری متقاضی: مشخصات ورود به پنل (فقط یک بار نمایش داده می‌شود) */}
+              {success && accountU && (
+                <Box sx={{
+                  mt: 2, mb: 2, p: 2, borderRadius: 3, textAlign: "center",
+                  border: "1px solid #c8e6c9", background: "linear-gradient(135deg,#f1f8f2,#fafcfb)",
+                }}>
+                  <Typography fontWeight={800} mb={1}>
+                    {accountP ? "حساب کاربری شما ساخته شد ✅" : "حساب کاربری شما فعال است"}
+                  </Typography>
+                  <Typography variant="body2" color="text.secondary" mb={1.5}>
+                    برای پیگیری رزرو، گفتگوی آنلاین با مشاور و آزمون‌های روان‌شناسی وارد پنل شوید:
+                  </Typography>
+                  <Stack direction={{ xs: "column", sm: "row" }} spacing={1} justifyContent="center" alignItems="center">
+                    <TextField size="small" label="نام کاربری" value={accountU} InputProps={{ readOnly: true }}
+                      sx={{ width: { xs: "100%", sm: 240 } }} slotProps={{ htmlInput: { dir: "ltr" } }} />
+                    {accountP && (
+                      <TextField size="small" label="رمز اولیه" value={accountP} InputProps={{ readOnly: true }}
+                        sx={{ width: { xs: "100%", sm: 240 } }} slotProps={{ htmlInput: { dir: "ltr" } }} />
+                    )}
+                  </Stack>
+                  {accountP && (
+                    <Typography variant="caption" color="text.secondary" display="block" mt={1}>
+                      این رمز فقط یک بار نمایش داده می‌شود؛ پس از ورود، از بخش «تغییر رمز» آن را عوض کنید.
+                    </Typography>
+                  )}
+                  <Button variant="contained" href="/panel/" sx={{ mt: 1.5, borderRadius: 99, fontWeight: 800 }}>
+                    ورود به پنل کاربری
+                  </Button>
+                </Box>
               )}
 
               {success && token && (

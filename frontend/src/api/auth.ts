@@ -173,6 +173,25 @@ export async function updateUserStatus(id: string, status: string): Promise<User
   return res.data;
 }
 
+/** فاز ۱۲۰: ویرایش مشخصات کاربر توسط مدیر — نام نمایشی/ایمیل/موبایل/وضعیت */
+export async function updateUserFields(
+  id: string,
+  payload: {
+    display_name?: string;
+    email?: string;
+    mobile?: string;
+    status?: string;
+  },
+): Promise<UserRow> {
+  const body: Record<string, unknown> = {};
+  if (payload.display_name !== undefined) body.display_name = payload.display_name;
+  if (payload.email !== undefined) body.email = payload.email;
+  if (payload.mobile !== undefined) body.mobile = payload.mobile;
+  if (payload.status !== undefined) body.status = payload.status;
+  const res = await apiClient.patch(`/users/${id}`, body);
+  return res.data;
+}
+
 /** فاز ۷۴: انتساب/تغییر سازمان کاربر توسط مدیر سامانه */
 export async function updateUserOrganization(id: string, organizationId: string | null): Promise<UserRow> {
   const res = await apiClient.patch(`/users/${id}`, { organization_id: organizationId ?? "" });

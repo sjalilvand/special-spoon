@@ -175,6 +175,8 @@ def create_user(
 class MyProfileUpdate(BaseModel):
     display_name: str | None = Field(default=None, min_length=1, max_length=120)
     bio: str | None = Field(default=None, max_length=BIO_MAX_LEN)
+    # فاز ۱۲۰: تکمیل پروفایل توسط خود کاربر (متقاضی) — ایمیل اختیاری
+    email: str | None = Field(default=None, max_length=255)
 
 
 @router.get("/me")
@@ -191,16 +193,19 @@ def update_my_profile(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ) -> dict:
-    """ویرایش مشخصات خود کاربر — فقط نام نمایشی و معرفی کوتاه."""
+    """ویرایش مشخصات خود کاربر — نام نمایشی، معرفی کوتاه و ایمیل."""
     if payload.display_name is not None:
         actor.display_name = payload.display_name.strip()
     if payload.bio is not None:
         actor.bio = payload.bio.strip() or None
+    if payload.email is not None:
+        actor.email = payload.email.strip() or None
     db.commit()
     record_audit(
         db, action="user.profile_updated", actor_user_id=actor.id,
         entity_type="user", entity_id=str(actor.id),
-        detail={"display_name": actor.display_name, "bio": bool(actor.bio)},
+        detail={"display_name": actor.display_name, "bio": bool(actor.bio),
+                "email": bool(actor.email)},
     )
     return _user_out(db, actor)
 
