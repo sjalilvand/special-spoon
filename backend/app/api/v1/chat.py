@@ -225,14 +225,25 @@ def _conv_member_users(db: Session, convs: list[Conversation], me: User) -> dict
                 last_read_at[(c.id, m.user_id)] = None
 
     # فاز ۱۲۴ — پنجرهٔ زمانی گفتگوهای متصل به نوبت آنلاین (یک کوئری batch)
+    # فاز ۱۲۴b — گفتگوهای متصل به «درخواست رزرو» (پیش از تبدیل پذیرش) هم پوشش داده می‌شوند
     from app.models.appointment import Appointment
-    from app.services.chat_session import serialize_chat_window
+    from app.models.consultation import ConsultationRequest
+    from app.services.chat_session import serialize_chat_window, window_for_conversation
     chat_windows: dict[uuid.UUID, dict] = {}
     if convs:
+        conv_ids = [c.id for c in convs]
         bound = db.scalars(
-            select(Appointment).where(Appointment.chat_conversation_id.in_([c.id for c in convs]))
+            select(Appointment).where(Appointment.chat_conversation_id.in_(conv_ids))
         ).all()
         chat_windows = {a.chat_conversation_id: serialize_chat_window(db, a) for a in bound}
+        remaining = [cid for cid in conv_ids if cid not in chat_windows]
+        if remaining:
+            for cr_ in db.scalars(
+                select(ConsultationRequest).where(ConsultationRequest.chat_conversation_id.in_(remaining))
+            ).all():
+                w = window_for_conversation(db, cr_.chat_conversation_id)
+                if w is not None:
+                    chat_windows[cr_.chat_conversation_id] = w
 
     return {"users": uinfo, "last": last_msgs, "unread": unread, "read_at": last_read_at, "online": online, "chat_windows": chat_windows}
 

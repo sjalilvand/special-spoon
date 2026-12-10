@@ -91,6 +91,100 @@ def my_appointments(db: Session = Depends(get_db), actor=Depends(get_current_use
     return {"items": items}
 
 
+@router.get("/chat-session")
+def my_chat_session(db: Session = Depends(get_db), actor=Depends(get_current_user)) -> dict:
+    """فاز ۱۲۴b — نشست چت آنلاین من (درخواست کارفرما).
+
+    متقاضی در صفحهٔ گفتگو باید «از قبل» گفتگوی نوبت آنلاین خود را ببیند
+    (غیرفعال) و گفتگو دقیقاً در زمان انتخاب‌شده فعال شود. خروجی:
+    - نوبت آنلاین برنامه‌ریزی‌شده → گفتگوی متصل (اتصال خودکار نوبت‌های قدیمی)
+    - وگرنه درخواست چت پرداخت‌شدهٔ فعال → گفتگوی متصل به درخواست
+      (ساخت lazy برای رزروهای پیش از این استقرار) یا اطلاعات «در انتظار»
+    """
+    from app.services.chat_session import (
+        ensure_chat_for_appointment, ensure_chat_for_request, request_window, window_for_conversation,
+    )
+    from app.models.consultation import ConsultationRequest
+
+    a = _require_linked(db, actor)
+    now = func.now()
+
+    # ۱) نوبت آنلاین آینده/جاری روی پرونده‌های من
+    appt = db.scalar(
+        select(Appointment)
+        .join(Case, Appointment.case_id == Case.id)
+        .where(
+            Case.applicant_id == a.id,
+            Appointment.session_type == "online",
+            Appointment.status == "scheduled",
+            Appointment.scheduled_at >= now,
+        )
+        .order_by(Appointment.scheduled_at.asc()).limit(1)
+    )
+    if appt is None:
+        # آخرین نوبت آنلاین (مثلاً امروز/گذشته) برای نمایش وضعیت
+        appt = db.scalar(
+            select(Appointment)
+            .join(Case, Appointment.case_id == Case.id)
+            .where(
+                Case.applicant_id == a.id,
+                Appointment.session_type == "online",
+                Appointment.status == "scheduled",
+            )
+            .order_by(Appointment.scheduled_at.desc()).limit(1)
+        )
+    if appt is not None:
+        if appt.chat_conversation_id is None:
+            # اتصال lazy گفتگو به نوبت‌های ساخته‌شده پیش از فاز ۱۲۴
+            ensure_chat_for_appointment(db, appt)
+            db.commit()
+            db.refresh(appt)
+        counselor = db.get(Counselor, appt.counselor_id)
+        out = {
+            "conversation_id": str(appt.chat_conversation_id) if appt.chat_conversation_id else None,
+            "window": window_for_conversation(db, appt.chat_conversation_id) if appt.chat_conversation_id else None,
+            "counselor_name": f"{counselor.first_name} {counselor.last_name}".strip() if counselor else None,
+            "appointment_status": appt.status,
+            "pending": appt.chat_conversation_id is None,
+        }
+        return {"ok": True, **out}
+
+    # ۲) درخواست چت آنلاین فعال (هنوز تبدیل به پرونده نشده)
+    cr = db.scalar(
+        select(ConsultationRequest).where(
+            ConsultationRequest.session_type == "online",
+            ConsultationRequest.preferred_counselor_id.is_not(None),
+            ConsultationRequest.preferred_start_at.is_not(None),
+            ConsultationRequest.status.in_(("new", "in_review", "needs_info", "accepted", "assignment_pending")),
+            (ConsultationRequest.applicant_id == a.id) | (ConsultationRequest.mobile == a.mobile),
+        )
+        .order_by(ConsultationRequest.preferred_start_at.desc()).limit(1)
+    )
+    if cr is None:
+        return {"ok": True, "conversation_id": None, "window": None, "counselor_name": None,
+                "appointment_status": None, "pending": None}
+    if cr.chat_conversation_id is None:
+        # ساخت lazy گفتگو برای رزروهای پرداخت‌شدهٔ پیش از فاز ۱۲۴b
+        ensure_chat_for_request(db, cr)
+        db.commit()
+        db.refresh(cr)
+    counselor = db.get(Counselor, cr.preferred_counselor_id)
+    start, end = request_window(db, cr)
+    return {
+        "ok": True,
+        "conversation_id": str(cr.chat_conversation_id) if cr.chat_conversation_id else None,
+        "window": window_for_conversation(db, cr.chat_conversation_id) if cr.chat_conversation_id else {
+            "appointment_id": None, "start_at": start.isoformat(), "end_at": end.isoformat(),
+            "duration_minutes": int((end - start).total_seconds() // 60),
+            "appointment_status": None, "source": "request",
+        },
+        "counselor_name": f"{counselor.first_name} {counselor.last_name}".strip() if counselor else None,
+        "appointment_status": None,
+        "request_status": cr.status,
+        "pending": cr.chat_conversation_id is None,
+    }
+
+
 @router.get("/recommendations")
 def my_recommendations(db: Session = Depends(get_db), actor=Depends(get_current_user)) -> dict:
     """فقط توصیه‌های صریحاً منتشرشده (بند ۹.۳)."""

@@ -112,6 +112,67 @@ def test_applicant_cannot_start_new_conversation(client, env):
 
 # ---------------- ۳) گفتگوی متصل به نوبت آنلاین ----------------
 
+def test_chat_created_for_paid_request_adopted_by_appointment(client, env):
+    """فاز ۱۲۴b — گفتگو بلافاصله از رزرو ساخته می‌شود (غیرفعال) و هنگام نوبت adopt می‌شود."""
+    from app.models.consultation import ConsultationRequest
+    from app.services.chat_session import (
+        ensure_chat_for_appointment, ensure_chat_for_request, window_for_conversation,
+    )
+    from app.models.appointment import Appointment
+
+    db = env["db"]
+    start = datetime.now(timezone.utc) + timedelta(days=1)
+    cr = ConsultationRequest(
+        full_name="متقاضی چت فاز ۱۲۴", mobile="09120000000", topic="زوج‌درمانی",
+        status="new", request_type="online", session_type="online",
+        preferred_counselor_id=env["counselor_a"].id,
+        preferred_start_at=start, preferred_slot=start.strftime("%H:%M"),
+        payment_status="paid",
+        applicant_id=env["applicant_a"].id,
+    )
+    db.add(cr)
+    db.commit()
+    ensure_chat_for_request(db, cr)
+    db.commit()
+    db.refresh(cr)
+    assert cr.chat_conversation_id is not None, "گفتگو باید بلافاصله پس از رزرو ساخته شود"
+
+    win = window_for_conversation(db, cr.chat_conversation_id)
+    assert win is not None and win["source"] == "request"
+    assert win["start_at"] == start.isoformat()
+
+    # پیش از بازه: ارسال پیام ۴۲۲ (گفتگو دیده می‌شود اما غیرفعال است)
+    app_h = bearer(login(client, "t_appa"))
+    r = client.post(f"{API}/chat/conversations/{cr.chat_conversation_id}/messages",
+                    headers=app_h, json={"body": "سلام"})
+    assert r.status_code == 422, r.text
+
+    # /me/chat-session: گفتگوی متصل به درخواست را برمی‌گرداند
+    r = client.get(f"{API}/me/chat-session", headers=app_h)
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["ok"] is True
+    assert body["conversation_id"] == str(cr.chat_conversation_id)
+    assert body["window"]["source"] == "request"
+
+    # تبدیل پذیرش → نوبت آنلاین همان پرونده: گفتگوی درخواست adopt می‌شود
+    appt = Appointment(
+        case_id=env["case"].id, counselor_id=env["counselor_a"].id,
+        scheduled_at=start, duration_minutes=45, status="scheduled", session_type="online",
+    )
+    db.add(appt)
+    db.commit()
+    ensure_chat_for_appointment(db, appt)
+    db.commit()
+    db.refresh(appt)
+    assert appt.chat_conversation_id == cr.chat_conversation_id, "همان گفتگوی درخواست باید adopt شود"
+    assert window_for_conversation(db, appt.chat_conversation_id)["source"] == "appointment"
+
+    # پس از adopt هم /me/chat-session همان گفتگو را می‌دهد
+    r = client.get(f"{API}/me/chat-session", headers=app_h)
+    assert r.json()["conversation_id"] == str(cr.chat_conversation_id)
+
+
 def _bound_online_appointment(env):
     """نوبت آنلاین فردا برای پروندهٔ seeded + گفتگوی DM متقاضی↔مشاورالف."""
     db = env["db"]

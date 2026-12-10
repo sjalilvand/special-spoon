@@ -504,6 +504,10 @@ def gateway_callback_redirect(
                         _acct = applicant_account.ensure_for_paid_request(db, cr)
                         cb_u = _acct.get("username")
                         cb_p = _acct.get("initial_password")
+                        # فاز ۱۲۴b — گفتگوی چت نوبت‌محور بلافاصله پس از پرداخت
+                        # موفق ساخته می‌شود (تا زمان نوبت غیرفعال است)؛ سپر داخلی دارد
+                        from app.services.chat_session import ensure_chat_for_request
+                        ensure_chat_for_request(db, cr)
                     # فاز ۶۹: اگر رزرو پیش از پرداخت منقضی و archived شده باشد،
                     # ابتدا آزاد بودن اسلات کنترل می‌شود؛ آزاد بود → دوباره فعال؛
                     # اشغال شده → archived می‌ماند (پرداخت ثبت است؛ استرداد دستی).

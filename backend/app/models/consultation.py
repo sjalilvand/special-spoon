@@ -85,6 +85,12 @@ class ConsultationRequest(Base):
     payment_status: Mapped[str] = mapped_column(String(20), default=ConsultPaymentStatus.NOT_REQUIRED)
     # فاز ۱۱۴ - نوع مشاوره انتخابی مراجع: in_person | phone | online (صوتی/تصویری)
     session_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # فاز ۱۲۴b — گفتگوی چت متصل به درخواست: بلافاصله پس از رزرو/پرداخت ساخته
+    # می‌شود (غیرفعال تا زمان نوبت) و هنگام تشکیل نوبت به آن adopt می‌گردد
+    chat_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     review_token: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

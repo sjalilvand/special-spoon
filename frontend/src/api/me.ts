@@ -89,3 +89,30 @@ export interface MyTaskRow {
 export async function fetchMyTaskAssignments(): Promise<{ items: MyTaskRow[] }> {
   return (await apiClient.get("/me/task-assignments")).data;
 }
+
+// ------------------------------------------ فاز ۱۲۴b — نشست چت آنلاین من
+export interface ChatWindow {
+  appointment_id: string | null;
+  start_at: string;
+  end_at: string;
+  duration_minutes: number;
+  appointment_status: string | null;
+  request_status?: string;
+  source?: "appointment" | "request";
+}
+
+export interface MyChatSession {
+  ok: boolean;
+  conversation_id: string | null;
+  window: ChatWindow | null;
+  counselor_name: string | null;
+  appointment_status: string | null;
+  request_status?: string;
+  /** true = گفتگو هنوز قابل ساخت نبوده (مثلاً حساب مشاور/متقاضی ناقص) */
+  pending: boolean | null;
+}
+
+/** گفتگوی نوبت آنلاین من: از قبل دیده می‌شود (غیرفعال) و در زمان نوبت فعال می‌شود */
+export async function fetchMyChatSession(): Promise<MyChatSession> {
+  return (await apiClient.get("/me/chat-session")).data;
+}

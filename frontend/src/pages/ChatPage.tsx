@@ -113,6 +113,7 @@ import {
   updateConversation,
   type MessageLink,
 } from "../api/chat";
+import { fetchMyChatSession } from "../api/me";
 import { fetchPsychTests, type PsychTest } from "../api/psych";
 import { fetchFormTemplates, type FormTemplate } from "../api/forms";
 
@@ -741,11 +742,24 @@ export default function ChatPage() {
 
   // فاز ۱۲۴ — متقاضیِ تنها: «گفتگوی جدید» ندارد؛ گفتگوی نوبت آنلاین خودکار باز می‌شود
   const applicantOnly = !!user?.roles?.length && user.roles.every((r) => r === "APPLICANT");
+  // فاز ۱۲۴b — نشست چت من: گفتگو از قبل دیده می‌شود (غیرفعال) و در زمان نوبت فعال می‌گردد
+  const mySession = useQuery({
+    queryKey: ["my-chat-session"],
+    queryFn: fetchMyChatSession,
+    enabled: applicantOnly,
+    refetchInterval: 30_000,
+  });
   const boundConv = conversations.find((c) => c.chat_window) ?? null;
+  const sessionConvId = mySession.data?.conversation_id ?? null;
   useEffect(() => {
-    if (applicantOnly && boundConv && !activeId) setActiveId(boundConv.id);
+    if (!applicantOnly || activeId) return;
+    if (sessionConvId && conversations.some((c) => c.id === sessionConvId)) {
+      setActiveId(sessionConvId);
+    } else if (boundConv) {
+      setActiveId(boundConv.id);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [applicantOnly, boundConv?.id]);
+  }, [applicantOnly, sessionConvId, boundConv?.id, conversations.length]);
 
   // شمارندهٔ کل نخوانده‌ها در عنوان برگه
   const totalUnread = conversations.reduce((s, c) => s + (c.unread || 0), 0);
@@ -1153,6 +1167,15 @@ export default function ChatPage() {
           <OnlineSessionsBar meId={meId}
             onOpen={(cid) => { setActiveId(cid); setReplyTo(null); setEditing(null); }}
             activeId={activeId} />
+          {/* فاز ۱۲۴b — کارت گفتگوی نوبت آنلاین من: غیرفعال تا زمان نوبت */}
+          {applicantOnly && mySession.data?.window && !mySession.data.conversation_id && (
+            <Alert severity="info" sx={{ m: 1.5, fontSize: 12.5 }}>
+              رزرو چت آنلاین شما با{" "}
+              <b>{mySession.data.counselor_name ?? "مشاور"}</b> برای{" "}
+              <b>{formatJalaliDateTime(mySession.data.window.start_at)}</b> ثبت شده است؛
+              گفتگو دقیقاً در زمان نوبت فعال می‌شود.
+            </Alert>
+          )}
           {convs.isLoading && <CircularProgress size={24} sx={{ mx: "auto", display: "block", mt: 4 }} />}
           {!convs.isLoading && filtered.length === 0 && (
             <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: "center" }}>
