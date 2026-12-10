@@ -1,0 +1,355 @@
+/* ==========================================================================
+   RosePsy (مرکز مشاوره رز) — پکیج گرافیکی اختصاصی با هویت بصری رز، کارت‌های سه‌بعدی و ریسپانسیو
+   پالت رنگ استخراج‌شده از لوگو و بنر رسمی مرکز مشاوره رز
+   ========================================================================== */
+
+@import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
+
+:root {
+  --rose-primary: #DF6674;         /* صورتی رز مرجانی (رنگ اصلی لوگو) */
+  --rose-primary-dark: #C24656;    /* صورتی رز عمیق */
+  --rose-primary-light: #F497A2;   /* صورتی رز روشن */
+  --rose-peach: #F6C3AC;           /* هلویی گرم بنر رز */
+  --rose-cream: #FFF7F5;           /* پس‌زمینه کرم-رز بسیار لطیف */
+  --rose-sage: #7FA89B;            /* سبز مریم‌گلی مکمل برگ‌های بنر */
+  --rose-ink: #1E1B24;             /* مشکی-بادمجانی متون */
+  --rose-muted: #645D6B;
+  --rose-card-shadow:
+    0 12px 24px -6px rgba(223, 102, 116, 0.14),
+    0 4px 10px -2px rgba(30, 27, 36, 0.06),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --rose-3d-hover-shadow:
+    0 22px 40px -10px rgba(223, 102, 116, 0.26),
+    0 8px 16px -4px rgba(30, 27, 36, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 1);
+}
+
+* {
+  font-family: 'Vazirmatn', 'IRANSansX', Tahoma, sans-serif !important;
+  box-sizing: border-box;
+}
+
+html, body {
+  direction: rtl;
+  margin: 0;
+  padding: 0;
+  background-color: var(--rose-cream) !important;
+  background-image:
+    radial-gradient(circle at 12% 15%, rgba(223, 102, 116, 0.13) 0%, transparent 42%),
+    radial-gradient(circle at 88% 20%, rgba(246, 195, 172, 0.25) 0%, transparent 45%),
+    radial-gradient(circle at 50% 90%, rgba(127, 168, 155, 0.12) 0%, transparent 50%) !important;
+  background-attachment: fixed !important;
+  color: var(--rose-ink);
+  overflow-x: hidden;
+}
+
+/* اسکرول‌بار اختصاصی رز */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: #FCEEEF;
+}
+::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #F497A2, #DF6674);
+  border-radius: 999px;
+}
+
+/* ==========================================================================
+   ۱. زیباسازی و ریسپانسیو کردن کامل صفحه ورود (Login Page) با هویت رز
+   ========================================================================== */
+body:has(input[type="password"]) #root > div,
+body:has(input[type="password"]) main {
+  min-height: 100vh !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  padding: 16px !important;
+  background:
+    radial-gradient(circle at 85% 15%, rgba(223, 102, 116, 0.22) 0%, transparent 40%),
+    radial-gradient(circle at 15% 85%, rgba(246, 195, 172, 0.35) 0%, transparent 45%),
+    linear-gradient(135deg, #FFF5F6 0%, #FFF9F5 50%, #F7FBF9 100%) !important;
+}
+
+/* کارت اصلی لاگین — طراحی سه‌بعدی، ریسپانسیو و دارای نوار گرادیان رز */
+body:has(input[type="password"]) .MuiPaper-root {
+  width: 100% !important;
+  max-width: 460px !important;
+  margin: auto !important;
+  padding: clamp(22px, 4vw, 38px) !important;
+  border-radius: 28px !important;
+  background: rgba(255, 255, 255, 0.94) !important;
+  backdrop-filter: blur(18px) !important;
+  border: 1.5px solid rgba(223, 102, 116, 0.25) !important;
+  box-shadow:
+    0 25px 55px -12px rgba(223, 102, 116, 0.25),
+    0 10px 24px -6px rgba(30, 27, 36, 0.08),
+    inset 0 2px 0 rgba(255, 255, 255, 1) !important;
+  position: relative !important;
+  overflow: hidden !important;
+}
+
+/* نوار گرافیکی بالای کارت لاگین + بج برند مرکز مشاوره رز */
+body:has(input[type="password"]) .MuiPaper-root::before {
+  content: "" !important;
+  position: absolute !important;
+  top: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  height: 7px !important;
+  background: linear-gradient(90deg, #DF6674 0%, #F28B96 50%, #F6C3AC 100%) !important;
+}
+
+/* مخفی کردن گوی‌های سبز-آبی قدیمی در صفحه لاگین در صورت وجود */
+body:has(input[type="password"]) div[style*="radial-gradient"],
+body:has(input[type="password"]) div[style*="border-radius: 50%"] {
+  filter: hue-rotate(155deg) saturate(1.25) opacity(0.65) !important;
+}
+
+/* تب‌های صفحه لاگین */
+body:has(input[type="password"]) .MuiTabs-indicator {
+  background: linear-gradient(90deg, #DF6674, #F28B96) !important;
+  height: 3.5px !important;
+  border-radius: 99px !important;
+}
+body:has(input[type="password"]) .MuiTab-root.Mui-selected {
+  color: #C24656 !important;
+  font-weight: 800 !important;
+}
+
+/* ==========================================================================
+   ۲. هدر شیشه‌ای و سایدبار اختصاصی با رنگ سازمانی مرکز مشاوره رز
+   ========================================================================== */
+.MuiAppBar-root {
+  background: rgba(255, 255, 255, 0.86) !important;
+  backdrop-filter: blur(16px) !important;
+  color: var(--rose-ink) !important;
+  border-bottom: 1.5px solid rgba(223, 102, 116, 0.18) !important;
+  box-shadow: 0 6px 24px -4px rgba(223, 102, 116, 0.1) !important;
+}
+
+.MuiDrawer-paper {
+  background: linear-gradient(165deg, #2D1B24 0%, #4A2331 52%, #7D3648 100%) !important;
+  color: #FFF5F6 !important;
+  border-left: 1px solid rgba(244, 151, 162, 0.2) !important;
+  box-shadow: -10px 0 35px rgba(45, 27, 36, 0.22) !important;
+}
+
+.MuiDrawer-paper .MuiListItemButton-root {
+  margin: 5px 12px !important;
+  border-radius: 14px !important;
+  color: #FCE4E7 !important;
+  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+}
+
+.MuiDrawer-paper .MuiListItemButton-root:hover {
+  background: rgba(223, 102, 116, 0.24) !important;
+  color: #FFFFFF !important;
+  transform: translateX(-4px) scale(1.01);
+}
+
+.MuiDrawer-paper .MuiListItemButton-root.Mui-selected {
+  background: linear-gradient(135deg, #DF6674 0%, #E8828E 100%) !important;
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+  box-shadow:
+    0 8px 20px -4px rgba(223, 102, 116, 0.6),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+}
+
+.MuiDrawer-paper .MuiListItemIcon-root {
+  color: #F6C3AC !important;
+  min-width: 38px !important;
+}
+.MuiDrawer-paper .MuiListItemButton-root.Mui-selected .MuiListItemIcon-root {
+  color: #FFFFFF !important;
+}
+
+/* ==========================================================================
+   ۳. کارت‌های سه‌بعدی و رنگی (3D Elevated Cards & Widgets)
+   ========================================================================== */
+.MuiCard-root,
+.MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper):not(.MuiMenu-paper):not(.MuiPopover-paper) {
+  border-radius: 22px !important;
+  background: linear-gradient(180deg, #FFFFFF 0%, #FFFBFB 100%) !important;
+  border: 1px solid rgba(223, 102, 116, 0.18) !important;
+  border-bottom: 3.5px solid rgba(223, 102, 116, 0.38) !important;
+  box-shadow: var(--rose-card-shadow) !important;
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.28s ease !important;
+  position: relative;
+}
+
+.MuiCard-root:hover {
+  transform: translateY(-5px) perspective(900px) rotateX(1.2deg) !important;
+  box-shadow: var(--rose-3d-hover-shadow) !important;
+  border-bottom-color: #DF6674 !important;
+}
+
+/* رنگ‌بندی متنوع سه‌بعدی برای کارت‌های آمار در ردیف‌های گرید */
+.MuiGrid-item:nth-child(4n+1) > .MuiCard-root,
+.MuiGrid-item:nth-child(4n+1) > .MuiPaper-root {
+  background: linear-gradient(145deg, #FFFFFF 0%, #FFF0F2 100%) !important;
+  border-bottom: 4px solid #DF6674 !important;
+}
+.MuiGrid-item:nth-child(4n+2) > .MuiCard-root,
+.MuiGrid-item:nth-child(4n+2) > .MuiPaper-root {
+  background: linear-gradient(145deg, #FFFFFF 0%, #FFF5EE 100%) !important;
+  border-bottom: 4px solid #E89674 !important;
+}
+.MuiGrid-item:nth-child(4n+3) > .MuiCard-root,
+.MuiGrid-item:nth-child(4n+3) > .MuiPaper-root {
+  background: linear-gradient(145deg, #FFFFFF 0%, #F1F8F5 100%) !important;
+  border-bottom: 4px solid #6D9F8E !important;
+}
+.MuiGrid-item:nth-child(4n+4) > .MuiCard-root,
+.MuiGrid-item:nth-child(4n+4) > .MuiPaper-root {
+  background: linear-gradient(145deg, #FFFFFF 0%, #F7F2FA 100%) !important;
+  border-bottom: 4px solid #A46E9C !important;
+}
+
+/* ==========================================================================
+   ۴. دکمه‌های سه‌بعدی برجسته (3D Tactile Buttons)
+   ========================================================================== */
+.MuiButton-containedPrimary,
+.MuiButton-contained {
+  background: linear-gradient(135deg, #DF6674 0%, #EC7F8C 60%, #F2958D 100%) !important;
+  color: #FFFFFF !important;
+  border-radius: 14px !important;
+  font-weight: 700 !important;
+  padding: 10px 22px !important;
+  border-bottom: 3px solid #B53D4C !important;
+  box-shadow:
+    0 8px 20px -4px rgba(223, 102, 116, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+  transition: all 0.2s cubic-bezier(0.34, 1.56, 0.64, 1) !important;
+}
+
+.MuiButton-containedPrimary:hover,
+.MuiButton-contained:hover {
+  background: linear-gradient(135deg, #D15261 0%, #DF6674 100%) !important;
+  transform: translateY(-2px) !important;
+  box-shadow:
+    0 12px 26px -4px rgba(223, 102, 116, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6) !important;
+}
+
+.MuiButton-containedPrimary:active,
+.MuiButton-contained:active {
+  transform: translateY(1px) !important;
+  border-bottom-width: 1px !important;
+}
+
+.MuiButton-outlined {
+  border-radius: 14px !important;
+  border-color: #DF6674 !important;
+  color: #C24656 !important;
+  font-weight: 700 !important;
+}
+.MuiButton-outlined:hover {
+  background-color: rgba(223, 102, 116, 0.08) !important;
+}
+
+/* ==========================================================================
+   ۵. جداول سه‌بعدی، رنگی و کاملاً ریسپانسیو
+   ========================================================================== */
+.MuiTableContainer-root {
+  width: 100% !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  border-radius: 20px !important;
+  background: #FFFFFF !important;
+  border: 1.5px solid rgba(223, 102, 116, 0.22) !important;
+  border-bottom: 4px solid rgba(223, 102, 116, 0.4) !important;
+  box-shadow: var(--rose-card-shadow) !important;
+}
+
+.MuiTableHead-root .MuiTableRow-root {
+  background: linear-gradient(90deg, #DF6674 0%, #EA838E 55%, #F4A99B 100%) !important;
+}
+
+.MuiTableHead-root .MuiTableCell-root {
+  background: transparent !important;
+  color: #FFFFFF !important;
+  font-weight: 800 !important;
+  font-size: 0.9rem !important;
+  white-space: nowrap !important;
+  border-bottom: none !important;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+
+.MuiTableBody-root .MuiTableRow-root:nth-of-type(even) {
+  background-color: #FFF8F9 !important;
+}
+
+.MuiTableBody-root .MuiTableRow-root {
+  transition: transform 0.18s ease, background-color 0.18s ease, box-shadow 0.18s ease !important;
+}
+
+.MuiTableBody-root .MuiTableRow-root:hover {
+  background-color: #FDECEF !important;
+  box-shadow: inset 4px 0 0 #DF6674 !important;
+}
+
+/* ==========================================================================
+   ۶. فرم‌ها، اینپوت‌ها، چیپ‌ها و دیالوگ‌ها
+   ========================================================================== */
+.MuiOutlinedInput-root {
+  border-radius: 14px !important;
+  background-color: #FFFFFF !important;
+  box-shadow: inset 0 2px 4px rgba(30, 27, 36, 0.03) !important;
+  transition: all 0.2s ease !important;
+}
+
+.MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+  border-color: #DF6674 !important;
+  border-width: 2px !important;
+}
+
+.MuiOutlinedInput-root.Mui-focused {
+  box-shadow: 0 0 0 4px rgba(223, 102, 116, 0.16) !important;
+}
+
+.MuiInputLabel-root.Mui-focused {
+  color: #C24656 !important;
+  font-weight: 700 !important;
+}
+
+.MuiChip-root {
+  border-radius: 12px !important;
+  font-weight: 700 !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.06);
+}
+
+.MuiDialog-paper {
+  border-radius: 26px !important;
+  border: 1.5px solid rgba(223, 102, 116, 0.28) !important;
+  border-top: 6px solid #DF6674 !important;
+  box-shadow: 0 28px 60px -12px rgba(45, 27, 36, 0.3) !important;
+}
+
+/* ==========================================================================
+   ۷. بهینه‌سازی ویژه موبایل و تبلت (Responsive Breakpoints)
+   ========================================================================== */
+@media (max-width: 768px) {
+  main {
+    padding: 12px !important;
+  }
+  .MuiCard-root,
+  .MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper) {
+    border-radius: 18px !important;
+  }
+  .MuiButton-root {
+    padding: 8px 14px !important;
+    font-size: 0.85rem !important;
+  }
+  .MuiTableCell-root {
+    padding: 10px 8px !important;
+    font-size: 0.82rem !important;
+  }
+  body:has(input[type="password"]) .MuiPaper-root {
+    max-width: 96vw !important;
+    padding: 20px 16px !important;
+    border-radius: 22px !important;
+  }
+}

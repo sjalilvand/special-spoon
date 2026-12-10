@@ -1,0 +1,784 @@
+﻿
+########## SITE TREE ##########
+site\src\api.ts  (8174b)
+site\src\App.tsx  (3401b)
+site\src\index.css  (8592b)
+site\src\main.tsx  (545b)
+site\src\theme.ts  (1296b)
+site\src\components\About.tsx  (1743b)
+site\src\components\Academy.tsx  (1934b)
+site\src\components\AppDownload.tsx  (3509b)
+site\src\components\Articles.tsx  (3057b)
+site\src\components\BookingSteps.tsx  (2829b)
+site\src\components\ConsultForm.tsx  (7601b)
+site\src\components\Counselors.tsx  (24345b)
+site\src\components\CtaBand.tsx  (1895b)
+site\src\components\Faq.tsx  (2340b)
+site\src\components\Features.tsx  (2083b)
+site\src\components\Footer.tsx  (4428b)
+site\src\components\Header.tsx  (6804b)
+site\src\components\Hero.tsx  (5967b)
+site\src\components\iranMapData.ts  (105625b)
+site\src\components\MobileTabBar.tsx  (9321b)
+site\src\components\PublicChatWidget.tsx  (25314b)
+site\src\components\Reveal.tsx  (1805b)
+site\src\components\SectionTitle.tsx  (1478b)
+site\src\components\Services.tsx  (2888b)
+site\src\components\Stats.tsx  (3766b)
+site\src\components\Testimonials.tsx  (1450b)
+site\src\content\assets.ts  (2484b)
+site\src\content\psycho.ts  (6327b)
+site\src\content\texts.ts  (14815b)
+site\src\pages\BookingPage.tsx  (9210b)
+site\src\pages\BookingResultPage.tsx  (9632b)
+site\src\pages\ClinicsPage.tsx  (11604b)
+site\src\pages\HomePage.tsx  (1155b)
+site\src\pages\PaymentRulesPage.tsx  (10254b)
+site\src\pages\PsychotherapyPage.tsx  (3265b)
+site\src\pages\SpecialistPage.tsx  (39728b)
+
+########## ROUTES / APP / MAIN ##########
+----- site\src\App.tsx
+import { Suspense, lazy, useEffect } from "react";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Box, CircularProgress } from "@mui/material";
+import HomePage from "./pages/HomePage";
+import MobileTabBar from "./components/MobileTabBar";
+import PublicChatWidget from "./components/PublicChatWidget";
+
+// فاز ۷۶ (v0.59.0) - تقسیم کد (code-splitting): هر صفحه در chunk جداگانه
+// ساخته می‌شود تا حجم بار اول در موبایل به‌شدت کم شود و ورود به سایت سریع‌تر باشد.
+const BookingPage = lazy(() => import("./pages/BookingPage"));
+const BookingResultPage = lazy(() => import("./pages/BookingResultPage"));
+const ClinicsPage = lazy(() => import("./pages/ClinicsPage"));
+const PsychotherapyPage = lazy(() => import("./pages/PsychotherapyPage"));
+const SpecialistPage = lazy(() => import("./pages/SpecialistPage"));
+const PaymentRulesPage = lazy(() => import("./pages/PaymentRulesPage"));
+
+function PageFallback() {
+  return (
+    <Box sx={{ display: "flex", justifyContent: "center", py: 14 }} role="status" aria-label="در حال بارگذاری صفحه">
+      <CircularProgress sx={{ color: "primary.main" }} />
+    </Box>
+  );
+}
+
+export default function App() {
+  const location = useLocation();
+
+  // فاز ۷۹ - اسکرول به بخش‌ها برای لینک‌های # (مثل «خدمات» تب‌بار موبایل /#services).
+  // چون صفحات lazy هستند، چند بار تلاش می‌کنیم تا المان بعد از لود چانک پیدا شود.
+  useEffect(() => {
+    if (!location.hash) return;
+    let tries = 0;
+    const iv = setInterval(() => {
+      const el = document.getElementById(location.hash.slice(1));
+      tries++;
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+        clearInterval(iv);
+      } else if (tries > 20) {
+        clearInterval(iv);
+      }
+    }, 120);
+    return () => clearInterval(iv);
+  }, [location]);
+
+  return (
+    <>
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/booking" element={<BookingPage />} />
+          {/* فاز ۶۹ - پروفایل متخصص با تقویم نوبت + پرداخت آنلاین + نظرات */}
+          <Route path="/specialist/:id" element={<SpecialistPage />} />
+          <Route path="/booking/result" element={<BookingResultPage />} />
+          <Route path="/clinics" element={<ClinicsPage />} />
+          <Route path="/services/psychotherapy" element={<PsychotherapyPage />} />
+          {/* فاز ۷۶ - قوانین پرداخت و استرداد وجه */}
+          <Route path="/payment-rules" element={<PaymentRulesPage />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+      {/* فاز ۷۹ - فضای خالی زیر تب‌بار موبایل تا فوتر زیر آن نرود */}
+      <Box
+        aria-hidden
+        sx={{ display: { xs: "block", lg: "none" }, height: "calc(86px + env(safe-area-inset-bottom))" }}
+      />
+      {/* فاز ۷۹ - نوار ناوبری اپی موبایل (PWA) */}
+      <MobileTabBar />
+      {/* فاز ۵۴ - چت آنلاین عمومی روی همهٔ صفحات سایت */}
+      <PublicChatWidget />
+    </>
+  );
+}
+
+----- site\src\main.tsx
+import { CssBaseline, ThemeProvider } from "@mui/material";
+import React from "react";
+import ReactDOM from "react-dom/client";
+import { BrowserRouter } from "react-router-dom";
+import App from "./App";
+import theme from "./theme";
+import "vazirmatn/Vazirmatn-font-face.css";
+import "./index.css";
+
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <ThemeProvider theme={theme}>
+      <CssBaseline />
+      <BrowserRouter>
+        <App />
+      </BrowserRouter>
+    </ThemeProvider>
+  </React.StrictMode>
+);
+
+
+########## HOME PAGE (first 220 lines) ##########
+
+########## SITE HTTP/API USAGE ##########
+site\src\components\PublicChatWidget.tsx:110: const r = await fetch("/api/v1/public/chat/session", {
+site\src\components\PublicChatWidget.tsx:176: const r = await fetch(`/api/v1/public/chat/${encodeURIComponent(tokenRef.current)}/messages`);
+site\src\components\PublicChatWidget.tsx:201: const r = await fetch(`/api/v1/public/chat/${encodeURIComponent(tokenRef.current)}/messages`, {
+site\src\components\PublicChatWidget.tsx:233: const r = await fetch(`/api/v1/public/chat/${encodeURIComponent(tokenRef.current)}/rating`, {
+site\src\components\PublicChatWidget.tsx:252: fetch("/api/v1/public/chat/session", {
+site\src\pages\BookingResultPage.tsx:45: const r = await fetch(`/api/v1/public/booking-result-info?req=${encodeURIComponent(req ?? "")}&token=${encodeURIComponent(token)}`);
+site\src\api.ts:30: const r = await fetch("/api/v1/public/counselors");
+site\src\api.ts:36: const r = await fetch(`/api/v1/public/booking/slots?counselor_id=${encodeURIComponent(counselorId)}`);
+site\src\api.ts:42: const r = await fetch("/api/v1/public/consultation-requests", {
+site\src\api.ts:75: const r = await fetch("/api/v1/public/booking-holds", {
+site\src\api.ts:88: const r = await fetch(`/api/v1/public/booking-holds/${encodeURIComponent(token)}`);
+site\src\api.ts:94: await fetch(`/api/v1/public/booking-holds/${encodeURIComponent(token)}`, { method: "DELETE" }).catch(() => undefined);
+site\src\api.ts:107: const r = await fetch("/api/v1/auth/otp/request", {
+site\src\api.ts:120: const r = await fetch("/api/v1/auth/otp/verify", {
+site\src\api.ts:168: const r = await fetch("/api/v1/public/clinics-map");
+site\src\api.ts:212: const r = await fetch(`/api/v1/public/counselors/${encodeURIComponent(id)}`);
+site\src\api.ts:218: const r = await fetch("/api/v1/public/services");
+site\src\api.ts:224: const r = await fetch(`/api/v1/public/counselors/${encodeURIComponent(id)}/reviews`);
+site\src\api.ts:233: const r = await fetch(`/api/v1/public/counselors/${encodeURIComponent(counselorId)}/reviews`, {
+
+########## BACKEND include_router ##########
+backend\app\main.py:178: # می‌شود؛ در حلقهٔ دوباره‌سواری v2 exclude نمی‌شویم چون include_router با
+backend\app\main.py:190: app.include_router(_router, prefix=settings.api_prefix, tags=_tags)  # type: ignore[arg-type]
+backend\app\main.py:192: app.include_router(_router, prefix=settings.api_prefix)
+backend\app\main.py:195: app.include_router(_router, prefix=API_V2_PREFIX, include_in_schema=False)  # type: ignore[arg-type]
+
+########## MODELS __init__ + psych_test head ##########
+from app.models.ai import AiChatLog
+from app.models.accounting import (
+    Account,
+    AccountType,
+    JournalEntry,
+    JournalLine,
+    JournalSource,
+    Settlement,
+    SettlementItem,
+    SettlementStatus,
+)
+from app.models.appointment import (
+    Appointment,
+    AppointmentStatus,
+    Session,
+    SessionNoteRevision,
+    SessionNoteStatus,
+)
+from app.models.assessment import Assessment, AssessmentStatus, FormVersion, ReviewAction
+from app.models.audit import AuditEvent
+from app.models.booking import SlotClaim, SlotClaimStatus
+from app.models.branch import Branch, BranchServiceOffering, BranchStatus, Clinic
+from app.models.catalog import (
+    CounselorCredential,
+    CredentialKind,
+    CredentialVerificationStatus,
+    Service,
+    ServiceSessionType,
+    ServiceStatus,
+    Specialty,
+    TariffVersion,
+)
+from app.models.location import Province
+from app.models.otp import OtpChallenge, OtpPurpose
+from app.models.case import CASE_STATUSES, Case, CaseAssignment, CaseStatus, Consent
+from app.models.clinical import Diagnosis, TreatmentPlan
+from app.models.consent import CONSENT_KINDS, ConsentVersion
+from app.models.consultation import ConsultationRequest
+from app.models.counseling_file import UserCounselingFile
+from app.models.discount import Discount, DiscountKind, DiscountRedemption
+from app.models.email_outbox import EmailOutbox, EmailOutboxStatus
+from app.models.file import FileScan, StoredFile
+from app.models.import_job import ImportJob, ImportRow
+from app.models.idempotency import IdempotencyKey
+from app.models.integration import SmsOutbox, SmsOutboxStatus
+from app.models.intake import IntakeQuestionnaire
+from app.models.notification import Notification
+from app.models.org_contract import Contract, ContractService, ContractTest, Organization
+from app.models.org_program import (
+    OrgProgram,
+    OrgProgramCounselor,
+    OrgProgramFaq,
+    OrgProgramMember,
+    OrgProgramTest,
+)
+from app.models.payment import (
+    Invoice,
+    InvoiceItem,
+    InvoiceStatus,
+    Order,
+    OrderStatus,
+    Payment,
+    PaymentStatus,
+)
+from app.models.people import (
+    Applicant,
+    Counselor,
+    CounselorAvailability,
+    OrganizationUnit,
+    ServiceLocation,
+    UserScope,
+)
+from app.models.recommendation import Recommendation
+from app.models.referral import Referral
+from app.models.refund import Refund, RefundRequest, RefundRequestStatus
+from app.models.reviews import CounselorReview
+from app.models.learning import (
+    AttemptStatus,
+    Certificate,
+    Content,
+    Course,
+    CourseEnrollment,
+    CourseSession,
+    EnrollmentStatus,
+    Exam,
+    ExamAttempt,
+    ExamQuestion,
+    PublishStatus,
+)
+from app.models.org_statement import OrgStatement, OrgStatementItem, OrgStatementStatus
+from app.models.psych_test import (
+    PsychAttempt,
+    PsychInterpretation,
+    PsychQuestion,
+    PsychScale,
+    PsychStatus,
+    PsychTest,
+)
+from app.models.support import (
+    Complaint,
+    ComplaintStatus,
+    SessionSurvey,
+    Ticket,
+    TicketMessage,
+    TicketStatus,
+)
+from app.models.topics import ServiceTopic, Topic
+from app.models.process import (
+    ProcessDefinition,
+    ProcessInstance,
+    ProcessInstanceEvent,
+    ProcessVersion,
+)
+from app.models.wallet import (
+    Wallet,
+    WalletEntry,
+    WalletEntryDirection,
+    WalletEntryReason,
+)
+from app.models.user import ActivationToken, AuthSession, Role, User, UserStatus, user_roles_table
+from app.models.rbac import (
+    DATA_SCOPES,
+    DATA_SCOPE_TITLES,
+    Permission,
+    RoleMenuPermission,
+    effective_permissions,
+    user_menu_levels,
+)
+from app.models.agent import AgentMessage, AgentSession
+from app.models.chat import (
+    Conversation,
+    ConversationKind,
+    ConversationMember,
+    Message,
+    MessageKind,
+    TEXT_MAX_LEN,
+    VOICE_MAX_BYTES,
+)
+from app.models.public_chat import PublicChatMessage, PublicChatSession
+from app.models.forms import FormTemplate, FormResponse, CallSession, FIELD_TYPES, FORM_KINDS
+
+__all__ = [
+    "Account", "AccountType", "ActivationToken", "Applicant", "Appointment", "AppointmentStatus",
+    "Assessment", "AssessmentStatus", "AuditEvent", "AuthSession",
+    "JournalEntry", "JournalLine", "JournalSource",
+    "Branch", "BranchServiceOffering", "BranchStatus",
+    "CASE_STATUSES", "Case", "CaseAssignment", "CaseStatus", "Clinic", "Consent",
+    "CONSENT_KINDS", "ConsentVersion", "ConsultationRequest", "Counselor",
+    "CounselorAvailability",
+    "Discount", "DiscountKind", "DiscountRedemption",
+    "CounselorCredential", "CredentialKind", "CredentialVerificationStatus",
+    "Diagnosis", "EmailOutbox", "EmailOutboxStatus", "FileScan", "FormVersion",
+    "ImportJob", "ImportRow", "IntakeQuestionnaire", "Invoice", "InvoiceItem",
+    "InvoiceStatus", "Notification", "SmsOutbox", "SmsOutboxStatus",
+    "Contract", "ContractService", "ContractTest", "Organization", "Order", "OrderStatus",
+    "OrganizationUnit", "Payment", "PaymentStatus",
+    "Recommendation", "Referral", "Refund", "RefundRequest", "RefundRequestStatus",
+    "ReviewAction", "Role",
+    "OtpChallenge", "OtpPurpose",
+    "ProcessDefinition", "ProcessInstance", "ProcessInstanceEvent", "ProcessVersion",
+    "Service", "ServiceLocation", "ServiceSessionType", "ServiceStatus",
+    "Session", "SessionNoteRevision", "SessionNoteStatus", "Specialty",
+    "Settlement", "SettlementItem", "SettlementStatus",
+    "SlotClaim", "SlotClaimStatus", "StoredFile", "TariffVersion",
+    "ServiceTopic", "Topic", "TreatmentPlan", "User", "UserScope", "UserStatus", "user_roles_table",
+    "Wallet", "WalletEntry", "WalletEntryDirection", "WalletEntryReason",
+    "Permission", "RoleMenuPermission", "user_menu_levels",
+    "DATA_SCOPES", "DATA_SCOPE_TITLES", "effective_permissions",
+    "Conversation", "ConversationKind", "ConversationMember",
+    "Message", "MessageKind", "TEXT_MAX_LEN", "VOICE_MAX_BYTES",
+    "AgentSession", "AgentMessage",
+    "PublicChatSession", "PublicChatMessage",
+    "UserCounselingFile",
+    "FormTemplate", "FormResponse", "CallSession", "FIELD_TYPES", "FORM_KINDS",
+]
+
+"""فاز ۳۵ - B37 سند جامع: تست روان‌شناسی و تفسیر — با تصمیم D08 (ناظر علمی).
+
+قواعد پذیرش:
+- ابزار تست (PsychTest) با سؤال‌ها (هر گزینه امتیاز دارد) و «بازه‌های
+  تفسیر» تعریف می‌شود و روی دسته‌بندی موضوعی B32 سوار است (topic_id)؛
+- تصمیم D08: «انتشار ابزار علمی فقط با تأیید ناظر علمی» — چرخه
+  draft → pending_review → published | rejected؛ نقش
+  TECHNICAL_SUPERVISOR تنها مجاز به approve/reject است (مدیر سازمان/
+  سامانه فقط ارسال برای بازبینی دارد)؛ بازرسی با یادداشت ثبت می‌شود؛
+- تأیید ابزار بدون حداقل یک بازه تفسیر ممنوع (۴۲۲)؛
+- برگزاری فقط برای ابزار منتشرشده؛ نمره = جمع امتیاز گزینه‌های انتخابی؛
+  تفسیر از بازه‌های تأییدشده (اولین بازه شامل نمره)؛ نتیجه برای کاربر
+  خودش و کارکنان/مشاور دیدنی است.
+"""
+import uuid
+from datetime import datetime
+
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    Numeric,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.db.base import Base
+
+
+class PsychStatus:
+    DRAFT = "draft"
+    PENDING_REVIEW = "pending_review"
+    PUBLISHED = "published"
+    REJECTED = "rejected"
+    ALL = (DRAFT, PENDING_REVIEW, PUBLISHED, REJECTED)
+
+
+class PsychTest(Base):
+    """B37 - ابزار تست روان‌شناسی؛ انتشار فقط با تأیید ناظر علمی (D08).
+
+########## API psych_tests.py head (imports/deps) ##########
+"""فاز ۳۵ - B37 سند جامع: تست روان‌شناسی و تفسیر — تصمیم D08 (ناظر علمی).
+
+قواعد پذیرش:
+- ساخت/ویرایش ابزار، سؤال و بازه تفسیر: مدیر (SYSTEM_ADMIN/ORG_MANAGER)؛
+- «انتشار ابزار علمی فقط با تأیید ناظر علمی»: draft → pending_review
+  (ارسال برای بازبینی توسط مدیر) → published | rejected — فقط نقش
+  TECHNICAL_SUPERVISOR می‌تواند review کند (مدیر ۴۰۳)؛ بازرسی با
+  یادداشت و هویت ناظر ثبت می‌شود؛
+- تأیید ابزار بدون سؤال یا بدون حداقل یک بازه تفسیر ممنوع (۴۲۲)؛
+  ویرایش ابزار منتشرشده → بازگشت به draft (نسخه علمی باید دوباره
+  تأیید شود)؛
+- برگزاری فقط ابزار منتشرشده؛ پاسخ‌ها اندیس گزینه‌اند؛ نمره = جمع
+  امتیاز گزینه‌ها؛ تفسیر از بازه‌های ثبت‌شده (اولین بازه شامل نمره)؛
+  نتیجه snapshot می‌شود؛ فهرست عمومی فقط منتشرشده‌ها.
+"""
+import re
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_current_user, get_current_user_optional, get_db, require_roles
+from app.models.org_contract import Organization
+from app.models.org_program import OrgProgram, OrgProgramMember, OrgProgramTest
+from app.models.psych_test import (
+    PsychAttempt,
+    PsychInterpretation,
+    PsychQuestion,
+    PsychScale,
+    PsychStatus,
+    PsychTest,
+)
+from app.models.topics import Topic
+from app.models.user import User
+from app.services.psych_report import build_report_payload
+
+router = APIRouter(tags=["psych-tests"])
+
+MANAGE_ROLES = ("SYSTEM_ADMIN", "ORG_MANAGER")
+VIEW_ROLES = (*MANAGE_ROLES, "TECHNICAL_SUPERVISOR", "RECEPTION", "COUNSELOR")
+REVIEWER_ROLES = ("TECHNICAL_SUPERVISOR",)  # D08: ناظر علمی
+
+_SLUG_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,118}[a-z0-9])?$")
+
+
+def _validate_slug(slug: str) -> str:
+    s = slug.strip().lower()
+    if not _SLUG_RE.match(s):
+        raise HTTPException(
+            status_code=422, detail="slug فقط حروف کوچک لاتین، عدد و خط تیره است"
+        )
+    return s
+
+
+def _test_out(db: Session, t: PsychTest, *, with_counts: bool = True) -> dict:
+    topic = db.get(Topic, t.topic_id) if t.topic_id else None
+    reviewer = db.get(User, t.reviewed_by) if t.reviewed_by else None
+    out = {
+        "id": str(t.id),
+        "slug": t.slug,
+        "title": t.title,
+        "description": t.description,
+        "topic_id": str(t.topic_id) if t.topic_id else None,
+        "topic_name": topic.name if topic else None,
+        # فاز ۵۰ - متادیتای کاتالوگ
+
+########## AUTH DEPS USAGE in psych_tests.py ##########
+264: db: Session = Depends(get_db),
+265: _actor: User = Depends(require_roles(*VIEW_ROLES)),
+276: db: Session = Depends(get_db),
+277: actor: User = Depends(require_roles(*MANAGE_ROLES)),
+302: db: Session = Depends(get_db),
+303: _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+378: db: Session = Depends(get_db),
+379: _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+434: db: Session = Depends(get_db),
+435: _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+494: db: Session = Depends(get_db),
+495: _actor: User = Depends(require_roles(*VIEW_ROLES)),
+545: db: Session = Depends(get_db),
+546: _actor: User = Depends(require_roles(*MANAGE_ROLES)),
+593: db: Session = Depends(get_db),
+
+########## MENU REGISTRY anchors ##########
+### line 61
+
+
+MENU_GROUPS: list[dict] = [
+    {
+        "key": "workdesk",
+        "title": "میز کار",
+        "items": [
+            MenuEntry(key="dashboard", title="داشبورد عملیاتی", path="/dashboard",
+                      prefixes=["/reports/summary"]),
+### line 200
+            # فرم‌ساز خودشان با require_roles(MANAGE_ROLES) محافظت می‌شوند؛ ماتریس
+            # فقط «نمایش منو» را کنترل می‌کند.
+            MenuEntry(key="psych-form-builder", title="فرم‌ساز آزمون‌ها",
+                      path="/psych-tests/builder", self_service=True),
+        ],
+    },
+]
+
+ALL_MENU_ENTRIES: list[MenuEntry] = [
+### line 207
+
+ALL_MENU_ENTRIES: list[MenuEntry] = [
+    item for group in MENU_GROUPS for item in group["items"]
+]
+
+MENU_KEYS: tuple[str, ...] = tuple(e["key"] for e in ALL_MENU_ENTRIES)
+
+_MENU_BY_KEY: dict[str, MenuEntry] = {e["key"]: e for e in ALL_MENU_ENTRIES}
+
+### line 215
+
+
+def menu_title(key: str) -> str:
+    entry = _MENU_BY_KEY.get(key)
+    return (entry["title"] if entry else key)
+
+
+def is_menu_key(key: str) -> bool:
+    return key in _MENU_BY_KEY
+### line 262
+
+
+def resolve_menu(method: str, path: str) -> tuple[str, str] | None:
+    """(menu_key, سطح_لازم) برای مسیر API — بدون تطبیق یعنی None (بدون گیت)."""
+    matched: MenuEntry | None = None
+    via_pattern = False
+    for rx, (entry, is_pattern) in _MATCH_RULES:
+        if rx.search(path):
+            matched = entry
+### line 392
+    # مسیر فرم‌ساز ProtectedRoute خودش SYSTEM_ADMIN/ORG_MANAGER است و
+    # SYSTEM_ADMIN بدون ردیف همیشه کامل است (bypass).
+    _seed("ORG_MANAGER", "psych-form-builder", "view"),
+]
+
+########## FRONTEND TREE ##########
+App.tsx
+index.css
+main.tsx
+theme.ts
+vite-env.d.ts
+pages/AccountingPage.tsx
+pages/ActivatePage.tsx
+pages/AdminDashboardPage.tsx
+pages/ApplicantsPage.tsx
+pages/AssessmentFormPage.tsx
+pages/AssistantPage.tsx
+pages/AuditEventsPage.tsx
+pages/BranchesPage.tsx
+pages/BranchMapPage.tsx
+pages/CartablePage.tsx
+pages/CaseDetailPage.tsx
+pages/CasesPage.tsx
+pages/ChangePasswordPage.tsx
+pages/ChatPage.tsx
+pages/ConsultationRequestsPage.tsx
+pages/CounselingFilesPage.tsx
+pages/CounselorsPage.tsx
+pages/CounselorWorklistPage.tsx
+pages/DashboardPage.tsx
+pages/DpoReportPage.tsx
+pages/FormBuilderPage.tsx
+pages/FormFillPage.tsx
+pages/FormResponsesPage.tsx
+pages/HomePage.tsx
+pages/ImportsPage.tsx
+pages/IntegrationsPage.tsx
+pages/InvoicePage.tsx
+pages/LearningPage.tsx
+pages/Level3AlertsPage.tsx
+pages/LoginPage.tsx
+pages/MyAssessmentsPage.tsx
+pages/MyFormsPage.tsx
+pages/MyPanelPage.tsx
+pages/NotificationsPage.tsx
+pages/OrdersPage.tsx
+pages/OrganizationsPage.tsx
+pages/OrgExamResultsPage.tsx
+pages/OrgProgramsPage.tsx
+pages/OrgProgramWorkdeskPage.tsx
+pages/ProcessesPage.tsx
+pages/ProcessMonitoringPage.tsx
+pages/PsychAttemptsPage.tsx
+pages/PsychTestBuilderPage.tsx
+pages/PsychTestCenterPage.tsx
+pages/PsychTestRunPage.tsx
+pages/PublicChatsPage.tsx
+pages/ReportBuilderPage.tsx
+pages/ReviewsPage.tsx
+pages/RolesPermissionsPage.tsx
+pages/ServicesPage.tsx
+pages/SupervisorCasesPage.tsx
+pages/SupportPage.tsx
+pages/TopicsPage.tsx
+pages/UsersPage.tsx
+pages/VerificationReviewsPage.tsx
+pages/WalletPage.tsx
+components/.gitkeep
+components/BpmnDiagram.tsx
+components/BranchMapPicker.tsx
+components/CaseAppointments.tsx
+components/CaseAssessments.tsx
+components/CaseClinical.tsx
+components/CaseFiles.tsx
+components/CasePsychAttempts.tsx
+components/CaseRecommendations.tsx
+components/CaseReferrals.tsx
+components/CaseSessions.tsx
+components/charts.tsx
+components/FormKit.tsx
+components/FormRenderer.tsx
+components/GlobalErrorBoundary.tsx
+components/IntakeDialog.tsx
+components/JalaliDateField.tsx
+components/Layout.tsx
+components/MiniBarChart.tsx
+components/NotificationBell.tsx
+components/PsychResultReport.tsx
+
+########## PsychTestCenterPage head ##########
+// فاز ۴۷ - B37 مرکز آزمون روان‌شناسی: کاتالوگ کارتی (الهام از پلتفرم‌های آزمون)،
+// نتایج من با ریزنمره زیرمقیاس‌ها و مدیریت ابزارها برای مدیران
+// فاز ۶۳ - «گزارش کامل» نتایج: دیالوگ گزارش تحلیلی چندلایه (snapshot)
+import {
+  Alert, Box, Button, Card, CardActionArea, Chip, Dialog, DialogActions, DialogContent,
+  DialogTitle, Grid, InputAdornment, MenuItem, Paper, Snackbar, Stack, Tab, Tabs, TextField,
+  Typography,
+} from "@mui/material";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { formatJalaliDateTime } from "../utils/jalali";
+import { errDetail } from "../api/client";
+import { useAuth } from "../auth/AuthContext";
+import { fetchTopics } from "../api/topics";
+import {
+  PsychAttempt, PsychInterpretation, PsychQuestion, PsychTest,
+  addInterpretation, addPsychQuestion, createPsychTest, fetchInterpretations,
+  fetchMyPsychResults, fetchPsychAttempts, fetchPsychQuestions, fetchPsychTests,
+  fetchPublicPsychTests, markAttemptViewed, reviewPsychTest, submitPsychTestForReview,
+} from "../api/psych";
+import { EmptyState, FormSection, OptionsEditor, OptionRow } from "../components/FormKit";
+import PsychResultReport from "../components/PsychResultReport";
+import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
+import EditRoundedIcon from "@mui/icons-material/EditRounded";
+import TimerRoundedIcon from "@mui/icons-material/TimerRounded";
+import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
+import CategoryRoundedIcon from "@mui/icons-material/CategoryRounded";
+import PlayCircleOutlineRoundedIcon from "@mui/icons-material/PlayCircleOutlineRounded";
+import PrintRoundedIcon from "@mui/icons-material/PrintRounded";
+
+const CATEGORY_COLORS: Record<string, string> = {
+  "سلامت روان": "#b04a5a",
+  "فردی": "#7a5c8a",
+  "زوج و خانواده": "#c4767f",
+  "شغلی": "#5c8a72",
+  "هوش": "#4a7ba6",
+  "خلاقیت": "#c98a2d",
+  "تحصیلی": "#4a6fa6",
+  "سبک زندگی": "#3f8f7a",
+};
+
+const topicColor = (name: string | null) =>
+  CATEGORY_COLORS[name ?? ""] ?? "#8a757c";
+
+
+########## PACKAGE.JSON (site + frontend) ##########
+{
+  "name": "rosepsy-site",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@emotion/react": "^11.13.5",
+    "@emotion/styled": "^11.13.5",
+    "@mui/material": "^6.2.0",
+    "leaflet": "^1.9.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-multi-date-picker": "^4.4.1",
+    "react-router-dom": "^6.28.0",
+    "vazirmatn": "^33.0.3"
+  },
+  "devDependencies": {
+    "@types/leaflet": "^1.9.12",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "~5.6.3",
+    "vite": "^5.4.11"
+  }
+}
+
+{
+  "name": "rosepsy-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@emotion/react": "^11.13.5",
+    "@emotion/styled": "^11.13.5",
+    "@hookform/resolvers": "^3.9.1",
+    "@mui/icons-material": "^6.2.0",
+    "@mui/material": "^6.2.0",
+    "@tanstack/react-query": "^5.62.7",
+    "axios": "^1.7.9",
+    "bpmn-js": "^18.6.2",
+    "leaflet": "^1.9.4",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-hook-form": "^7.54.0",
+    "react-multi-date-picker": "^4.4.1",
+    "react-router-dom": "^6.28.0",
+    "vazirmatn": "^33.0.3",
+    "zod": "^3.24.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.64.1",
+    "@types/leaflet": "^1.9.12",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "@vitejs/plugin-react": "^4.3.4",
+    "typescript": "~5.6.3",
+    "vite": "^5.4.11"
+  }
+}
+
+
+########## ALEMBIC HEADS ##########
+0049_menu_psych_builder (head)
+
+########## HOME PAGE (fixed, first 220 lines) ##########
+----- C:\rosepsy\app\site\src\pages\HomePage.tsx
+import { Box } from "@mui/material";
+import About from "../components/About";
+import AppDownload from "../components/AppDownload";
+import Academy from "../components/Academy";
+import Articles from "../components/Articles";
+import BookingSteps from "../components/BookingSteps";
+import ConsultForm from "../components/ConsultForm";
+import Counselors from "../components/Counselors";
+import CtaBand from "../components/CtaBand";
+import Faq from "../components/Faq";
+import Features from "../components/Features";
+import Footer from "../components/Footer";
+import Header from "../components/Header";
+import Hero from "../components/Hero";
+import Services from "../components/Services";
+import Stats from "../components/Stats";
+import Testimonials from "../components/Testimonials";
+
+export default function HomePage() {
+  return (
+    <Box>
+      <Header />
+      <Hero />
+      <Services />
+      <Features />
+      <Stats />
+      <BookingSteps />
+      <Counselors />
+      <Academy />
+      <About />
+      <Articles />
+      <Testimonials />
+      <AppDownload />
+      <Faq />
+      <CtaBand />
+      <ConsultForm />
+      <Footer />
+    </Box>
+  );
+}
