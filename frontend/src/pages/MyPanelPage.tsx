@@ -1,9 +1,8 @@
-import {
+﻿import {
   Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, TextField, Typography,
+  TableContainer, TableHead, TableRow, Typography,
 } from "@mui/material";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import PsychologyRoundedIcon from "@mui/icons-material/PsychologyRounded";
 import ForumRoundedIcon from "@mui/icons-material/ForumRounded";
@@ -18,8 +17,6 @@ import {
   MyOrgExamProgram,
 } from "../api/me";
 import { CounselingFileItem, fetchMyCounselingFile } from "../api/counseling";
-// فاز ۱۲۰ — تکمیل پروفایل خود کاربر (متقاضی): نام نمایشی/معرفی/ایمیل
-import { fetchMyChatProfile, updateMyProfile } from "../api/chat";
 import { formatJalali, formatJalaliDateTime } from "../utils/jalali";
 
 function isNotFound(e: unknown): boolean {
@@ -36,8 +33,6 @@ function InfoRow({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-// فاز ۷۰ - خط زمانی پروندهٔ مشاورهٔ من (آزمون‌ها + مشاوره‌ها + نوبت‌ها با زمان)
-// فاز ۸۷ - اقلام جدید: پرسشنامهٔ پذیرش + ارزیابی‌های پرونده
 function FileTimeline({ items }: { items: CounselingFileItem[] }) {
   const kindMeta: Record<CounselingFileItem["kind"], { label: string; color: "primary" | "secondary" | "info" | "warning" }> = {
     psych_test: { label: "آزمون", color: "primary" },
@@ -78,7 +73,6 @@ function FileTimeline({ items }: { items: CounselingFileItem[] }) {
 export default function MyPanelPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const queryClient = useQueryClient();
 
   const { data: profile, isLoading, error } = useQuery({
     queryKey: ["me-profile"],
@@ -86,31 +80,6 @@ export default function MyPanelPage() {
     retry: false,
   });
 
-  // فاز ۱۲۰ — تکمیل پروفایل من: ویرایش نام نمایشی/معرفی کوتاه/ایمیل (PATCH /users/me)
-  const accountQ = useQuery({ queryKey: ["my-account"], queryFn: fetchMyChatProfile });
-  const [pfName, setPfName] = useState("");
-  const [pfBio, setPfBio] = useState("");
-  const [pfEmail, setPfEmail] = useState("");
-  const [pfSaved, setPfSaved] = useState(false);
-  const [pfError, setPfError] = useState<string | null>(null);
-  useEffect(() => {
-    if (accountQ.data) {
-      setPfName(accountQ.data.display_name ?? "");
-      setPfBio(accountQ.data.bio ?? "");
-      setPfEmail(accountQ.data.email ?? "");
-    }
-  }, [accountQ.data]);
-  const saveProfile = useMutation({
-    mutationFn: () =>
-      updateMyProfile({ display_name: pfName.trim(), bio: pfBio, email: pfEmail.trim() }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["my-account"] });
-      setPfSaved(true);
-    },
-    onError: (e) => setPfError(errDetail(e)),
-  });
-
-  // فاز ۱۱۵ — آزمون‌ها و پرسشنامه‌های تخصیص‌یافته (فردی و سازمانی)
   const myTasks = useQuery({
     queryKey: ["me-task-assignments"],
     queryFn: fetchMyTaskAssignments,
@@ -137,13 +106,11 @@ export default function MyPanelPage() {
     enabled: Boolean(profile),
   });
 
-  // فاز ۷۰ - پروندهٔ مشاورهٔ من (برای هر کاربر — مستقل از اتصال متقاضی)
   const { data: myFile } = useQuery({
     queryKey: ["me-counseling-file"],
     queryFn: fetchMyCounselingFile,
   });
 
-  // فاز ۸۷ - آزمون‌های سازمانی من (برنامه‌های فعال سازمانِ من)
   const { data: orgExams } = useQuery({
     queryKey: ["me-org-exams"],
     queryFn: fetchMyOrgExams,
@@ -163,55 +130,10 @@ export default function MyPanelPage() {
   }
 
   return (
-    <Stack spacing={2}>
-      <Typography variant="h6" fontWeight={700}>پنل شخصی — {user?.display_name}</Typography>
+    <Stack spacing={2.5}>
+      <Typography variant="h6" fontWeight={800}>پنل شخصی — {user?.display_name}</Typography>
 
-      {/* فاز ۱۲۰ — تکمیل پروفایل من: نام نمایشی/ایمیل/معرفی کوتاه */}
-      <Paper sx={{ p: 2, border: "1px solid #e8f5e9" }}>
-        <Stack direction="row" alignItems="center" spacing={1} mb={1} flexWrap="wrap" useFlexGap>
-          <Typography variant="subtitle1" fontWeight={700} flexGrow={1}>پروفایل من</Typography>
-          {pfSaved && <Chip size="small" color="success" label="ذخیره شد" />}
-          {pfError && <Alert severity="error" onClose={() => setPfError(null)}>{pfError}</Alert>}
-        </Stack>
-        <Stack
-          component="form"
-          spacing={2}
-          onSubmit={(e) => { e.preventDefault(); setPfSaved(false); saveProfile.mutate(); }}
-        >
-          <Stack direction={{ xs: "column", sm: "row" }} spacing={2}>
-            <TextField
-              size="small" fullWidth required
-              label="نام نمایشی"
-              value={pfName}
-              onChange={(e) => { setPfSaved(false); setPfName(e.target.value); }}
-            />
-            <TextField
-              size="small" fullWidth
-              label="ایمیل"
-              value={pfEmail}
-              onChange={(e) => { setPfSaved(false); setPfEmail(e.target.value); }}
-              slotProps={{ htmlInput: { dir: "ltr" } }}
-            />
-          </Stack>
-          <TextField
-            size="small" fullWidth multiline minRows={2}
-            label="معرفی کوتاه"
-            value={pfBio}
-            onChange={(e) => { setPfSaved(false); setPfBio(e.target.value); }}
-            helperText="این متن در پروفایل و گفتگوی آنلاین شما نمایش داده می‌شود"
-          />
-          <Box>
-            <Button
-              type="submit" variant="contained"
-              disabled={pfName.trim().length === 0 || saveProfile.isPending}
-            >
-              {saveProfile.isPending ? "در حال ذخیره…" : "ذخیره پروفایل"}
-            </Button>
-          </Box>
-        </Stack>
-      </Paper>
-
-      {/* فاز ۴۷ - دسترسی سریع به مرکز آزمون — فاز ۱۲۳: کارت‌های شیشه‌ای سه‌بعدی Tilt */}
+      {/* کارت‌های دسترسی سریع سه‌بعدی */}
       <Stack direction={{ xs: "column", sm: "row" }} spacing={2} useFlexGap>
         <TiltCard3D
           title="مرکز آزمون روان‌شناسی"
@@ -223,7 +145,7 @@ export default function MyPanelPage() {
         />
         <TiltCard3D
           title="گفتگوی آنلاین با مشاور"
-          subtitle="جلسهٔ گفتگوی آنلاین خود را آغاز کنید یا پیام‌های گفتگوی جاری را ببینید (فاز ۱۱۵)."
+          subtitle="جلسهٔ گفتگوی آنلاین خود را آغاز کنید یا پیام‌های گفتگوی جاری را ببینید."
           icon={<ForumRoundedIcon sx={{ fontSize: 34 }} />}
           accent="#0F766E"
           onClick={() => navigate("/chat")}
@@ -231,7 +153,6 @@ export default function MyPanelPage() {
         />
       </Stack>
 
-      {/* فاز ۱۱۵ — آزمون‌های تخصیص‌یافته به من (کارتابل من) */}
       {pendingTests.length > 0 && (
         <Paper sx={{ p: 2, border: "1px solid #ede7f6" }}>
           <Typography variant="subtitle1" fontWeight={700} mb={1}>
@@ -254,7 +175,6 @@ export default function MyPanelPage() {
         </Paper>
       )}
 
-      {/* فاز ۱۱۵ — پرسشنامه‌های من (کارتابل من) */}
       {pendingForms.length > 0 && (
         <Paper sx={{ p: 2, border: "1px solid #e3f2fd" }}>
           <Typography variant="subtitle1" fontWeight={700} mb={1}>
@@ -277,7 +197,6 @@ export default function MyPanelPage() {
         </Paper>
       )}
 
-      {/* فاز ۸۷ - آزمون‌های سازمانی من: آزمون‌های تعیین‌شده در برنامه‌های فعال سازمانِ من */}
       {orgExamPrograms.length > 0 && (
         <Paper sx={{ p: 2, border: "1px solid #ffe0b2" }}>
           <Typography variant="subtitle1" fontWeight={700} mb={1}>آزمون‌های سازمان من</Typography>
@@ -310,7 +229,6 @@ export default function MyPanelPage() {
         </Paper>
       )}
 
-      {/* فاز ۷۰ - پروندهٔ مشاورهٔ من: تاریخچهٔ آزمون‌ها و مشاوره‌ها به همراه زمان */}
       {myFile && (
         <Paper sx={{ p: 2 }}>
           <Stack direction="row" alignItems="center" spacing={1} mb={1} flexWrap="wrap" useFlexGap>
@@ -437,3 +355,5 @@ export default function MyPanelPage() {
     </Stack>
   );
 }
+
+
