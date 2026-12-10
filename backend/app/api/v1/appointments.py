@@ -259,6 +259,10 @@ def create_appointment(payload: AppointmentCreate, db: Session = Depends(get_db)
         created_by=actor.id,
     )
     db.add(a)
+    # فاز ۱۲۴ — گفتگوی چت متصل به نوبت آنلاین (سپر داخلی؛ خطا ثبت نوبت را نمی‌شکند)
+    from app.services.chat_session import ensure_chat_for_appointment
+    db.flush()
+    ensure_chat_for_appointment(db, a)
     try:
         db.commit()
     except IntegrityError:

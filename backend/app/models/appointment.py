@@ -45,6 +45,11 @@ class Appointment(Base):
     note: Mapped[str | None] = mapped_column(String(500), nullable=True)
     # فاز ۱۱۴ - نوع مشاوره جلسه: in_person | phone | online (صوتی/تصویری)
     session_type: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # فاز ۱۲۴ — گفتگوی چت متصل به نوبت آنلاین: فقط در بازهٔ زمانی همین نوبت فعال است
+    chat_conversation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("conversations.id", ondelete="SET NULL"),
+        nullable=True, index=True,
+    )
     # فاز ۲۸ - B06/B07: خدمت نوبت + snapshot قیمت از تعرفه نسخه‌دار
     # (قیمت سفارش گذشته با تغییر تعرفه تغییر نمی‌کند - بند B07)
     service_id: Mapped[uuid.UUID | None] = mapped_column(

@@ -48,6 +48,14 @@ export interface Conversation {
   last_message_at: string | null;
   created_at: string;
   pinned_message: PinnedMessage | null;
+  /** فاز ۱۲۴ — گفتگوی متصل به نوبت آنلاین: ارسال فقط در بازهٔ [start_at, end_at] مجاز است */
+  chat_window?: {
+    appointment_id: string;
+    start_at: string;
+    end_at: string;
+    duration_minutes: number;
+    appointment_status: string;
+  } | null;
 }
 
 export interface MessageMedia {

@@ -1,5 +1,5 @@
 import {
-  Alert, Box, Button, Card, CardContent, Divider, Link, Stack, Tab, Tabs, TextField, Typography,
+  Alert, Box, Button, Card, CardContent, Collapse, Divider, Link, Stack, Tab, Tabs, TextField, Typography,
 } from "@mui/material";
 import { FormEvent, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -44,6 +44,8 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [otpBusy, setOtpBusy] = useState(false);
+  // فاز ۱۲۴ — بخش ورود سازمانی (SSO) به‌صورت بازشو جداست تا متقاضی به سمت آن نرود
+  const [orgOpen, setOrgOpen] = useState(false);
 
   const afterLogin = (mustChange: boolean) => {
     if (mustChange) navigate("/change-password");
@@ -194,30 +196,49 @@ export default function LoginPage() {
             </form>
           )}
 
+          {/* فاز ۱۲۴ — ورود سازمانی از مسیر اصلی جدا شد (درخواست کارفرما):
+              متقاضیان با نام کاربری/رمز (یا کد پیامکی) مستقیم وارد می‌شوند و
+              دکمهٔ بزرگ SSO جلوی چشمشان نیست؛ SSO فقط برای نقش‌های سازمانی است. */}
           <Divider sx={{ mt: 3 }}>
-            <Typography variant="caption" color="text.secondary">یا</Typography>
+            <Typography variant="caption" color="text.secondary">متقاضی هستید؟ از فرم بالا استفاده کنید</Typography>
           </Divider>
           <Button
-            variant="outlined"
-            color="secondary"
-            fullWidth
-            sx={{ mt: 2 }}
-            onClick={() => { window.location.href = ROSE_HUB_LAUNCH_URL; }}
+            size="small"
+            color="inherit"
+            sx={{ mt: 1.5, alignSelf: "center", fontSize: 12.5, color: "text.secondary" }}
+            onClick={() => setOrgOpen((v) => !v)}
           >
-            ورود یکپارچه با رز هاب (SSO)
+            {orgOpen ? "بستن ورود سازمانی ▲" : "ورود سازمانی (مدیران سازمان / همکاران) ▼"}
           </Button>
-          <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: "block", textAlign: "center" }}>
-            درگاه رز هاب:{" "}
-            <Link
-              href={ROSE_HUB_PORTAL_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              underline="hover"
-              sx={{ direction: "ltr", display: "inline-block" }}
+          <Collapse in={orgOpen}>
+            <Alert severity="info" sx={{ mt: 1.5, fontSize: 12.5 }}>
+              کارکنان سازمان‌ها و مشاوران از همین بخش با حساب «رز هاب» وارد می‌شوند.
+              متقاضیان گرامی: این دکمه برای شما نیست؛ با نام کاربری و رمز خود وارد شوید.
+            </Alert>
+            <Button
+              variant="outlined"
+              color="secondary"
+              fullWidth
+              sx={{ mt: 1.5 }}
+              onClick={() => { window.location.href = ROSE_HUB_LAUNCH_URL; }}
             >
-              {ROSE_HUB_PORTAL_URL.replace(/^https?:\/\//, "")}
-            </Link>
-          </Typography>
+              ورود یکپارچه سازمانی با رز هاب (SSO)
+            </Button>
+          </Collapse>
+          {orgOpen && (
+            <Typography variant="caption" color="text.secondary" sx={{ mt: 1, display: "block", textAlign: "center" }}>
+              درگاه رز هاب:{" "}
+              <Link
+                href={ROSE_HUB_PORTAL_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                underline="hover"
+                sx={{ direction: "ltr", display: "inline-block" }}
+              >
+                {ROSE_HUB_PORTAL_URL.replace(/^https?:\/\//, "")}
+              </Link>
+            </Typography>
+          )}
         </CardContent>
       </Card>
     </Box>

@@ -297,6 +297,35 @@ def free_slots(db: Session, counselor_id, from_day: date, to_day: date) -> list[
     return days
 
 
+def busy_slots(db: Session, counselor_id, from_day: date, to_day: date) -> list[dict]:
+    """فاز ۱۲۴ — اسلات‌های «پر» هر روز برای نمایش غیرفعال در فرم رزرو (درخواست کارفرما).
+
+    خروجی هم‌شکل free_slots است؛ فرانت این‌ها را کنار اسلات‌های آزاد با حالت
+    disabled نشان می‌دهد تا متقاضی ببیند کدام زمان‌ها اشغال‌اند، نه اینکه فقط
+    محو شده باشند.
+    """
+    if (to_day - from_day).days > 31:
+        to_day = from_day + timedelta(days=31)
+    busy = _busy_intervals(db, counselor_id, from_day, to_day)
+    windows, branch = combined_windows(db, counselor_id)
+    closed, extra_open = branch_calendar(db, branch)
+    now = _now_wall()
+    days: list[dict] = []
+    day = from_day
+    while day <= to_day:
+        slots = []
+        for s in _slot_starts(day, day_plan(day, windows=windows, closed=closed, extra_open=extra_open)):
+            if s <= now:
+                continue
+            s_end = s + timedelta(minutes=SLOT_MINUTES)
+            if any(s < e and b < s_end for b, e in busy):
+                slots.append({"start_at": s.isoformat(), "label": s.strftime("%H:%M")})
+        if slots:
+            days.append({"date": day.isoformat(), "slots": slots})
+        day += timedelta(days=1)
+    return days
+
+
 def validate_slot(db: Session, counselor_id, raw: datetime) -> datetime | None:
     """اعتبارسنجی اسلات انتخاب کاربر؛ نامعتبر/اشغال/خارج بازه => None"""
     if raw.tzinfo is None:

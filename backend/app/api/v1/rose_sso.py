@@ -87,12 +87,19 @@ ROSE_HUB_ROLE_MAP = {
     "STAFF": ["COUNSELOR"],
     "TEACHER": ["COUNSELOR"],
     "EXTERNAL": ["COUNSELOR"],
+    # فاز ۱۲۴ — نقش‌های «مشتری/مراجع» رز هاب نقش محلی متقاضی می‌گیرند؛
+    # این کاربران از مسیر SSO وارد نمی‌شوند (گارد _issue_login) و باید با
+    # نام کاربری/رمز خود سامانه وارد پنل شوند (درخواست کارفرما).
+    "APPLICANT": ["APPLICANT"],
+    "CUSTOMER": ["APPLICANT"],
+    "CLIENT": ["APPLICANT"],
 }
 DEFAULT_SSO_ROLES = ["COUNSELOR"]
 SSO_ROLE_TITLES = {
     "SYSTEM_ADMIN": "مدیر سامانه",
     "ORG_MANAGER": "مدیر سازمان",
     "COUNSELOR": "مشاور",
+    "APPLICANT": "متقاضی",
 }
 
 
@@ -101,6 +108,10 @@ def _ensure_sso_roles(db: Session, user: User, claims: dict) -> None:
     rh_role = (claims.get("role") or "").strip().upper()
     wanted = ROSE_HUB_ROLE_MAP.get(rh_role, DEFAULT_SSO_ROLES)
     have = {r.code for r in user.roles}
+    # فاز ۱۲۴ — کاربرِ فقط-متقاضی از مسیر SSO ارتقای نقش نمی‌گیرد؛
+    # بدون این گارد، نقش ناشناختهٔ رز هاب پیش‌فرضِ COUNSELOR را به متقاضی می‌داد.
+    if have and have <= {"APPLICANT"} and wanted != ["APPLICANT"]:
+        return
     missing = [code for code in wanted if code not in have]
     if not missing:
         return
@@ -332,6 +343,18 @@ def _issue_login(db: Session, raw_token: str, request: Request, response: Respon
     payload = _decode_rose_hub_token(raw_token)
     user = _find_or_create_user(db, payload)
     _ensure_sso_roles(db, user, payload)
+    # فاز ۱۲۴ — ورود یکپارچه فقط برای نقش‌های سازمانی است (درخواست کارفرما):
+    # اگر مؤثرترین نقش‌های کاربر فقط «متقاضی» است، ورود SSO رد می‌شود تا
+    # متقاضی با نام کاربری/رمز خودِ سامانه وارد شود، نه از مسیر رز هاب.
+    role_codes = {r.code for r in user.roles}
+    if role_codes and role_codes <= {"APPLICANT"}:
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "ورود یکپارچه (SSO) فقط برای نقش‌های سازمانی است؛ "
+                "حساب شما «متقاضی» است — با نام کاربری و رمز عبور خود سامانه وارد شوید"
+            ),
+        )
     try:
         _sync_profile_from_rose_hub(db, user, payload)
     except Exception:  # noqa: BLE001 — همگام‌سازی پروفایل هرگز ورود را نمی‌شکند

@@ -9,6 +9,7 @@ from app.models.case import Case
 from app.models.people import Applicant, Counselor, OrganizationUnit, ServiceLocation
 from app.models.recommendation import Recommendation
 from app.models.forms import CaseTaskAssignment, FormResponse, FormTemplate
+from app.models.org_referral import CaseTestAssignment
 from app.models.psych_test import PsychAttempt, PsychTest
 from sqlalchemy import func
 
@@ -231,5 +232,39 @@ def my_task_assignments(
             "path": path,
             "case_number": case_numbers.get(t.case_id) if isinstance(case_numbers, dict) else None,
             "created_at": t.created_at.isoformat() if t.created_at else None,
+        })
+
+    # فاز ۱۲۴ — تخصیص آزمون در اتاق مشاوره (فاز ۱۱۱، جدول case_test_assignments)
+    # پیش‌تر فقط در کارتابل پذیرش/مشاور دیده می‌شد؛ اکنون در کارتابل متقاضی هم
+    # نمایش داده می‌شود (درخواست کارفرما: «انتخاب آزمون بعد از انتخاب مشاوره
+    # برای متقاضی در کارتابل متقاضی قابل رویت باشد»).
+    seen_test_ids = {i["title"] for i in items}
+    org_rows = db.scalars(
+        select(CaseTestAssignment).where(
+            CaseTestAssignment.case_id.in_(case_ids),
+            CaseTestAssignment.status != "cancelled",
+        ).order_by(CaseTestAssignment.assigned_at.desc()).limit(50)
+    ).all()
+    for t in org_rows:
+        test = db.get(PsychTest, t.test_id) if t.test_id else None
+        if test is None or test.title in seen_test_ids:
+            continue  # تکراری با تخصیص قبلی — دوبار فهرست نمی‌شود
+        seen_test_ids.add(test.title)
+        done = t.attempt_id is not None or (
+            db.scalar(
+                select(func.count()).select_from(PsychAttempt).where(
+                    PsychAttempt.test_id == t.test_id, PsychAttempt.user_id == actor.id
+                )
+            ) or 0
+        ) > 0
+        items.append({
+            "id": str(t.id),
+            "kind": "psych_test",
+            "title": test.title,
+            "status": "completed" if done else "pending",
+            # آزمون در اتاق کلینیک (in_clinic) مسیر اجرای آنلاین ندارد
+            "path": f"/panel/psych-tests/{test.slug}/run" if t.execution_mode == "online_link" else None,
+            "case_number": case_numbers.get(t.case_id) if isinstance(case_numbers, dict) else None,
+            "created_at": t.assigned_at.isoformat() if t.assigned_at else None,
         })
     return {"items": items}

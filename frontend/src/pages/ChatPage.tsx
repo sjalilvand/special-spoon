@@ -739,6 +739,14 @@ export default function ChatPage() {
   const canManageActive = active ? active.my_role === "owner" || active.my_role === "admin" : false;
   const canPostActive = active ? active.kind !== "channel" || canManageActive : false;
 
+  // فاز ۱۲۴ — متقاضیِ تنها: «گفتگوی جدید» ندارد؛ گفتگوی نوبت آنلاین خودکار باز می‌شود
+  const applicantOnly = !!user?.roles?.length && user.roles.every((r) => r === "APPLICANT");
+  const boundConv = conversations.find((c) => c.chat_window) ?? null;
+  useEffect(() => {
+    if (applicantOnly && boundConv && !activeId) setActiveId(boundConv.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applicantOnly, boundConv?.id]);
+
   // شمارندهٔ کل نخوانده‌ها در عنوان برگه
   const totalUnread = conversations.reduce((s, c) => s + (c.unread || 0), 0);
   useEffect(() => {
@@ -1105,9 +1113,11 @@ export default function ChatPage() {
           <Button size="small" startIcon={<SearchIcon />} onClick={() => setSearchOpen(true)}>
             جست‌وجو
           </Button>
-          <Button variant="contained" startIcon={<ChatIcon />} onClick={() => setNewChatOpen(true)}>
-            گفتگوی جدید
-          </Button>
+          {!applicantOnly && (
+            <Button variant="contained" startIcon={<ChatIcon />} onClick={() => setNewChatOpen(true)}>
+              گفتگوی جدید
+            </Button>
+          )}
         </Stack>
       </Box>
 
@@ -1146,7 +1156,9 @@ export default function ChatPage() {
           {convs.isLoading && <CircularProgress size={24} sx={{ mx: "auto", display: "block", mt: 4 }} />}
           {!convs.isLoading && filtered.length === 0 && (
             <Typography variant="body2" color="text.secondary" sx={{ p: 3, textAlign: "center" }}>
-              هنوز گفتگویی ندارید. با «گفتگوی جدید» گفتگوی خصوصی، گروه یا کانال بسازید.
+              {applicantOnly
+                ? "گفتگوی شما با مشاور، هم‌زمان با نوبت آنلاین رزروشده‌تان فعال می‌شود."
+                : "هنوز گفتگویی ندارید. با «گفتگوی جدید» گفتگوی خصوصی، گروه یا کانال بسازید."}
             </Typography>
           )}
           {filtered.map((c) => {
@@ -1467,8 +1479,7 @@ function Thread({
   meId: string;
   canManage: boolean;
   canPost: boolean;
-  onBack: () => void;
-  onSendText: (body: string, replyToId?: string) => void;
+  onBack: () => void;  onSendText: (body: string, replyToId?: string) => void;
   onSendVoice: (blob: Blob, durationMs: number, mime: string) => void;
   onSendFile: (file: File, caption?: string) => void;
   onEditSave: (messageId: string, body: string, cid: string) => void;
@@ -1501,6 +1512,28 @@ function Thread({
   });
 
   const items: ChatMessage[] = useMemo(() => msgs.data ?? [], [msgs.data]);
+
+  // فاز ۱۲۴ — گفتگوی متصل به نوبت آنلاین: ارسال فقط داخل بازهٔ [start_at, end_at].
+  // پیش از شروع: بنر «فعال می‌شود»؛ داخل بازه: شمارش معکوس تا پایان؛ پس از آن: بسته.
+  const cw = conversation.chat_window ?? null;
+  const [nowTs, setNowTs] = useState(Date.now());
+  useEffect(() => {
+    if (!cw) return;
+    setNowTs(Date.now());
+    const t = setInterval(() => setNowTs(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, [cw?.start_at, cw?.end_at, cw]);
+  const winState: "before" | "active" | "after" | null = !cw
+    ? null
+    : nowTs < new Date(cw.start_at).getTime()
+      ? "before"
+      : nowTs > new Date(cw.end_at).getTime()
+        ? "after"
+        : "active";
+  const winOpen = !cw || winState === "active";
+  const minutesLeft = cw && winState === "active"
+    ? Math.max(0, Math.round((new Date(cw.end_at).getTime() - nowTs) / 60000))
+    : 0;
 
   // اسکرول به پایین روی پیام تازه
   useEffect(() => {
@@ -1710,9 +1743,26 @@ function Thread({
           {typingLabel} در حال نوشتن…
         </Typography>
       )}
+      {/* فاز ۱۲۴ — وضعیت پنجرهٔ زمانی گفتگوی متصل به نوبت */}
+      {cw && winState === "before" && (
+        <Alert severity="info" sx={{ mx: 2, mb: 1, fontSize: 13 }}>
+          این گفتگو متصل به نوبت آنلاین شماست و از{" "}
+          <b>{formatJalaliDateTime(cw.start_at)}</b> فعال می‌شود. تا آن زمان ارسال پیام ممکن نیست.
+        </Alert>
+      )}
+      {cw && winState === "active" && (
+        <Alert severity="success" sx={{ mx: 2, mb: 1, fontSize: 13 }}>
+          گفتگوی نوبت آنلاین فعال است — حدود <b>{minutesLeft.toLocaleString("fa-IR")} دقیقه</b> تا پایان این بازه.
+        </Alert>
+      )}
+      {cw && winState === "after" && (
+        <Alert severity="warning" sx={{ mx: 2, mb: 1, fontSize: 13 }}>
+          زمان این گفتگو پایان یافته است. برای ادامهٔ مشاوره، نوبت جدید رزرو کنید.
+        </Alert>
+      )}
       <Composer
-        disabled={busy}
-        canPost={canPost}
+        disabled={busy || !winOpen}
+        canPost={canPost && winOpen}
         text={text}
         setText={setText}
         replyTo={replyTo}

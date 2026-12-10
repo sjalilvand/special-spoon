@@ -223,7 +223,18 @@ def _conv_member_users(db: Session, convs: list[Conversation], me: User) -> dict
                 last_read_at[(c.id, m.user_id)] = lr.created_at if lr else None
             else:
                 last_read_at[(c.id, m.user_id)] = None
-    return {"users": uinfo, "last": last_msgs, "unread": unread, "read_at": last_read_at, "online": online}
+
+    # فاز ۱۲۴ — پنجرهٔ زمانی گفتگوهای متصل به نوبت آنلاین (یک کوئری batch)
+    from app.models.appointment import Appointment
+    from app.services.chat_session import serialize_chat_window
+    chat_windows: dict[uuid.UUID, dict] = {}
+    if convs:
+        bound = db.scalars(
+            select(Appointment).where(Appointment.chat_conversation_id.in_([c.id for c in convs]))
+        ).all()
+        chat_windows = {a.chat_conversation_id: serialize_chat_window(db, a) for a in bound}
+
+    return {"users": uinfo, "last": last_msgs, "unread": unread, "read_at": last_read_at, "online": online, "chat_windows": chat_windows}
 
 
 def _serialize_member(m: ConversationMember, uinfo: dict, ctx: dict | None = None, conv_id: uuid.UUID | None = None) -> dict:
@@ -288,6 +299,8 @@ def _serialize_conversation(db: Session, c: Conversation, me: User, ctx: dict) -
         }
     my_member = next((m for m in c.members if m.user_id == me.id), None)
     pinned = _pinned_message(db, c.id)
+    # فاز ۱۲۴ — پنجرهٔ زمانی گفتگوی متصل به نوبت آنلاین (پیش‌بارگذاری‌شده در ctx)
+    chat_window = (ctx.get("chat_windows") or {}).get(c.id)
     pinned_out = None
     if pinned is not None:
         psender = uinfo.get(pinned.sender_id)
@@ -310,6 +323,7 @@ def _serialize_conversation(db: Session, c: Conversation, me: User, ctx: dict) -
         "last_message_at": c.last_message_at.isoformat() if c.last_message_at else None,
         "created_at": c.created_at.isoformat(),
         "pinned_message": pinned_out,
+        "chat_window": chat_window,
     }
 
 
@@ -473,6 +487,14 @@ def start_conversation(
     actor: User = Depends(get_current_user),
 ) -> dict:
     """گفتگوی دو نفره (get-or-create) با یک کاربر دیگر."""
+    # فاز ۱۲۴ — متقاضی (تنها نقش APPLICANT) گفتگوی جدید آزاد نمی‌سازد؛
+    # گفتگوی او با مشاور، خودکار از نوبت آنلاینِ رزروشده ساخته می‌شود.
+    actor_role_codes = {r.code for r in actor.roles}
+    if actor_role_codes and actor_role_codes <= {"APPLICANT"}:
+        raise HTTPException(
+            status_code=403,
+            detail="گفتگوی جدید برای متقاضیان باز نیست؛ گفتگوی شما با مشاور، هم‌زمان با نوبت آنلاین رزروشده فعال می‌شود",
+        )
     try:
         peer_id = uuid.UUID(payload.peer_id)
     except ValueError:
@@ -815,6 +837,9 @@ async def send_text(
     if conv is None:
         raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
     _require_can_post(db, conversation_id, actor, conv)
+    # فاز ۱۲۴ — گفتگوی متصل به نوبت آنلاین فقط در بازهٔ زمانی نوبت فعال است
+    from app.services.chat_session import enforce_chat_window
+    enforce_chat_window(db, conversation_id)
     msg = Message(
         conversation_id=conversation_id,
         sender_id=actor.id,
@@ -855,6 +880,9 @@ async def send_link(
     if conv is None:
         raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
     _require_can_post(db, conversation_id, actor, conv)
+    # فاز ۱۲۴ — گارد بازهٔ زمانی گفتگوی متصل به نوبت
+    from app.services.chat_session import enforce_chat_window
+    enforce_chat_window(db, conversation_id)
     kind = payload.link_kind.strip().lower()
     ref = payload.link_ref.strip()
     if kind == "test":
@@ -906,6 +934,9 @@ async def send_voice(
     if conv is None:
         raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
     _require_can_post(db, conversation_id, actor, conv)
+    # فاز ۱۲۴ — گارد بازهٔ زمانی گفتگوی متصل به نوبت
+    from app.services.chat_session import enforce_chat_window
+    enforce_chat_window(db, conversation_id)
 
     mime = (file.content_type or "").split(";")[0].strip().lower()
     if mime not in VOICE_MIMES:
@@ -959,6 +990,9 @@ async def send_file_message(
     if conv is None:
         raise HTTPException(status_code=404, detail="گفتگو یافت نشد")
     _require_can_post(db, conversation_id, actor, conv)
+    # فاز ۱۲۴ — گارد بازهٔ زمانی گفتگوی متصل به نوبت
+    from app.services.chat_session import enforce_chat_window
+    enforce_chat_window(db, conversation_id)
 
     mime = (file.content_type or "application/octet-stream").split(";")[0].strip().lower()
     name = (file.filename or "بدون‌نام")[:255]

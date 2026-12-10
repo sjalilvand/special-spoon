@@ -360,12 +360,17 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
             except ValueError:
                 raise HTTPException(status_code=422, detail="زمان نوبت اولیه نامعتبر است")
             stv = payload.session_type if payload.session_type in ("in_person", "phone", "online") else r.session_type
-            db.add(Appointment(
+            _appt = Appointment(
                 case_id=case.id, counselor_id=counselor_id,
                 scheduled_at=appt_at, status="scheduled",
                 session_type=stv,
                 note="نوبت اولیه — تبدیل از درخواست سایت", created_by=actor.id,
-            ))
+            )
+            db.add(_appt)
+            db.flush()
+            # فاز ۱۲۴ — گفتگوی چت متصل به نوبت آنلاین (سپر داخلی؛ خطا تبدیل را نمی‌شکند)
+            from app.services.chat_session import ensure_chat_for_appointment
+            ensure_chat_for_appointment(db, _appt)
             appt_created = True
 
     # فاز ۱۱۹ — انتقال «converted» از ماشین وضعیت (تاریخچهٔ استاندارد)

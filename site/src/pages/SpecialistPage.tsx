@@ -7,19 +7,22 @@
 // اطلاعات + کد یک‌بارمصرف → پرداخت آنلاین → بازگشت از درگاه به /booking/result.
 import {
   Alert, Avatar, Box, Button, Chip, CircularProgress, Collapse, Container, Divider, FormControl,
-  InputLabel, LinearProgress, Link, MenuItem, Paper, Select, Stack, TextField, Typography,
+  InputLabel, LinearProgress, Link, MenuItem, Paper, Select, Stack, TextField, Tooltip, Typography,
 } from "@mui/material";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applySeo } from "../seo";
 import {
-  createBookingHold, fetchBookingSlots, fetchCounselorReviews, fetchPublicCounselor,
+  createBookingHold, fetchBookingSlotsWithBusy, fetchCounselorReviews, fetchPublicCounselor,
   fetchPublicServices, postConsultation, postCounselorReview, releaseBookingHold,
   requestOtp, verifyOtp,
 } from "../api";
 import type {
   BookingHold, CounselorReviewsResponse, PublicCounselor, PublicService, SlotDay,
 } from "../api";
+
+// فاز ۱۲۴ — ردیف روز شامل اسلات‌های آزاد + پر (غیرفعال)
+type DayRow = SlotDay & { busy?: { start_at: string; label: string }[] };
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { texts } from "../content/texts";
@@ -92,8 +95,8 @@ export default function SpecialistPage() {
   const urlReviewToken = searchParams.get("rt") ?? "";
   const [profile, setProfile] = useState<(PublicCounselor & { degree: string | null }) | null>(null);
   const [notFound, setNotFound] = useState(false);
-  const [days, setDays] = useState<SlotDay[] | null>(null);
-  const [day, setDay] = useState<SlotDay | null>(null);
+  const [days, setDays] = useState<DayRow[] | null>(null);
+  const [day, setDay] = useState<DayRow | null>(null);
   const [slot, setSlot] = useState<{ start_at: string; label: string } | null>(null);
   const [services, setServices] = useState<PublicService[]>([]);
   const [serviceId, setServiceId] = useState<string>("");
@@ -137,7 +140,15 @@ export default function SpecialistPage() {
   const loadSlots = async (counselorId: string) => {
     setDays(null); setDay(null); setSlot(null);
     try {
-      setDays(await fetchBookingSlots(counselorId));
+      // فاز ۱۲۴ — اسلات‌های آزاد + پر (غیرفعال) در یک پاس
+      const { free, busy } = await fetchBookingSlotsWithBusy(counselorId);
+      const dates = Array.from(new Set([...free.map((d) => d.date), ...busy.map((d) => d.date)])).sort();
+      const merged: DayRow[] = dates.map((dt) => {
+        const f = free.find((d) => d.date === dt);
+        const b = busy.find((d) => d.date === dt);
+        return { date: dt, slots: f?.slots ?? [], busy: b?.slots ?? [] };
+      });
+      setDays(merged);
     } catch {
       setDays([]);
     }
@@ -219,12 +230,18 @@ export default function SpecialistPage() {
 
   const slotGroups = useMemo(() => {
     if (!day) return [];
-    const morning = day.slots.filter((s) => (parseInt(s.label.slice(0, 2), 10) || 0) < 12);
-    const evening = day.slots.filter((s) => (parseInt(s.label.slice(0, 2), 10) || 0) >= 12);
+    // فاز ۱۲۴ — اسلات‌های پر (busy) کنار اسلات‌های آزاد، به‌صورت غیرفعال نمایش داده می‌شوند
+    type SlotItem = { start_at: string; label: string; busy?: boolean };
+    const all: SlotItem[] = [
+      ...day.slots.map((s) => ({ ...s, busy: false as const })),
+      ...(day.busy ?? []).map((s) => ({ ...s, busy: true as const })),
+    ].sort((a, b) => a.label.localeCompare(b.label));
+    const morning = all.filter((s) => (parseInt(s.label.slice(0, 2), 10) || 0) < 12);
+    const evening = all.filter((s) => (parseInt(s.label.slice(0, 2), 10) || 0) >= 12);
     const groups: { title: string; items: typeof morning }[] = [];
     if (morning.length) groups.push({ title: "☀ صبح", items: morning });
     if (evening.length) groups.push({ title: "◐ بعدازظهر و عصر", items: evening });
-    return groups.length ? groups : [{ title: "بازه‌های آزاد", items: day.slots }];
+    return groups.length ? groups : [{ title: "بازه‌های روز", items: all }];
   }, [day]);
 
   const selectedService = services.find((s) => s.id === serviceId) ?? null;
@@ -515,6 +532,23 @@ export default function SpecialistPage() {
                           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                             {g.items.map((s) => {
                               const active = slot?.start_at === s.start_at;
+                              // فاز ۱۲۴ — زمان پرشده: غیرفعال با خط‌خوردگی و راهنمای «پر شده»
+                              if ((s as { busy?: boolean }).busy) {
+                                return (
+                                  <Tooltip key={s.start_at} title="این زمان پر شده است">
+                                    <Box
+                                      sx={{
+                                        px: 2, py: 0.9, borderRadius: 99, fontSize: 14, fontWeight: 700,
+                                        border: "1.5px dashed #e5c7d1", bgcolor: "#faf1f4",
+                                        color: "#c48a9d", textDecoration: "line-through",
+                                        cursor: "not-allowed", userSelect: "none",
+                                      }}
+                                    >
+                                      {s.label}
+                                    </Box>
+                                  </Tooltip>
+                                );
+                              }
                               return (
                                 <Box
                                   key={s.start_at}

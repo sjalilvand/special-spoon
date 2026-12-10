@@ -283,8 +283,9 @@ def verify_and_book_voucher(
             Appointment.status == AppointmentStatus.SCHEDULED,
         )
     )
+    appt_final = dup_appt
     if dup_appt is None:
-        appt = Appointment(
+        appt_final = Appointment(
             case_id=case.id,
             counselor_id=counselor.id,
             scheduled_at=sched_dt,
@@ -294,8 +295,13 @@ def verify_and_book_voucher(
             note=payload.note or f"معرفی‌نامه سازمانی شماره {v.voucher_number}",
             created_by=actor.id,
         )
-        db.add(appt)
+        db.add(appt_final)
         db.flush()
+
+    # فاز ۱۲۴ — گفتگوی چت متصل به نوبت آنلاین معرفی‌نامه (سپر داخلی)
+    if appt_final is not None:
+        from app.services.chat_session import ensure_chat_for_appointment
+        ensure_chat_for_appointment(db, appt_final)
 
     now = datetime.now(timezone.utc)
     v.applicant_id = applicant.id

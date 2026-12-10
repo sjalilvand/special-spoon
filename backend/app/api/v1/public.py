@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.booking import (
-    bookable_range, free_slots, release_stale_unpaid_requests, validate_slot,
+    bookable_range, busy_slots, free_slots, release_stale_unpaid_requests, validate_slot,
 )
 from app.core.config import get_settings
 from app.core.dates import normalize_digits
@@ -402,6 +402,8 @@ def booking_slots(
         },
         "range": {"from": f_day.isoformat(), "to": t_day.isoformat()},
         "days": free_slots(db, c.id, f_day, t_day),
+        # فاز ۱۲۴ — اسلات‌های پر برای نمایش غیرفعال در فرم رزرو
+        "busy_days": busy_slots(db, c.id, f_day, t_day),
     }
 
 

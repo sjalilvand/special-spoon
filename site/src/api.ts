@@ -18,6 +18,12 @@ export interface SlotDay {
   slots: { start_at: string; label: string }[];
 }
 
+/** فاز ۱۲۴ — اسلات‌های «پر» هر روز: در فرم رزرو به‌صورت غیرفعال نمایش داده می‌شوند */
+export interface BusySlotDay {
+  date: string;
+  slots: { start_at: string; label: string }[];
+}
+
 export interface BookingResult {
   status: string;
   request_id: string;
@@ -36,6 +42,16 @@ export async function fetchBookingSlots(counselorId: string): Promise<SlotDay[]>
   const r = await fetch(`/api/v1/public/booking/slots?counselor_id=${encodeURIComponent(counselorId)}`);
   if (!r.ok) throw new Error("خطا در دریافت نوبت‌های آزاد");
   return (await r.json()).days as SlotDay[];
+}
+
+/** فاز ۱۲۴ — روزها به‌همراه اسلات‌های آزاد + پر (غیرفعال) برای نمایش شفاف به متقاضی */
+export async function fetchBookingSlotsWithBusy(
+  counselorId: string,
+): Promise<{ free: SlotDay[]; busy: BusySlotDay[] }> {
+  const r = await fetch(`/api/v1/public/booking/slots?counselor_id=${encodeURIComponent(counselorId)}`);
+  if (!r.ok) throw new Error("خطا در دریافت نوبت‌های آزاد");
+  const j = (await r.json()) as { days: SlotDay[]; busy_days?: BusySlotDay[] };
+  return { free: j.days ?? [], busy: j.busy_days ?? [] };
 }
 
 // فاز ۱۱۸ — بند ۱۲ سند فرایند: کلید idempotency برای POSTهای حساس عمومی.
