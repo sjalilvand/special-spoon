@@ -33,4 +33,24 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   </React.StrictMode>
 );
 
-
+// تشخیص خودکار بنرهای دارای متن سفید در تمام صفحات و اعمال کلاس rose-hero-banner
+if (typeof window !== "undefined") {
+  const fixHeroContrast = () => {
+    document.querySelectorAll(".MuiPaper-root, .MuiBox-root").forEach((el) => {
+      if (el.closest(".MuiDrawer-paper") || el.closest(".MuiAppBar-root") || el.closest(".MuiButton-contained")) return;
+      const cs = window.getComputedStyle(el);
+      if (cs.color === "rgb(255, 255, 255)" && el.textContent && el.textContent.trim().length > 0) {
+        const card = el.closest(".MuiPaper-root");
+        if (card && !card.classList.contains("rose-hero-banner")) {
+          card.classList.add("rose-hero-banner");
+        }
+      }
+    });
+  };
+  const obs = new MutationObserver(() => requestAnimationFrame(fixHeroContrast));
+  window.addEventListener("DOMContentLoaded", () => {
+    fixHeroContrast();
+    obs.observe(document.body, { childList: true, subtree: true });
+  });
+  setTimeout(fixHeroContrast, 300);
+}

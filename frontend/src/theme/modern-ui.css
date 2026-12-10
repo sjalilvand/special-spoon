@@ -1,4 +1,4 @@
-/* ==========================================================================
+﻿/* ==========================================================================
    RosePsy (مرکز مشاوره رز) — پکیج گرافیکی اختصاصی با هویت بصری رز، کارت‌های سه‌بعدی و ریسپانسیو
    پالت رنگ استخراج‌شده از لوگو و بنر رسمی مرکز مشاوره رز
    ========================================================================== */
@@ -169,8 +169,7 @@ body:has(input[type="password"]) .MuiTab-root.Mui-selected {
 /* ==========================================================================
    ۳. کارت‌های سه‌بعدی و رنگی (3D Elevated Cards & Widgets)
    ========================================================================== */
-.MuiCard-root,
-.MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper):not(.MuiMenu-paper):not(.MuiPopover-paper) {
+.MuiCard-root:not(.rose-hero-banner), .MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper):not(.MuiMenu-paper):not(.MuiPopover-paper):not(.rose-hero-banner) {
   border-radius: 22px !important;
   background: linear-gradient(180deg, #FFFFFF 0%, #FFFBFB 100%) !important;
   border: 1px solid rgba(223, 102, 116, 0.18) !important;
@@ -180,30 +179,26 @@ body:has(input[type="password"]) .MuiTab-root.Mui-selected {
   position: relative;
 }
 
-.MuiCard-root:hover {
+.MuiCard-root:not(.rose-hero-banner), .MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper):not(.MuiMenu-paper):not(.MuiPopover-paper):not(.rose-hero-banner) {
   transform: translateY(-5px) perspective(900px) rotateX(1.2deg) !important;
   box-shadow: var(--rose-3d-hover-shadow) !important;
   border-bottom-color: #DF6674 !important;
 }
 
 /* رنگ‌بندی متنوع سه‌بعدی برای کارت‌های آمار در ردیف‌های گرید */
-.MuiGrid-item:nth-child(4n+1) > .MuiCard-root,
-.MuiGrid-item:nth-child(4n+1) > .MuiPaper-root {
+.MuiGrid-item:nth-child(4n+1) > .MuiCard-root:not(.rose-hero-banner), .MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper):not(.MuiMenu-paper):not(.MuiPopover-paper):not(.rose-hero-banner) {
   background: linear-gradient(145deg, #FFFFFF 0%, #FFF0F2 100%) !important;
   border-bottom: 4px solid #DF6674 !important;
 }
-.MuiGrid-item:nth-child(4n+2) > .MuiCard-root,
-.MuiGrid-item:nth-child(4n+2) > .MuiPaper-root {
+.MuiGrid-item:nth-child(4n+2) > .MuiCard-root:not(.rose-hero-banner), .MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper):not(.MuiMenu-paper):not(.MuiPopover-paper):not(.rose-hero-banner) {
   background: linear-gradient(145deg, #FFFFFF 0%, #FFF5EE 100%) !important;
   border-bottom: 4px solid #E89674 !important;
 }
-.MuiGrid-item:nth-child(4n+3) > .MuiCard-root,
-.MuiGrid-item:nth-child(4n+3) > .MuiPaper-root {
+.MuiGrid-item:nth-child(4n+3) > .MuiCard-root:not(.rose-hero-banner), .MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper):not(.MuiMenu-paper):not(.MuiPopover-paper):not(.rose-hero-banner) {
   background: linear-gradient(145deg, #FFFFFF 0%, #F1F8F5 100%) !important;
   border-bottom: 4px solid #6D9F8E !important;
 }
-.MuiGrid-item:nth-child(4n+4) > .MuiCard-root,
-.MuiGrid-item:nth-child(4n+4) > .MuiPaper-root {
+.MuiGrid-item:nth-child(4n+4) > .MuiCard-root:not(.rose-hero-banner), .MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper):not(.MuiMenu-paper):not(.MuiPopover-paper):not(.rose-hero-banner) {
   background: linear-gradient(145deg, #FFFFFF 0%, #F7F2FA 100%) !important;
   border-bottom: 4px solid #A46E9C !important;
 }
@@ -335,8 +330,7 @@ body:has(input[type="password"]) .MuiTab-root.Mui-selected {
   main {
     padding: 12px !important;
   }
-  .MuiCard-root,
-  .MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper) {
+  .MuiCard-root:not(.rose-hero-banner), .MuiPaper-root:not(.MuiAppBar-root):not(.MuiDrawer-paper):not(.MuiMenu-paper):not(.MuiPopover-paper):not(.rose-hero-banner) {
     border-radius: 18px !important;
   }
   .MuiButton-root {
@@ -352,4 +346,32 @@ body:has(input[type="password"]) .MuiTab-root.Mui-selected {
     padding: 20px 16px !important;
     border-radius: 22px !important;
   }
+}
+
+/* ==========================================================================
+   ۸. بنرهای خوش‌آمدگویی و هدر صفحات پنل (کنتراست بالا و رنگ سازمانی رز)
+   ========================================================================== */
+.rose-hero-banner,
+.MuiPaper-root.rose-hero-banner {
+  background: linear-gradient(135deg, #8E1F3A 0%, #B83B52 58%, #DF6674 100%) !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-bottom: 4px solid #6E142B !important;
+  box-shadow: 0 14px 30px -8px rgba(142, 31, 58, 0.35) !important;
+}
+.rose-hero-banner .MuiTypography-root,
+.rose-hero-banner span,
+.rose-hero-banner p,
+.rose-hero-banner div {
+  color: #FFFFFF !important;
+}
+.rose-hero-banner .MuiChip-root {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+  color: #FFFFFF !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+}
+.rose-hero-banner .MuiButton-outlined {
+  border-color: rgba(255, 255, 255, 0.8) !important;
+  color: #FFFFFF !important;
+  background: rgba(255, 255, 255, 0.14) !important;
 }
