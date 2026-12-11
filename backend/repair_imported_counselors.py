@@ -41,10 +41,22 @@ def _listed_nids() -> set[str]:
 
 
 def repair(db, verify_licenses: bool = True) -> dict:
-    """بازیابی مشاوران کاربر-بارگذاری‌شده؛ idempotent — برای تست هم صدا زده می‌شود."""
+    """بازیابی مشاوران کاربر-بارگذاری‌شده؛ idempotent — برای تست هم صدا زده می‌شود.
+
+    فاز ۱۲۴e: علاوه بر فعال‌سازی، مشاورِ بی‌شعبه با کد استانِ ثبت‌شده در
+    فایل اکسل به شعبهٔ همان استان متصل می‌شود — بدون شعبه/استان، سایت
+    (فیلتر استان صفحهٔ رزرو و کارت‌های کلینیک) نشان‌شان نمی‌داد.
+    """
+    from app.models.branch import Branch
+
     listed = _listed_nids()
+    branch_by_code = {
+        b.province_code: b
+        for b in db.scalars(select(Branch).where(Branch.province_code.isnot(None))).all()
+    }
     rows = db.scalars(select(Counselor)).all()
-    reactivated, licenses_set, users_reenabled, kept = [], [], [], 0
+    reactivated, licenses_set, users_reenabled, branch_attached = [], [], [], 0
+    kept = 0
     for c in rows:
         cnid = _norm_nid(c.national_id)
         code = c.counselor_code or ""
@@ -68,6 +80,12 @@ def repair(db, verify_licenses: bool = True) -> dict:
                 u.status = UserStatus.ACTIVE
                 users_reenabled.append(u.username)
                 changed = True
+        # فاز ۱۲۴e — اتصال شعبهٔ استانی برای ظاهرشدن در سایت (فیلتر استان +
+        # کارت‌های کلینیک)؛ بدون بازنویسی شعبه‌ای که ادمین دستی بسته
+        if c.branch_id is None and c.province_code and c.province_code in branch_by_code:
+            c.branch_id = branch_by_code[c.province_code].id
+            branch_attached += 1
+            changed = True
         if changed:
             kept += 1
     db.flush()  # commit با caller — تا --dry-run بتواند rollback کند
@@ -75,6 +93,7 @@ def repair(db, verify_licenses: bool = True) -> dict:
         "reactivated": reactivated,
         "licenses_set": licenses_set,
         "users_reenabled": users_reenabled,
+        "branch_attached": branch_attached,
         "changed_total": kept,
         "listed_official": len(listed),
     }
@@ -96,10 +115,15 @@ def main() -> int:
         print(f"  فعال‌شده: {len(result['reactivated'])}")
         print(f"  مجوز تأییدشده (ورود به لیست قابل رزرو): {len(result['licenses_set'])}")
         print(f"  حساب بازفعال‌شده: {len(result['users_reenabled'])}")
+        print(f"  متصل به شعبهٔ استان (نمایش در سایت): {result['branch_attached']}")
         for n in result["reactivated"][:20]:
             print(f"    + {n}")
         if len(result["reactivated"]) > 20:
             print(f"    … و {len(result['reactivated']) - 20} مورد دیگر")
+        # وارسی پایانی: چند مشاور واقعاً در فهرست قابل رزرو عمومی می‌آیند؟
+        from app.services.qualification import bookable_counselors
+        bookable = bookable_counselors(db)
+        print(f"[وارسی] فهرست قابل رزرو عمومی (B05) اکنون: {len(bookable)} مشاور")
         return 0
     finally:
         db.close()

@@ -147,8 +147,12 @@ def public_counselors(db: Session = Depends(get_db)) -> dict:
     فهرست را بر اساس انتخاب استان فیلتر کند.
     فاز ۶۹: امتیاز میانگین + تعداد نظرات هر مشاور برمی‌گردد و فهرست
     بر اساس امتیاز (بالاترین اول) مرتب می‌شود — در نبود امتیاز، ترتیب الفبایی.
+    فاز ۱۲۴e: مشاورِ بی‌شعبه (بارگذاری اکسل شرکت‌ها) استان را از فیلد
+    ``province_code`` خودش می‌گیرد — پیش‌تر استان‌شان None می‌شد و صفحهٔ
+    رزرو با فیلتر استان هرگز نشانشان نمی‌داد.
     """
     from app.models.branch import Branch
+    from app.models.location import Province
 
     items = bookable_counselors(db)
     branch_ids = {c.branch_id for c in items if c.branch_id}
@@ -156,24 +160,40 @@ def public_counselors(db: Session = Depends(get_db)) -> dict:
     if branch_ids:
         for b in db.scalars(select(Branch).where(Branch.id.in_(branch_ids))).all():
             branches[b.id] = b
+    provinces = {p.code: p for p in db.scalars(select(Province)).all()}
     ratings = _rating_summary(db, [c.id for c in items])
+
+    def _province_of(c: Counselor):
+        """(کد استان، نام استان) — اولویت با شعبهٔ متصل؛ فالبک: فیلد مشاور."""
+        b = branches.get(c.branch_id) if c.branch_id else None
+        if b is not None and b.province_code:
+            return b.province_code, b.province
+        p = provinces.get(c.province_code or "")
+        if p is not None:
+            return p.code, p.name
+        return None, None
 
     def _sort_key(c: Counselor):
         avg, cnt = ratings.get(c.id, (0.0, 0))
         return (-(avg or 0.0), -cnt, c.last_name)
 
-    return {"items": [{
-        "id": str(c.id),
-        "name": f"{c.first_name} {c.last_name}",
-        "professional_title": c.professional_title,
-        "specialty": c.specialty,
-        "photo_url": f"/api/v1/public/counselors/{c.id}/photo" if c.photo_path else None,
-        "province_code": branches[c.branch_id].province_code if c.branch_id in branches else None,
-        "province_name": branches[c.branch_id].province if c.branch_id in branches else None,
-        "branch_name": branches[c.branch_id].name if c.branch_id in branches else None,
-        "rating_avg": round(avg, 1) if (avg := ratings.get(c.id, (0.0, 0))[0]) else None,
-        "review_count": ratings.get(c.id, (0.0, 0))[1],
-    } for c in sorted(items, key=_sort_key)]}
+    out = []
+    for c in sorted(items, key=_sort_key):
+        pcode, pname = _province_of(c)
+        b = branches.get(c.branch_id) if c.branch_id else None
+        out.append({
+            "id": str(c.id),
+            "name": f"{c.first_name} {c.last_name}",
+            "professional_title": c.professional_title,
+            "specialty": c.specialty,
+            "photo_url": f"/api/v1/public/counselors/{c.id}/photo" if c.photo_path else None,
+            "province_code": pcode,
+            "province_name": pname,
+            "branch_name": b.name if b is not None else None,
+            "rating_avg": round(avg, 1) if (avg := ratings.get(c.id, (0.0, 0))[0]) else None,
+            "review_count": ratings.get(c.id, (0.0, 0))[1],
+        })
+    return {"items": out}
 
 
 # ---------------- فاز ۶۹ - امتیازدهی و نظرات مشاوران ----------------
