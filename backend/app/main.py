@@ -10,6 +10,7 @@ from app.core.idempotency import FinancialIdempotencyMiddleware
 from app.core.rate_limit import RateLimitMiddleware
 
 from app.api.v1.ai import router as ai_router
+from app.api.v1.analytics import router as analytics_router
 from app.api.v1.applicants import router as applicants_router
 from app.api.v1.appointments import router as appointments_router
 from app.api.v1.assessments import router as assessments_router
@@ -154,6 +155,7 @@ _ROUTERS: list[tuple[object, list[str] | None]] = [
     (org_referrals_router, None),
     (counselors_router, None),
     (applicants_router, None),
+    (analytics_router, None),
     (imports_router, None),
     (cases_router, None),
     (assessments_router, None),

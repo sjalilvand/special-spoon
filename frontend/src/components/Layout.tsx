@@ -36,7 +36,7 @@ import AccountCircleRoundedIcon from "@mui/icons-material/AccountCircleRounded";
 import KeyboardArrowDownRoundedIcon from "@mui/icons-material/KeyboardArrowDownRounded";
 import {
   Assignment, Badge, ChatBubbleRounded, Dashboard as DashboardIcon, Description, Diversity3,
-  DynamicForm, EventNote, FactCheck, Folder, Forum, Gavel, GroupAdd, HealthAndSafety,
+  DynamicForm, EventNote, FactCheck, Folder, Forum, Gavel, Grade, GroupAdd, HealthAndSafety,
   HelpOutline, HistoryEdu, Inbox, Insights, Map, MenuBook, Paid, PersonSearch, Psychology,
   QueryStats, Receipt, RequestQuote, Rule, ShieldRounded, SupportAgent, TrackChanges,
   UploadFile, Warning, Wallet, Web, VerifiedUser,
@@ -62,6 +62,9 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "داشبورد عملیاتی", path: "/dashboard", roles: ALL_STAFF, menuKey: "dashboard", icon: <DashboardIcon /> },
       { label: "کارتابل من", path: "/cartable", roles: ALL_STAFF, menuKey: "cartable", icon: <Inbox /> },
       { label: "داشبورد مدیر", code: "B24", path: "/admin-dashboard", roles: ["ORG_MANAGER", "SYSTEM_ADMIN"], menuKey: "admin-dashboard", icon: <QueryStats /> },
+      // فاز ۱۲۵ — تحلیل و رفتارشناسی متقاضیان + ارزیابی مشاوره‌ها
+      { label: "رفتارشناسی متقاضیان", path: "/behavior-analytics", roles: ["ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "SYSTEM_ADMIN"], menuKey: "behavior-analytics", icon: <PersonSearch /> },
+      { label: "ارزیابی مشاوره‌ها", path: "/counseling-evaluation", roles: ["ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "SYSTEM_ADMIN"], menuKey: "counseling-evaluation", icon: <Grade /> },
       { label: "گزارش‌ساز و داشبورد", path: "/report-builder", roles: ["ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "SYSTEM_ADMIN", "DPO"], menuKey: "report-builder", icon: <Insights /> },
       { label: "گزارش انطباق DPO", path: "/dpo-report", roles: ["ORG_MANAGER", "SYSTEM_ADMIN", "DPO"], menuKey: "dpo-report", icon: <Gavel /> },
       { label: "گفتگوی آنلاین", path: "/chat", roles: ["*"], menuKey: "chat", icon: <ChatBubbleRounded /> },

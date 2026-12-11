@@ -33,6 +33,10 @@ const CounselorWorklistPage = lazyRetry(() => import("../pages/CounselorWorklist
 const CounselorsPage = lazyRetry(() => import("../pages/CounselorsPage"));
 const DashboardPage = lazyRetry(() => import("../pages/DashboardPage"));
 const DpoReportPage = lazyRetry(() => import("../pages/DpoReportPage"));
+// فاز ۱۲۵ — تحلیل و رفتارشناسی
+const BehaviorAnalyticsPage = lazyRetry(() => import("../pages/BehaviorAnalyticsPage"));
+const ApplicantBehaviorPage = lazyRetry(() => import("../pages/ApplicantBehaviorPage"));
+const CounselingEvaluationPage = lazyRetry(() => import("../pages/CounselingEvaluationPage"));
 const ImportsPage = lazyRetry(() => import("../pages/ImportsPage"));
 const InvoicePage = lazyRetry(() => import("../pages/InvoicePage"));
 const Level3AlertsPage = lazyRetry(() => import("../pages/Level3AlertsPage"));
@@ -122,6 +126,16 @@ export default function AppRoutes() {
       } />
       <Route path="/admin-dashboard" element={
         <ProtectedRoute roles={["ORG_MANAGER", "SYSTEM_ADMIN"]}><Layout><AdminDashboardPage /></Layout></ProtectedRoute>
+      } />
+      {/* فاز ۱۲۵ — رفتارشناسی متقاضیان + ارزیابی مشاوره‌ها */}
+      <Route path="/behavior-analytics" element={
+        <ProtectedRoute roles={["ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "SYSTEM_ADMIN"]}><Layout><BehaviorAnalyticsPage /></Layout></ProtectedRoute>
+      } />
+      <Route path="/behavior-applicants/:id" element={
+        <ProtectedRoute roles={["ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "SYSTEM_ADMIN"]}><Layout><ApplicantBehaviorPage /></Layout></ProtectedRoute>
+      } />
+      <Route path="/counseling-evaluation" element={
+        <ProtectedRoute roles={["ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "SYSTEM_ADMIN"]}><Layout><CounselingEvaluationPage /></Layout></ProtectedRoute>
       } />
       <Route path="/dpo-report" element={
         <ProtectedRoute roles={["ORG_MANAGER", "SYSTEM_ADMIN", "DPO"]}><Layout><DpoReportPage /></Layout></ProtectedRoute>
