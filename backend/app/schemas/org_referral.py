@@ -28,6 +28,8 @@ class VoucherBookAndConvert(BaseModel):
     duration_minutes: int = Field(default=45, ge=15, le=180)
     location: str | None = Field(default=None, max_length=200)
     note: str | None = Field(default=None, max_length=500)
+    # فاز ۱۲۴b — نوع مشاورهٔ نوبت معرفی‌نامه؛ «online» گفتگوی چت را متصل می‌کند
+    session_type: str | None = Field(default=None, max_length=20)
 
 
 class VoucherRowConsume(BaseModel):

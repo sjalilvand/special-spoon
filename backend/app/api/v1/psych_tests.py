@@ -1049,6 +1049,37 @@ def take_test(
 
     cf.ensure_file(db, actor)
     cf.touch_file(db, actor.id)
+    # فاز ۱۲۴c — اتصال اجرای آزمون به تخصیصِ بازِ همان ابزار روی پرونده‌های
+    # متقاضی: وضعیت تخصیص «completed» و attempt_id ثبت می‌شود تا مشاور در
+    # کارتابلش تکمیل‌شدن آزمون را ببیند (سپر داخلی؛ هرگز اجرای آزمون نمی‌شکند)
+    try:
+        from app.models.case import Case
+        from app.models.org_referral import CaseTestAssignment
+        from app.models.people import Applicant
+        from app.services.audit import record_audit as _ra
+
+        applicant_id = db.scalar(select(Applicant.id).where(Applicant.user_id == actor.id))
+        if applicant_id is not None:
+            open_ctas = db.scalars(
+                select(CaseTestAssignment)
+                .join(Case, CaseTestAssignment.case_id == Case.id)
+                .where(
+                    Case.applicant_id == applicant_id,
+                    CaseTestAssignment.test_id == t.id,
+                    CaseTestAssignment.status == "assigned",
+                )
+                .order_by(CaseTestAssignment.assigned_at.desc())
+            ).all()
+            for cta in open_ctas:
+                cta.attempt_id = a.id
+                cta.status = "completed"
+            if open_ctas:
+                _ra(db, action="case.test_assignment_completed", actor_user_id=actor.id,
+                    entity_type="case_test_assignment", entity_id=str(open_ctas[0].id),
+                    detail={"attempt_id": str(a.id), "test_slug": t.slug, "score": score})
+    except Exception:  # noqa: BLE001 — سپر: اجرای آزمون نباید به‌خاطر اتصال تخصیص بشکند
+        import logging
+        logging.getLogger("rosepsy.psych").exception("attempt→assignment link failed")
     db.commit()
     db.refresh(a)
     return {

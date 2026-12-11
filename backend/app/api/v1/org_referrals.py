@@ -229,6 +229,14 @@ def verify_and_book_voucher(
 
     applicant = db.scalar(select(Applicant).where(Applicant.mobile == v.patient_mobile).limit(1))
     if applicant is None:
+        # فاز ۱۲۴c — کارمندِ بازگشتی با همان کد ملی: رکورد تکراری نساز (500 نشود)
+        if v.patient_relation == "self":
+            applicant = db.scalar(select(Applicant).where(Applicant.national_id == v.employee_national_id).limit(1))
+        if applicant is not None:
+            applicant.organization_id = v.organization_id
+            # موبایل معرفی‌نامهٔ جدید ملاک است (ممکن است شمارهٔ کارمند به‌روز شده باشد)
+            applicant.mobile = v.patient_mobile
+    if applicant is None:
         parts = v.patient_full_name.strip().split(" ", 1)
         applicant = Applicant(
             first_name=parts[0],
@@ -285,6 +293,8 @@ def verify_and_book_voucher(
     )
     appt_final = dup_appt
     if dup_appt is None:
+        # فاز ۱۲۴b — نوع مشاورهٔ نوبت؛ «online» ساخت گفتگوی چت متصل را فعال می‌کند
+        stv = payload.session_type if payload.session_type in ("in_person", "phone", "online") else None
         appt_final = Appointment(
             case_id=case.id,
             counselor_id=counselor.id,
@@ -292,6 +302,7 @@ def verify_and_book_voucher(
             duration_minutes=payload.duration_minutes,
             location=payload.location,
             status=AppointmentStatus.SCHEDULED,
+            session_type=stv,
             note=payload.note or f"معرفی‌نامه سازمانی شماره {v.voucher_number}",
             created_by=actor.id,
         )

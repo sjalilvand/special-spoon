@@ -181,6 +181,8 @@ def list_consultation_requests(
             ConsultationRequest.mobile.ilike(like),
             ConsultationRequest.topic.ilike(like),
             ConsultationRequest.city.ilike(like),
+            # فاز ۱۲۴c — جست‌وجو با کد پیگیری: کدی که به مراجع داده می‌شود
+            ConsultationRequest.tracking_code.ilike(like),
             # جست‌وجو با شمارهٔ پرونده: درخواستِ تبدیل‌شده را از این صفحه پیدا می‌کند
             ConsultationRequest.case_id.in_(
                 select(Case.id).where(Case.case_number.ilike(like))
@@ -363,6 +365,7 @@ def convert_request(request_id: uuid.UUID, payload: ConvertRequest, db: Session 
             _appt = Appointment(
                 case_id=case.id, counselor_id=counselor_id,
                 scheduled_at=appt_at, status="scheduled",
+                duration_minutes=45,  # فاز ۱۲۴b — پیش‌فرض بازهٔ گفتگوی چت/نوبت اولیه
                 session_type=stv,
                 note="نوبت اولیه — تبدیل از درخواست سایت", created_by=actor.id,
             )
