@@ -10,6 +10,7 @@ import {
   InputLabel, LinearProgress, Link, MenuItem, Paper, Select, Stack, TextField, Typography,
 } from "@mui/material";
 import { useI18n, useSiteTexts } from "../i18n";
+import CounselorProfileCard from "../components/CounselorProfileCard";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applySeo } from "../seo";
@@ -393,66 +394,34 @@ export default function SpecialistPage() {
       <Box sx={{ background: "linear-gradient(180deg,#fdf3f5 0%,#ffffff 100%)", pb: 6 }}>
         <Container sx={{ py: { xs: 3, md: 5 } }}>
 
-          {/* ---------------- هدر پروفایل ---------------- */}
-          <Paper elevation={0} sx={{
-            p: { xs: 2.5, md: 4 }, borderRadius: 4, border: "1px solid #f3dce2",
-            boxShadow: "0 18px 44px rgba(124,39,64,.10)", mb: 3,
-          }}>
-            <Stack direction={{ xs: "column", md: "row" }} spacing={{ xs: 2, md: 3 }} alignItems={{ md: "center" }}>
-              {profile.photo_url ? (
-                <Box
-                  component="img"
-                  src={profile.photo_url}
-                  alt={profile.name}
-                  sx={{
-                    width: { xs: 96, md: 128 }, height: { xs: 96, md: 128 }, borderRadius: "50%",
-                    objectFit: "cover", border: "5px solid #fff",
-                    boxShadow: "0 10px 26px rgba(190,24,93,.20)", flexShrink: 0,
-                  }}
-                />
-              ) : (
-                <Avatar sx={{
-                  width: { xs: 96, md: 128 }, height: { xs: 96, md: 128 }, fontSize: 52,
-                  background: "linear-gradient(135deg,#BE185D,#831843)", border: "5px solid #fff",
-                  boxShadow: "0 10px 26px rgba(190,24,93,.20)", flexShrink: 0,
-                }}>
-                  {profile.name.charAt(0)}
-                </Avatar>
-              )}
-              <Box sx={{ flex: 1, textAlign: { xs: "center", md: "right" } }}>
-                <Typography variant="h5" fontWeight={800} color="primary.main">{profile.name}</Typography>
-                {profile.professional_title && (
-                  <Typography variant="body1" color="text.secondary" mt={0.5}>{profile.professional_title}</Typography>
-                )}
-                <Stack direction="row" spacing={1} justifyContent={{ xs: "center", md: "flex-start" }} flexWrap="wrap" useFlexGap sx={{ mt: 1.2 }}>
-                  {profile.specialty && (
-                    <Chip size="small" label={profile.specialty} sx={{ bgcolor: "#faeef1", color: "primary.main", fontWeight: 700 }} />
-                  )}
-                  {profile.degree && (
-                    <Chip size="small" label={profile.degree} variant="outlined" sx={{ fontWeight: 600 }} />
-                  )}
-                  {profile.province_name && (
-                    <Chip size="small" label={`${t("کلینیک رز")} — ${profile.province_name}`} variant="outlined" sx={{ fontWeight: 600 }} />
-                  )}
-                </Stack>
-                <Stack direction="row" spacing={1} alignItems="center" justifyContent={{ xs: "center", md: "flex-start" }} sx={{ mt: 1.4 }}>
-                  <Stars value={profile.rating_avg} />
-                  <Typography variant="body2" fontWeight={700}>
-                    {profile.rating_avg ? faNum(profile.rating_avg) : t("بدون امتیاز")}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    ({faNum(profile.review_count)} {t("نظر")})
-                  </Typography>
-                </Stack>
-              </Box>
-              <Box sx={{ textAlign: "center", flexShrink: 0 }}>
-                <Button variant="contained" size="large" sx={{ borderRadius: 99, px: 4, fontWeight: 800 }}
-                  onClick={() => document.getElementById("booking-panel")?.scrollIntoView({ behavior: "smooth" })}>
-                  {spc.bookBtn}
-                </Button>
-              </Box>
-            </Stack>
-          </Paper>
+          {/* ---------------- هدر پروفایل — قالب کارت مشاور (فاز ۱۲۸) ---------------- */}
+          <CounselorProfileCard
+            variant="profile"
+            name={profile.name}
+            photoUrl={profile.photo_url}
+            subtitle={profile.professional_title || undefined}
+            chips={[
+              ...(profile.specialty ? [profile.specialty] : []),
+              ...(profile.degree ? [profile.degree] : []),
+              ...(profile.province_name ? [`${t("کلینیک رز")} — ${profile.province_name}`] : []),
+            ]}
+            ratingNode={
+              <>
+                <Stars value={profile.rating_avg} />
+                <Typography variant="body2" fontWeight={700}>
+                  {profile.rating_avg ? faNum(profile.rating_avg) : t("بدون امتیاز")}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  ({faNum(profile.review_count)} {t("نظر")})
+                </Typography>
+              </>
+            }
+          >
+            <Button variant="contained" size="large" sx={{ borderRadius: 99, px: 4, fontWeight: 800, width: "fit-content", mx: "auto" }}
+              onClick={() => document.getElementById("booking-panel")?.scrollIntoView({ behavior: "smooth" })}>
+              {spc.bookBtn}
+            </Button>
+          </CounselorProfileCard>
 
           {error && <Alert severity="warning" sx={{ mb: 2, borderRadius: 2 }} onClose={() => setError(null)} role="alert">{error}</Alert>}
 

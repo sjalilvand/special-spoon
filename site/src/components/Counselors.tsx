@@ -1,5 +1,5 @@
 import {
-  Avatar, Box, Button, Chip, CircularProgress, Container, IconButton, Paper,
+  Box, Button, Chip, CircularProgress, Container, IconButton, Paper,
   Stack, Tooltip, Typography,
 } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
@@ -7,6 +7,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { fetchPublicCounselors } from "../api";
 import type { PublicCounselor } from "../api";
 import { useI18n, useSiteTexts } from "../i18n";
+import CounselorProfileCard from "./CounselorProfileCard";
 import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
 import {
@@ -55,81 +56,38 @@ function mixRose(t: number): string {
 function CounselorCard({ c }: { c: PublicCounselor }) {
   const { t } = useI18n();
   return (
-    <Paper
-      className="hover-lift card-shine"
-      elevation={0}
-      sx={{
-        borderRadius: "20px",
-        border: "1px solid #f3e2e7",
-        background: "linear-gradient(170deg,#ffffff 0%,#fbf3f5 100%)",
-        overflow: "hidden",
-        position: "relative",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      <Box sx={{ height: 5, background: "linear-gradient(90deg,#BE185D,#F472B6)" }} />
-      <Box sx={{ p: { xs: 2.2, md: 2.6 }, textAlign: "center", display: "flex", flexDirection: "column", flexGrow: 1 }}>
-        {c.photo_url ? (
-          <Box
-            component="img"
-            src={c.photo_url}
-            alt={c.name}
-            className="avatar-pulse"
-            sx={{
-              width: 96, height: 96, borderRadius: "50%", objectFit: "cover",
-              mx: "auto", mb: 1.5, border: "4px solid #fff",
-              boxShadow: "0 8px 22px rgba(190,24,93,.18)",
-            }}
-          />
-        ) : (
-          <Avatar
-            className="avatar-pulse"
-            sx={{
-              width: 96, height: 96, mx: "auto", mb: 1.5, fontSize: 36,
-              background: "linear-gradient(135deg,#BE185D,#831843)",
-              border: "4px solid #fff", boxShadow: "0 8px 22px rgba(190,24,93,.18)",
-            }}
-          >
-            {c.name.charAt(0)}
-          </Avatar>
-        )}
-        <Typography variant="h6" fontWeight={800} sx={{ fontSize: 17 }}>{c.name}</Typography>
-        {c.professional_title && (
-          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.4, fontSize: 13 }}>
-            {c.professional_title}
+    <CounselorProfileCard
+      className="hover-lift"
+      name={c.name}
+      photoUrl={c.photo_url}
+      subtitle={c.professional_title || undefined}
+      chips={[
+        ...(c.specialty ? [c.specialty] : []),
+        ...(c.branch_name ? [`📍 ${c.branch_name}`] : []),
+      ]}
+      ratingNode={
+        <>
+          <Stars value={c.rating_avg ?? null} />
+          <Typography variant="body2" fontWeight={700}>
+            {c.rating_avg ? faNum(c.rating_avg) : t("جدید")}
           </Typography>
-        )}
-        <Stack direction="row" spacing={0.8} justifyContent="center" flexWrap="wrap" useFlexGap sx={{ mt: 1.2 }}>
-          {c.specialty && (
-            <Chip size="small" label={c.specialty} sx={{ bgcolor: "#faeef1", color: "primary.main", fontWeight: 700, border: "1px solid #f0d9df", fontSize: 12 }} />
-          )}
-          {c.branch_name && (
-            <Chip size="small" label={`📍 ${c.branch_name}`} sx={{ bgcolor: "#f4f0f8", color: "secondary.main", fontWeight: 700, fontSize: 12 }} />
-          )}
-        </Stack>
-        <Stack sx={{ mt: "auto", pt: 1.6 }}>
-          <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="center">
-            <Stars value={c.rating_avg ?? null} />
-            <Typography variant="body2" fontWeight={700}>
-              {c.rating_avg ? faNum(c.rating_avg) : t("جدید")}
-            </Typography>
-            <Typography variant="caption" color="text.secondary">({faNum(c.review_count)} {t("نظر")})</Typography>
-          </Stack>
-          <Button
-            component={RouterLink}
-            to={`/specialist/${encodeURIComponent(c.id)}`}
-            variant="contained"
-            size="small"
-            className="shine-btn"
-            sx={{ mt: 1.6, borderRadius: 99, fontWeight: 800, px: 3 }}
-          >
-            {t("رزرو نوبت")}
-          </Button>
-        </Stack>
-      </Box>
-    </Paper>
+          <Typography variant="caption" color="text.secondary">
+            ({faNum(c.review_count)} {t("نظر")})
+          </Typography>
+        </>
+      }
+    >
+      <Button
+        component={RouterLink}
+        to={`/specialist/${encodeURIComponent(c.id)}`}
+        variant="contained"
+        size="small"
+        className="shine-btn"
+        sx={{ borderRadius: 99, fontWeight: 800, px: 3, width: "fit-content", mx: "auto" }}
+      >
+        {t("رزرو نوبت")}
+      </Button>
+    </CounselorProfileCard>
   );
 }
 

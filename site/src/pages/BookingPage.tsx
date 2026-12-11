@@ -7,7 +7,7 @@
 // نظرات) باز می‌شود. لینک‌های قدیمی /booking?counselor=<id> به پروفایل
 // منتقل می‌شوند (سازگاری با کارت‌های کلینیک و لینک‌های پخش‌شده).
 import {
-  Avatar, Box, Button, Card, CardContent, Chip, CircularProgress, Container,
+  Box, Button, CircularProgress, Container,
   FormControl, InputLabel, MenuItem, Select, Stack, Typography,
 } from "@mui/material";
 import { useI18n } from "../i18n";
@@ -16,6 +16,7 @@ import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-d
 import { fetchPublicCounselors } from "../api";
 import type { PublicCounselor } from "../api";
 import { applySeo } from "../seo";
+import CounselorProfileCard from "../components/CounselorProfileCard";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 
@@ -127,56 +128,18 @@ export default function BookingPage() {
             }}
           >
             {visibleCounselors.map((c) => (
-              <Card
+              <CounselorProfileCard
                 key={c.id}
                 className="hover-lift"
-                elevation={0}
-                sx={{
-                  borderRadius: "18px",
-                  border: "1px solid #f3e2e7",
-                  background: "linear-gradient(170deg,#ffffff 0%,#fbf3f5 100%)",
-                  overflow: "hidden",
-                  display: "flex",
-                  flexDirection: "column",
-                }}
-              >
-                <Box sx={{ height: 5, background: "linear-gradient(90deg,#BE185D,#F472B6)" }} />
-                <CardContent sx={{ textAlign: "center", p: 2.5, display: "flex", flexDirection: "column", flex: 1 }}>
-                  {c.photo_url ? (
-                    <Box
-                      component="img"
-                      src={c.photo_url}
-                      alt={c.name}
-                      sx={{
-                        width: 84, height: 84, borderRadius: "50%", objectFit: "cover",
-                        mx: "auto", mb: 1.2, border: "4px solid #fff",
-                        boxShadow: "0 8px 22px rgba(190,24,93,.18)",
-                      }}
-                    />
-                  ) : (
-                    <Avatar
-                      sx={{
-                        width: 84, height: 84, mx: "auto", mb: 1.2, fontSize: 34,
-                        background: "linear-gradient(135deg,#BE185D,#831843)",
-                        border: "4px solid #fff", boxShadow: "0 8px 22px rgba(190,24,93,.18)",
-                      }}
-                    >
-                      {c.name.charAt(0)}
-                    </Avatar>
-                  )}
-                  <Typography variant="h6" fontWeight={800}>{c.name}</Typography>
-                  {c.professional_title && (
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.4 }}>{c.professional_title}</Typography>
-                  )}
-                  <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
-                    {c.specialty && (
-                      <Chip size="small" label={c.specialty} sx={{ bgcolor: "#faeef1", color: "primary.main", fontWeight: 700, border: "1px solid #f0d9df" }} />
-                    )}
-                    {c.province_name && (
-                      <Chip size="small" variant="outlined" label={`${t("رز")} — ${c.province_name}`} sx={{ fontSize: 11.5 }} />
-                    )}
-                  </Stack>
-                  <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="center" sx={{ mt: 1.2 }}>
+                name={c.name}
+                photoUrl={c.photo_url}
+                subtitle={c.professional_title || undefined}
+                chips={[
+                  ...(c.specialty ? [c.specialty] : []),
+                  ...(c.province_name ? [`${t("رز")} — ${c.province_name}`] : []),
+                ]}
+                ratingNode={
+                  <>
                     <Stars value={c.rating_avg ?? null} />
                     <Typography variant="body2" fontWeight={700} color="text.primary">
                       {c.rating_avg ? faNum(c.rating_avg) : t("جدید")}
@@ -184,19 +147,19 @@ export default function BookingPage() {
                     <Typography variant="caption" color="text.secondary">
                       ({faNum(c.review_count)} {t("نظر")})
                     </Typography>
-                  </Stack>
-                  <Box sx={{ flex: 1 }} />
-                  <Button
-                    component={RouterLink}
-                    to={`/specialist/${encodeURIComponent(c.id)}`}
-                    variant="contained"
-                    size="small"
-                    sx={{ mt: 1.8, borderRadius: 99, fontWeight: 800, px: 3 }}
-                  >
-                    {t("رزرو نوبت")}
-                  </Button>
-                </CardContent>
-              </Card>
+                  </>
+                }
+              >
+                <Button
+                  component={RouterLink}
+                  to={`/specialist/${encodeURIComponent(c.id)}`}
+                  variant="contained"
+                  size="small"
+                  sx={{ borderRadius: 99, fontWeight: 800, px: 3, width: "fit-content", mx: "auto" }}
+                >
+                  {t("رزرو نوبت")}
+                </Button>
+              </CounselorProfileCard>
             ))}
           </Box>
         </Container>
