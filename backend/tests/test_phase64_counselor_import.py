@@ -282,3 +282,21 @@ def test_import_adopts_existing_user_without_counselor_profile(client, env):
     assert any(r_.code == "COUNSELOR" for r_ in u2.roles)
     # فقط یک حساب با این username
     assert db.query(User).filter(User.username == n1).count() == 1
+
+
+def test_import_code_authority_name_mismatch_is_warning(client, env):
+    """فاز ۱۲۴f — کد استان ملاک است؛ نام ناهمخوان فقط هشدار می‌گیرد، رد نمی‌شود."""
+    n = _nid("006712351")
+    row = _valid_row("006712351", "09121110051", code="08", prov_name="گیلان")
+    r = client.post(f"{API}/counselors/import", files={"file": ("f.xlsx", _xlsx([row]))},
+                    headers=_admin(client))
+    assert r.status_code == 200, r.text
+    out = r.json()
+    assert out["created"] == 1 and out["failed"] == 0, out
+    assert out["warning_count"] == 1
+    assert "کد استان (08)" in out["warnings"][0]["message"]
+    db = env["db"]
+    from app.models.people import Counselor
+    db.expire_all()
+    c = db.query(Counselor).filter(Counselor.national_id == n).one()
+    assert c.province_code == "08"  # کد ملاک شد، نه گیلان (۲۵)

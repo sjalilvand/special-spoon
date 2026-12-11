@@ -10,8 +10,10 @@
   ردیف به‌روزرسانی می‌شود (وگرنه ایجاد)؛
 - برای هر مشاورِ جدید یک حساب کاربری فعال ساخته می‌شود:
   نام کاربری = کد ملی، رمز عبور = شماره تماس (موبایل)، نقش = مشاور؛
-- «کد استانها» باید در جدول پایهٔ استان‌ها (کد رسمی ۰۱..۳۱) موجود باشد؛
-  اگر کد خالی باشد، نام استان به کد نگاشت می‌شود؛
+- «کد استانها» ملاک است و باید در جدول پایهٔ استان‌ها (کد رسمی ۰۱..۳۱)
+  موجود باشد؛ اگر کد خالی باشد، نام استان به کد نگاشت می‌شود؛ اگر نام
+  درج‌شده با کد همخوان نباشد، کد پذیرفته می‌شود و نام فقط هشدار می‌گیرد
+  (فاز ۱۲۴f)؛
 - هیچ فرمولی در فایل پذیرفته نمی‌شود؛ سقف ۵۰۰۰ ردیف و ۵ مگابایت.
 """
 import io
@@ -61,20 +63,20 @@ RULES = [
     "ستون‌های کد ملی، کد استان، شماره تماس و شبا باید قالب «متن» باشند تا صفر ابتدایی حفظ شود.",
     "کد ملی باید ۱۰ رقم و معتبر (رقم کنترل) باشد؛ کلید یکتایی ردیف‌ها همان کد ملی است.",
     "اگر مشاوری با کد ملی تکراری موجود باشد، اطلاعات او به‌روزرسانی می‌شود (ایجاد نشدن رکورد تکراری).",
-    "کد استان باید از جدول پایهٔ استان‌ها باشد (شیت راهنما)؛ اگر خالی باشد از ستون «استان» استفاده می‌شود.",
+    "کد استان ملاک است و باید از جدول پایهٔ استان‌ها باشد (شیت راهنما)؛ اگر خالی باشد از ستون «استان» استفاده می‌شود؛ اگر نام استان با کد همخوان نباشد، کد پذیرفته می‌شود (فقط هشدار).",
     "شماره تماس باید موبایل ۱۱ رقمی با ۰۹ باشد؛ برای مشاورِ جدید، نام کاربری حساب = کد ملی و رمز عبور اولیه = همین شماره تماس است.",
     "شماره شبا (در صورت درج) باید با IR شروع شود و ۲۶ نویسه باشد.",
     "در سلول‌ها فرمول ننویسید؛ حداکثر ۵۰۰۰ ردیف و ۵ مگابایت.",
 ]
 
 COLUMN_HELP: list[tuple[str, str, str]] = [
-    ("استان", "اختیاری", "نام استان — اگر «کد استانها» خالی باشد ملاک است"),
+    ("استان", "اختیاری", "نام استان — اگر «کد استانها» خالی باشد ملاک است؛ ناهمخوانی با کد فقط هشدار می‌گیرد"),
     ("نام و نام خانوادگی", "الزامی", "نام و نام خانوادگی مشاور؛ کلمهٔ اول = نام"),
     ("مدرک تحصیلی", "اختیاری", "مثال: کارشناسی ارشد روان‌شناسی بالینی"),
     ("پروانه اشتغال", "اختیاری", "شماره پروانهٔ اشتغال به کار - قالب متن"),
     ("رتبه حرفه ای", "اختیاری", "رتبهٔ حرفه‌ای نظام روان‌شناسی (یک/دو/سه)"),
     ("شماره قرارداد", "اختیاری", "شماره قرارداد همکاری - قالب متن"),
-    ("کد استانها", "شرطی", "کد رسمی استان ۰۱ تا ۳۱ (شیت راهنما)؛ حداقل این یا ستون «استان»"),
+    ("کد استانها", "شرطی", "ملاک؛ کد رسمی استان ۰۱ تا ۳۱ (شیت راهنما)؛ حداقل این یا ستون «استان»"),
     ("کد تفضیلی شخص", "اختیاری", "کد تفضیلی/داخلی شخص در شرکت"),
     ("شماره شباء بانکی", "اختیاری", "IR + ۲۴ رقم (مجموعاً ۲۶ نویسه)"),
     ("کد ملی", "الزامی و یکتا", "کد ملی ۱۰ رقمی معتبر - کلید یکتایی ردیف"),
@@ -263,6 +265,7 @@ def validate_and_upsert(db: Session, rows: list[dict], actor, upload_name: str |
     """اعتبارسنجی ردیف‌ها + ایجاد/به‌روزرسانی مشاور و حساب کاربری."""
     counselor_role = db.get(Role, "COUNSELOR")
     errors: list[dict] = []
+    warnings_out: list[dict] = []
     created = updated = failed = 0
     seen_nids: set[str] = set()
 
@@ -298,27 +301,34 @@ def validate_and_upsert(db: Session, rows: list[dict], actor, upload_name: str |
         if sheba_raw and not is_valid_sheba(sheba_raw):
             row_errors.append("شماره شبا معتبر نیست (IR + ۲۴ رقم)")
 
-        # استان
+        # استان — فاز ۱۲۴f: کد استان ملاک است (دستور کارفرما: «با توجه به کد
+        # استان هر کدام در استان خودش قرار بگیرد»)؛ اگر کد معتبر باشد، نامِ
+        # ناهمخوان فقط هشدار می‌گیرد و ردیف رد نمی‌شود.
         province_code = None
+        row_warnings: list[str] = []
         code_raw = normalize_province_code(v.get("کد استانها"))
         name_norm = _norm_province_name(v.get("استان") or "")
-        if code_raw is not None and code_raw not in provinces_cache:
-            row_errors.append(f"کد استان «{code_raw}» در جدول پایهٔ استان‌ها نیست (۰۱ تا ۳۱)")
-        if v.get("استان") and name_norm not in name_to_code:
-            row_errors.append(f"نام استان «{v.get('استان')}» در جدول پایه یافت نشد")
         if code_raw is None and not v.get("استان"):
             row_errors.append("کد استان یا نام استان باید درج شود")
-        if code_raw in provinces_cache and name_norm in name_to_code and name_to_code[name_norm] != code_raw:
-            row_errors.append(f"کد استان ({code_raw}) با نام استان درج‌شده همخوان نیست")
-        if code_raw in provinces_cache:
+        elif code_raw in provinces_cache:
             province_code = code_raw
+            if name_norm and name_norm in name_to_code and name_to_code[name_norm] != code_raw:
+                row_warnings.append(
+                    f"کد استان ({code_raw}) ملاک شد؛ نام درج‌شده «{v.get('استان')}» با آن همخوان نبود"
+                )
         elif name_norm in name_to_code:
             province_code = name_to_code[name_norm]
+        if code_raw is not None and code_raw not in provinces_cache:
+            row_errors.append(f"کد استان «{code_raw}» در جدول پایهٔ استان‌ها نیست (۰۱ تا ۳۱)")
+        if v.get("استان") and name_norm not in name_to_code and province_code is None:
+            row_errors.append(f"نام استان «{v.get('استان')}» در جدول پایه یافت نشد")
 
         if row_errors:
             failed += 1
             errors.append({"row": r, "message": "؛ ".join(row_errors)})
             continue
+        for w in row_warnings:
+            warnings_out.append({"row": r, "message": w})
 
         first_name, last_name = _split_name(full_name)
         degree = v.get("مدرک تحصیلی")
@@ -422,4 +432,6 @@ def validate_and_upsert(db: Session, rows: list[dict], actor, upload_name: str |
         "updated": updated,
         "failed": failed,
         "errors": errors[:MAX_LISTED_ERRORS],
+        "warning_count": len(warnings_out),
+        "warnings": warnings_out[:MAX_LISTED_ERRORS],
     }
