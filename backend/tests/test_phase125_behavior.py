@@ -159,3 +159,32 @@ def test_analytics_requires_staff_role(client, env):
                  "/analytics/counseling-evaluation"):
         assert client.get(f"{API}{path}", headers=h).status_code == 403, path
     assert client.get(f"{API}/analytics/behavior-dashboard").status_code == 401
+
+
+def test_menu_matrix_registers_new_menus(client, env):
+    """فاز ۱۲۵ — اصلاح «منو ظاهر نشد»: ناوبری پنل فقط کلیدهای موجود در ماتریس
+    منو را نشان می‌دهد؛ پس کلیدهای جدید باید در menu_permissions کاربران مجاز
+    (و کاتالوگ صفحهٔ «نقش‌ها و دسترسی‌ها») ثبت باشند."""
+    # مدیر سازمان: منوها باید در menu_permissions ظاهر شوند تا ناوبری نشانشان دهد
+    # (رفتارشناسی read: پروفایل رکوردی؛ ارزیابی مشاوره‌ها view: فقط تجمیعی)
+    h = bearer(login(client, "t_manager"))
+    me = client.get(f"{API}/auth/me", headers=h).json()
+    assert me["menu_permissions"].get("behavior-analytics") == "read"
+    assert me["menu_permissions"].get("counseling-evaluation") == "view"
+    # متقاضی: بدون ردیف ماتریس → منو پنهان (و API از قبل ۴۰۳ دارد)
+    ha = bearer(login(client, "t_appa"))
+    me_a = client.get(f"{API}/auth/me", headers=ha).json()
+    assert "behavior-analytics" not in me_a["menu_permissions"]
+    assert "counseling-evaluation" not in me_a["menu_permissions"]
+    # مدیر سامانه: ماتریس کامل — شامل کلیدهای جدید
+    hs = bearer(login(client, "t_admin"))
+    me_s = client.get(f"{API}/auth/me", headers=hs).json()
+    assert me_s["menu_permissions"].get("behavior-analytics") == "edit"
+    # کاتالوگ صفحهٔ «نقش‌ها و دسترسی‌ها» هر دو منو را دارد تا قابل واگذاری باشند
+    catalog = client.get(f"{API}/rbac/menu-catalog", headers=hs).json()
+    keys = {i["key"] for g in catalog["groups"] for i in g["items"]}
+    assert {"behavior-analytics", "counseling-evaluation"} <= keys
+    # ماتریس ذخیره‌شدهٔ سرپرست فنی هم شامل کلیدهاست (رفتارشناسی: read)
+    hr = bearer(login(client, "t_super"))
+    me_r = client.get(f"{API}/auth/me", headers=hr).json()
+    assert me_r["menu_permissions"].get("behavior-analytics") == "read"

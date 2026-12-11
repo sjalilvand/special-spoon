@@ -68,6 +68,15 @@ MENU_GROUPS: list[dict] = [
             MenuEntry(key="cartable", title="کارتابل من", path="/cartable", self_service=True),
             MenuEntry(key="admin-dashboard", title="داشبورد مدیر", path="/admin-dashboard",
                       prefixes=["/reports/admin-dashboard"]),
+            # فاز ۱۲۵ — تحلیل و رفتارشناسی متقاضیان + ارزیابی مشاوره‌ها؛
+            # اندپوینت‌های تحلیلی app/api/v1/analytics.py فقط GET هستند و
+            # سطح «دیدن» برای اجرا کافی است.
+            MenuEntry(key="behavior-analytics", title="رفتارشناسی متقاضیان",
+                      path="/behavior-analytics",
+                      prefixes=["/analytics/applicants", "/analytics/behavior-dashboard"]),
+            MenuEntry(key="counseling-evaluation", title="ارزیابی مشاوره‌ها",
+                      path="/counseling-evaluation",
+                      prefixes=["/analytics/counseling-evaluation"]),
             MenuEntry(key="report-builder", title="گزارش‌ساز و داشبورد", path="/report-builder",
                       prefixes=["/reports/query", "/reports/datasets"]),
             MenuEntry(key="dpo-report", title="گزارش انطباق DPO", path="/dpo-report",
@@ -334,6 +343,14 @@ MENU_SEED: list[tuple[str, str, str]] = [
     *(_seed(r, "dashboard", "view") for r in ALL_STAFF),
     *(_seed(r, "cartable", "edit") for r in ALL_STAFF),
     _seed("ORG_MANAGER", "admin-dashboard", "edit"),
+    # فاز ۱۲۵ — رفتارشناسی متقاضیان و ارزیابی مشاوره‌ها: گزارش تحلیلی؛
+    # «رفتارشناسی» read است چون پروفایل رکوردی هر متقاضی (مسیر UUID) سطح
+    # خواندن می‌خواهد؛ «ارزیابی مشاوره‌ها» فقط تجمیعی است → view کافی است.
+    # SYSTEM_ADMIN ردیف ندارد — bypass همیشگی، مثل بقیهٔ منوها
+    *(_seed(r, "behavior-analytics", "read")
+      for r in ("ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR")),
+    *(_seed(r, "counseling-evaluation", "view")
+      for r in ("ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR")),
     # فاز ۷۶: گزارش‌ساز و داشبوردساز — ابزار مدیریتی؛ مشاور عادی دادهٔ سازمان‌کل را نمی‌بیند
     # (نقاط پایانی آن GET هستند؛ سطح «دیدن» برای اجرای گزارش کافی است)
     *(_seed(r, "report-builder", "view")
