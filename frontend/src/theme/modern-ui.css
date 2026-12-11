@@ -375,3 +375,12 @@ body:has(input[type="password"]) .MuiTab-root.Mui-selected {
   color: #FFFFFF !important;
   background: rgba(255, 255, 255, 0.14) !important;
 }
+
+/* تضمین نمایش تقویم شمسی روی تمام دیالوگ‌ها و فرم‌ها */
+.rose-jalali-popup,
+.MuiPaper-root.rose-jalali-popup {
+  position: fixed !important;
+  z-index: 9999 !important;
+  background: #FFFFFF !important;
+  transform: none !important;
+}
