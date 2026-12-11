@@ -7,7 +7,7 @@ import { Link as RouterLink } from "react-router-dom";
 import { fetchPublicCounselors } from "../api";
 import type { PublicCounselor } from "../api";
 import { useI18n, useSiteTexts } from "../i18n";
-import CounselorProfileCard from "./CounselorProfileCard";
+import CounselorProfileCard, { counselorPhoto } from "./CounselorProfileCard";
 import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
 import {
@@ -59,7 +59,8 @@ function CounselorCard({ c }: { c: PublicCounselor }) {
     <CounselorProfileCard
       className="hover-lift"
       name={c.name}
-      photoUrl={c.photo_url}
+      photoUrl={counselorPhoto(c)}
+      avatarLetter={c.name.charAt(0)}
       subtitle={c.professional_title || undefined}
       chips={[
         ...(c.specialty ? [c.specialty] : []),

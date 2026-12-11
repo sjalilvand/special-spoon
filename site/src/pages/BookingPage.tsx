@@ -16,7 +16,7 @@ import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-d
 import { fetchPublicCounselors } from "../api";
 import type { PublicCounselor } from "../api";
 import { applySeo } from "../seo";
-import CounselorProfileCard from "../components/CounselorProfileCard";
+import CounselorProfileCard, { counselorPhoto } from "../components/CounselorProfileCard";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 
@@ -132,7 +132,8 @@ export default function BookingPage() {
                 key={c.id}
                 className="hover-lift"
                 name={c.name}
-                photoUrl={c.photo_url}
+                photoUrl={counselorPhoto(c)}
+                avatarLetter={c.name.charAt(0)}
                 subtitle={c.professional_title || undefined}
                 chips={[
                   ...(c.specialty ? [c.specialty] : []),

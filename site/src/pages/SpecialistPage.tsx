@@ -10,7 +10,7 @@ import {
   InputLabel, LinearProgress, Link, MenuItem, Paper, Select, Stack, TextField, Typography,
 } from "@mui/material";
 import { useI18n, useSiteTexts } from "../i18n";
-import CounselorProfileCard from "../components/CounselorProfileCard";
+import CounselorProfileCard, { counselorPhoto } from "../components/CounselorProfileCard";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applySeo } from "../seo";
@@ -398,7 +398,8 @@ export default function SpecialistPage() {
           <CounselorProfileCard
             variant="profile"
             name={profile.name}
-            photoUrl={profile.photo_url}
+            photoUrl={counselorPhoto(profile)}
+            avatarLetter={profile.name.charAt(0)}
             subtitle={profile.professional_title || undefined}
             chips={[
               ...(profile.specialty ? [profile.specialty] : []),
