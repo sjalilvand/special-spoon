@@ -73,6 +73,7 @@ import {
   submitFormResponse,
 } from "../api/forms";
 import FormRenderer, { validateFormValues, type FormValues } from "../components/FormRenderer";
+import ChatSummaryCard from "../components/ChatSummaryCard";
 import { formatJalaliDateTime } from "../utils/jalali";
 import { fetchOnlineSessions, type OnlineSession } from "../api/chat";
 import TimerRoundedIcon from "@mui/icons-material/TimerRounded";
@@ -1136,6 +1137,9 @@ export default function ChatPage() {
       </Box>
 
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+
+      {/* فاز ۱۲۶ — داشبورد چت بر پایهٔ نقش (شخصی/سازمان/سامانه) */}
+      <ChatSummaryCard />
 
       {/* فاز ۶۱: نوار وضعیت تماس تلفنی */}
       <CallBanner

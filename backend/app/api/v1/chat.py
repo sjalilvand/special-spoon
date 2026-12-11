@@ -26,7 +26,7 @@
 import asyncio
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import quote as url_quote
 
 from fastapi import (
@@ -34,7 +34,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, true
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
@@ -52,7 +52,7 @@ from app.models.chat import (
     Message,
     MessageKind,
 )
-from app.models.user import User, UserStatus
+from app.models.user import Role, User, UserStatus, user_roles_table
 from app.models.forms import FormTemplate  # فاز ۱۱۳ — لینک پرسشنامه در گفتگو
 from app.models.psych_test import PsychTest  # فاز ۱۱۳ — لینک آزمون در گفتگو
 from app.services import av_scan
@@ -1356,6 +1356,36 @@ async def mark_read(
 # ---------------------------------------------------------------------------
 # فهرست مخاطبین، جست‌وجو، حضور
 # ---------------------------------------------------------------------------
+# فاز ۱۲۶ — ایزولاسیون نقش‌محور چت
+# دایرهٔ دید کاربران در فهرست/جست‌وجوی چت بر پایهٔ نقش و سازمان بازیگر:
+# - SYSTEM_ADMIN: همهٔ حساب‌های فعال؛
+# - متقاضی: فقط حساب‌های ستادی (متقاضیان دیگر را نمی‌بیند)؛
+# - ستاد سازمانی: هم‌سازمانی‌ها + حساب‌های مرکزیِ بدون سازمان؛
+# - ستاد بدون سازمان: فقط حساب‌های مرکزیِ بدون سازمان.
+STAFF_ROLE_CODES = frozenset({
+    "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR",
+    "DPO", "ORG_OFFICER", "FINANCE_OFFICER",
+})
+
+
+def _visible_users_condition(actor: User):
+    """شرط SQL «کاربرانی که بازیگر مجاز به دیدنشان است» برای فهرست/جست‌وجو."""
+    roles = {r.code for r in actor.roles}
+    if "SYSTEM_ADMIN" in roles:
+        return true()
+    if roles == {"APPLICANT"}:
+        staff_exists = (
+            select(user_roles_table.c.user_id)
+            .select_from(user_roles_table.join(Role, Role.code == user_roles_table.c.role_code))
+            .where(user_roles_table.c.user_id == User.id, Role.code.in_(STAFF_ROLE_CODES))
+            .exists()
+        )
+        return staff_exists
+    if actor.organization_id is not None:
+        return or_(User.organization_id == actor.organization_id, User.organization_id.is_(None))
+    return User.organization_id.is_(None)
+
+
 @router.get("/directory")
 def chat_directory(
     search: str = "",
@@ -1363,7 +1393,8 @@ def chat_directory(
     actor: User = Depends(get_current_user),
 ) -> dict:
     """فهرست حساب‌های فعال برای شروع گفتگو/دعوت (بدون اطلاعات تماس خصوصی)."""
-    q = select(User).where(User.status == UserStatus.ACTIVE, User.id != actor.id)
+    q = select(User).where(User.status == UserStatus.ACTIVE, User.id != actor.id,
+                           _visible_users_condition(actor))
     if search.strip():
         like = f"%{search.strip()}%"
         q = q.where(or_(User.username.ilike(like), User.display_name.ilike(like)))
@@ -1403,6 +1434,7 @@ def search_chat(
         select(User).where(
             User.status == UserStatus.ACTIVE,
             User.id != actor.id,
+            _visible_users_condition(actor),
             or_(User.username.ilike(like), User.display_name.ilike(like)),
         ).limit(10)
     ).all()
@@ -1440,6 +1472,110 @@ def search_chat(
             for m in msgs
         ],
     }
+
+
+@router.get("/summary")
+def chat_summary(
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """فاز ۱۲۶ — داشبورد چت بر پایهٔ نقش: هر کس فقط آمار دایرهٔ خودش را می‌بیند.
+
+    - ``me`` برای همهٔ کاربران (گفتگوها و نخوانده‌های خود شخص)؛
+    - ``org`` فقط ORG_MANAGER دارای سازمان: آمار تجمیعی اعضای سازمانش؛
+    - ``system`` فقط SYSTEM_ADMIN: آمار کل سامانه؛
+    - محتوای پیام‌ها در هیچ سطحی برگردانده نمی‌شود — فقط شمارش تجمیعی.
+    """
+    now = datetime.now(timezone.utc)
+    roles = {r.code for r in actor.roles}
+
+    # ── آمارهٔ شخصی ──
+    my_rows = db.execute(
+        select(ConversationMember.conversation_id, ConversationMember.last_read_message_id)
+        .where(ConversationMember.user_id == actor.id)
+    ).all()
+    my_convs = [c for c, _lr in my_rows]
+    my_last_read = dict(my_rows)
+    messages_sent = db.scalar(
+        select(func.count(Message.id)).where(
+            Message.sender_id == actor.id, Message.is_deleted.is_(False))
+    ) or 0
+    unread_total = 0
+    unread_convs = 0
+    if my_convs:
+        read_ids = [v for v in my_last_read.values() if v]
+        read_at = dict(db.execute(
+            select(Message.id, Message.created_at).where(Message.id.in_(read_ids))
+        ).all()) if read_ids else {}
+        seen: dict[uuid.UUID, bool] = {}
+        for conv_id, last_read_id in my_rows:
+            cut = read_at.get(last_read_id) if last_read_id else None
+            q = select(func.count(Message.id)).where(
+                Message.conversation_id == conv_id,
+                Message.is_deleted.is_(False),
+                or_(Message.sender_id.is_(None), Message.sender_id != actor.id),
+            )
+            if cut is not None:
+                q = q.where(Message.created_at > cut)
+            n = db.scalar(q) or 0
+            if n:
+                unread_total += n
+                seen[conv_id] = True
+        unread_convs = len(seen)
+    me = {
+        "conversations": len(my_convs),
+        "messages_sent": messages_sent,
+        "unread_total": unread_total,
+        "unread_conversations": unread_convs,
+    }
+
+    # ── آمار سازمانی (فقط مدیر سازمانِ دارای سازمان) ──
+    org = None
+    if "ORG_MANAGER" in roles and actor.organization_id is not None:
+        online = manager.online_ids()
+        day_ago = now - timedelta(hours=24)
+        week_ago = now - timedelta(days=7)
+        org_ids = db.scalars(select(User.id).where(
+            User.organization_id == actor.organization_id, User.status == UserStatus.ACTIVE
+        )).all()
+        msgs_24h = db.scalar(
+            select(func.count(Message.id))
+            .join(User, User.id == Message.sender_id)
+            .where(User.organization_id == actor.organization_id,
+                   Message.is_deleted.is_(False), Message.created_at >= day_ago)
+        ) or 0
+        active_convs = 0
+        if org_ids:
+            active_convs = db.scalar(
+                select(func.count(func.distinct(ConversationMember.conversation_id)))
+                .select_from(Conversation)
+                .join(ConversationMember, ConversationMember.conversation_id == Conversation.id)
+                .where(ConversationMember.user_id.in_(org_ids),
+                       Conversation.last_message_at >= week_ago)
+            ) or 0
+        org = {
+            "organization_id": str(actor.organization_id),
+            "members_active": len(org_ids),
+            "members_online": len([i for i in org_ids if i in online]),
+            "messages_24h": msgs_24h,
+            "conversations_active_7d": active_convs,
+        }
+
+    # ── آمار کل سامانه (فقط مدیر سامانه) ──
+    system = None
+    if "SYSTEM_ADMIN" in roles:
+        online = manager.online_ids()
+        day_ago = now - timedelta(hours=24)
+        system = {
+            "users_active": db.scalar(
+                select(func.count(User.id)).where(User.status == UserStatus.ACTIVE)) or 0,
+            "online_now": len(online),
+            "messages_24h": db.scalar(select(func.count(Message.id)).where(
+                Message.is_deleted.is_(False), Message.created_at >= day_ago)) or 0,
+            "conversations_total": db.scalar(select(func.count(Conversation.id))) or 0,
+        }
+
+    return {"me": me, "org": org, "system": system, "generated_at": now.isoformat()}
 
 
 @router.get("/presence")

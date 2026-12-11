@@ -134,6 +134,35 @@ export async function fetchConversations(): Promise<Conversation[]> {
   return res.data.items;
 }
 
+/** فاز ۱۲۶ — داشبورد چت بر پایهٔ نقش (me/org/system) */
+export interface ChatSummary {
+  me: {
+    conversations: number;
+    messages_sent: number;
+    unread_total: number;
+    unread_conversations: number;
+  };
+  org: {
+    organization_id: string;
+    members_active: number;
+    members_online: number;
+    messages_24h: number;
+    conversations_active_7d: number;
+  } | null;
+  system: {
+    users_active: number;
+    online_now: number;
+    messages_24h: number;
+    conversations_total: number;
+  } | null;
+  generated_at: string;
+}
+
+export async function fetchChatSummary(): Promise<ChatSummary> {
+  const res = await apiClient.get<ChatSummary>("/chat/summary");
+  return res.data;
+}
+
 export async function startConversation(peerId: string): Promise<Conversation> {
   const res = await apiClient.post<Conversation>("/chat/conversations", { peer_id: peerId });
   return res.data;

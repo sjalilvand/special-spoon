@@ -7,6 +7,7 @@ import { useAuth } from "../auth/AuthContext";
 import { errDetail } from "../api/client";
 import { requestOtp } from "../api/auth";
 import type { OtpRequestResponse } from "../api/auth";
+import { useI18n } from "../i18n";
 import Hero3DScene from "../components/ui3d/Hero3DScene";
 
 // ورود یکپارچه (SSO) با رز هاب — Rose Hub
@@ -32,6 +33,7 @@ type LoginMode = "password" | "otp";
 
 export default function LoginPage() {
   const { login, loginOtp } = useAuth();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [mode, setMode] = useState<LoginMode>("password");
   const [username, setUsername] = useState("");
@@ -112,7 +114,7 @@ export default function LoginPage() {
             رز دکتر
           </Typography>
           <Typography variant="body2" color="text.secondary" gutterBottom>
-            ورود به سامانه مشاوره روان‌شناختی سازمانی
+            {t("login.subtitle")}
           </Typography>
           {error && (
             <Alert severity="error" sx={{ mt: 2 }}>
@@ -125,29 +127,29 @@ export default function LoginPage() {
             variant="fullWidth"
             sx={{ mt: 2 }}
           >
-            <Tab value="password" label="نام کاربری و رمز عبور" />
-            <Tab value="otp" label="کد پیامکی" />
+            <Tab value="password" label={t("login.tabPassword")} />
+            <Tab value="otp" label={t("login.tabOtp")} />
           </Tabs>
 
           {mode === "password" && (
             <form onSubmit={onSubmit}>
               <Stack spacing={2} mt={2}>
                 <TextField
-                  label="نام کاربری (کد ملی)"
+                  label={t("login.username")}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   autoFocus
                   required
                 />
                 <TextField
-                  label="رمز عبور"
+                  label={t("login.password")}
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
                 <Button type="submit" variant="contained" disabled={busy}>
-                  {busy ? "در حال ورود…" : "ورود"}
+                  {busy ? t("login.loading") : t("login.submit")}
                 </Button>
               </Stack>
             </form>
@@ -158,7 +160,7 @@ export default function LoginPage() {
               <Stack spacing={2} mt={2}>
                 <Stack direction="row" spacing={1} alignItems="flex-start">
                   <TextField
-                    label="شماره موبایل"
+                    label={t("login.mobile")}
                     placeholder="09121234567"
                     value={mobile}
                     onChange={(e) => setMobile(e.target.value)}
@@ -167,7 +169,7 @@ export default function LoginPage() {
                     fullWidth
                   />
                   <Button variant="outlined" onClick={sendCode} disabled={otpBusy || mobile.trim().length < 10} sx={{ mt: 0.5, whiteSpace: "nowrap" }}>
-                    ارسال کد
+                    {t("login.sendCode")}
                   </Button>
                 </Stack>
                 {otpSent && otpInfo?.dev_code && (
@@ -181,7 +183,7 @@ export default function LoginPage() {
                 )}
                 {otpSent && (
                   <TextField
-                    label="کد یک‌بارمصرف"
+                    label={t("login.otpCode")}
                     value={code}
                     onChange={(e) => setCode(e.target.value)}
                     slotProps={{ htmlInput: { dir: "ltr", maxLength: 8 } }}
@@ -190,7 +192,7 @@ export default function LoginPage() {
                   />
                 )}
                 <Button type="submit" variant="contained" disabled={otpBusy || !otpSent || code.trim().length < 4}>
-                  {otpBusy ? "در حال بررسی…" : "ورود با کد"}
+                  {otpBusy ? t("login.verifying") : t("login.submitOtp")}
                 </Button>
               </Stack>
             </form>

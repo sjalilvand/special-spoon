@@ -45,6 +45,11 @@ import { useAuth } from "../auth/AuthContext";
 import { errDetail } from "../api/client";
 import { fetchMyChatProfile, updateMyProfile } from "../api/chat";
 import NotificationBell from "./NotificationBell";
+import AccessibilityPanel from "./AccessibilityPanel";
+import { LANGS, useI18n } from "../i18n";
+import { useA11y } from "../accessibility";
+import LanguageRoundedIcon from "@mui/icons-material/LanguageRounded";
+import AccessibilityNewRoundedIcon from "@mui/icons-material/AccessibilityNewRounded";
 
 const VerifiedUserIconSafe = VerifiedUser;
 const BrandIcon = Psychology;
@@ -145,10 +150,25 @@ export const NAV_GROUPS: NavGroup[] = [
   },
 ];
 
-function useNavVisibility(has: (rs: Roles) => boolean, menuPerms: Record<string, string> | null) {
+// فاز ۱۲۶ — ترجمهٔ عنوان گروه‌های منو بر پایهٔ برچسب فارسیِ مبدأ
+const GROUP_TITLE_KEYS: Record<string, string> = {
+  "میز کار": "group.workdesk",
+  "پرونده و درمان": "group.cases-group",
+  "پذیرش و مشتریان": "group.intake",
+  "محتوا و آموزش": "group.content",
+  "مالی": "group.finance",
+  "سازمان و منابع": "group.org",
+  "سامانه و پشتیبانی": "group.system",
+};
+
+function useNavVisibility(has: (rs: Roles) => boolean, menuPerms: Record<string, string> | null,
+                          t: (key: string) => string, tMenu: (label: string, menuKey?: string) => string) {
   return NAV_GROUPS.map((g) => ({
     ...g,
-    items: g.items.filter((it) => menuPerms ? (it.menuKey ? menuPerms[it.menuKey] !== undefined : true) : (it.roles.includes("*") || has(it.roles))),
+    label: t(GROUP_TITLE_KEYS[g.label] ?? g.label),
+    items: g.items
+      .filter((it) => menuPerms ? (it.menuKey ? menuPerms[it.menuKey] !== undefined : true) : (it.roles.includes("*") || has(it.roles)))
+      .map((it) => ({ ...it, label: tMenu(it.label, it.menuKey) })),
   })).filter((g) => g.items.length > 0);
 }
 
@@ -166,7 +186,9 @@ export default function Layout({ children }: { children: ReactNode }) {
   const roles = user?.roles ?? [];
   const has = (rs: Roles) => rs.some((r) => roles.includes(r));
   const menuPerms = user?.menu_permissions ?? null;
-  const visibleGroups = useNavVisibility(has, menuPerms);
+  const { t, tMenu, lang, setLang } = useI18n();
+  const { openPanel: openA11yPanel } = useA11y();
+  const visibleGroups = useNavVisibility(has, menuPerms, t, tMenu);
   const isApplicant = has(["APPLICANT"]);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -174,6 +196,7 @@ export default function Layout({ children }: { children: ReactNode }) {
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
   const [userMenuAnchor, setUserMenuAnchor] = useState<null | HTMLElement>(null);
   const [profileDialogOpen, setProfileDialogOpen] = useState(false);
+  const [langAnchor, setLangAnchor] = useState<null | HTMLElement>(null);
 
   useEffect(() => {
     const activeGrp = visibleGroups.find((g) =>
@@ -336,6 +359,31 @@ export default function Layout({ children }: { children: ReactNode }) {
 
             <Box flexGrow={1} />
 
+            {/* فاز ۱۲۶ — زبان رابط کاربری */}
+            <Tooltip title={t("header.language")}>
+              <IconButton color="inherit" size="small" onClick={(e) => setLangAnchor(e.currentTarget)}
+                aria-label={t("header.language")}>
+                <LanguageRoundedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+            <Menu anchorEl={langAnchor} open={Boolean(langAnchor)} onClose={() => setLangAnchor(null)}
+              PaperProps={{ sx: { mt: 1, minWidth: 160, borderRadius: "14px", p: 0.5 } }}>
+              {LANGS.map((l) => (
+                <MenuItem key={l.code} selected={lang === l.code} onClick={() => { setLang(l.code); setLangAnchor(null); }}
+                  sx={{ borderRadius: "10px", fontWeight: lang === l.code ? 800 : 600 }}>
+                  {l.label}
+                </MenuItem>
+              ))}
+            </Menu>
+
+            {/* فاز ۱۲۶ — پنل شخصی‌سازی و توان‌خواهی */}
+            <Tooltip title={t("header.accessibility")}>
+              <IconButton color="inherit" size="small" onClick={openA11yPanel}
+                aria-label={t("header.accessibility")}>
+                <AccessibilityNewRoundedIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+
             <NotificationBell />
             <Tooltip title="اعلان‌ها">
               <IconButton color="inherit" size="small" onClick={() => navigate("/notifications")}>
@@ -423,6 +471,7 @@ export default function Layout({ children }: { children: ReactNode }) {
           </DialogActions>
         </form>
       </Dialog>
+      <AccessibilityPanel />
     </Box>
   );
 }
