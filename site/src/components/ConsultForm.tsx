@@ -6,9 +6,10 @@ import DatePicker from "react-multi-date-picker";
 import persian from "react-date-object/calendars/persian";
 import persian_fa from "react-date-object/locales/persian_fa";
 import { postConsultation } from "../api";
-import { texts } from "../content/texts";
+import { useI18n, useSiteTexts } from "../i18n";
 
-const SOURCES = ["جست‌وجوی اینترنتی", "معرفی آشنایان", "شبکه‌های اجتماعی", "تابلو/محل", "سایر"];
+const SOURCES_KEY = ["جست‌وجوی اینترنتی", "معرفی آشنایان", "شبکه‌های اجتماعی", "تابلو/محل", "سایر"];
+  const SOURCES = SOURCES_KEY;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function safeJalaliToIso(d: any): string | undefined {
@@ -27,6 +28,8 @@ function safeJalaliToIso(d: any): string | undefined {
 }
 
 export default function ConsultForm() {
+  const { t } = useI18n();
+  const tx = useSiteTexts();
   const [fullName, setFullName] = useState("");
   const [mobile, setMobile] = useState("");
   const [topic, setTopic] = useState("");
@@ -61,7 +64,7 @@ export default function ConsultForm() {
       setDone(true);
       setTrackingCode(result.request_id ?? null);
     } catch (err) {
-      setError((err as Error).message || "خطا در ارسال");
+      setError((err as Error).message || t("خطا در ارسال"));
     } finally {
       setBusy(false);
     }
@@ -71,19 +74,19 @@ export default function ConsultForm() {
     <Box sx={{ background: "linear-gradient(180deg,#fbf7f4 0%,#faf1f4 100%)", py: 8 }}>
       <Container id="consult">
         <Typography variant="h4" fontWeight={800} color="primary.main" textAlign="center">
-          {texts.consultTitle}
+          {tx.texts.consultTitle}
         </Typography>
         <Typography variant="body1" color="text.secondary" textAlign="center" mb={4}>
-          {texts.consultSub}
+          {tx.texts.consultSub}
         </Typography>
 
         {done ? (
           <Paper sx={{ p: 4, maxWidth: 640, mx: "auto", textAlign: "center" }}>
             <Alert severity="success">
-              درخواست شما ثبت شد. کارشناسان پذیرش در اولین فرصت با شما تماس می‌گیرند.
+              {t("درخواست شما ثبت شد. کارشناسان پذیرش در اولین فرصت با شما تماس می‌گیرند.")}
               {trackingCode && (
                 <Typography variant="body2" sx={{ mt: 1, fontWeight: 800 }}>
-                  کد رهگیری شما: {trackingCode}
+                  {t("کد رهگیری شما")}: {trackingCode}
                 </Typography>
               )}
             </Alert>
@@ -99,14 +102,14 @@ export default function ConsultForm() {
               <Stack spacing={2.5}>
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={2.5}>
                   <TextField
-                    label="نام و نام خانوادگی *"
+                    label={t("نام و نام خانوادگی *")}
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     required
                     fullWidth
                   />
                   <TextField
-                    label="شماره موبایل * (مثال: 09121234567)"
+                    label={t("شماره موبایل * (مثال: 09121234567)")}
                     value={mobile}
                     onChange={(e) => setMobile(e.target.value)}
                     required
@@ -116,39 +119,39 @@ export default function ConsultForm() {
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={2.5}>
                   <TextField
                     select
-                    label="موضوع درخواست *"
+                    label={t("موضوع درخواست *")}
                     value={topic}
                     onChange={(e) => setTopic(e.target.value)}
                     required
                     fullWidth
                   >
-                    {texts.topics.map((t) => (
+                    {tx.texts.topics.map((t) => (
                       <MenuItem key={t} value={t}>{t}</MenuItem>
                     ))}
                   </TextField>
-                  <TextField select label="بازه زمانی ترجیحی" value={slot} onChange={(e) => setSlot(e.target.value)} fullWidth>
-                    {texts.slots.map((s) => (
-                      <MenuItem key={s} value={s}>{s}</MenuItem>
+                  <TextField select label={t("بازه زمانی ترجیحی")} value={slot} onChange={(e) => setSlot(e.target.value)} fullWidth>
+                    {tx.texts.slots.map((s) => (
+                      <MenuItem key={s} value={s}>{t(s)}</MenuItem>
                     ))}
                   </TextField>
                 </Stack>
                 <Stack direction={{ xs: "column", sm: "row" }} spacing={2.5}>
                   <TextField
-                    label="شهر (اختیاری)"
+                    label={t("شهر (اختیاری)")}
                     value={city}
                     onChange={(e) => setCity(e.target.value)}
                     fullWidth
                   />
-                  <TextField select label="نحوه آشنایی با ما (اختیاری)" value={source} onChange={(e) => setSource(e.target.value)} fullWidth>
+                  <TextField select label={t("نحوه آشنایی با ما (اختیاری)")} value={source} onChange={(e) => setSource(e.target.value)} fullWidth>
                     <MenuItem value="">—</MenuItem>
                     {SOURCES.map((s) => (
-                      <MenuItem key={s} value={s}>{s}</MenuItem>
+                      <MenuItem key={s} value={s}>{t(s)}</MenuItem>
                     ))}
                   </TextField>
                 </Stack>
                 <Box>
                   <Typography variant="caption" color="text.secondary">
-                    تاریخ ترجیحی تماس (تقویم شمسی)
+                    {t("تاریخ ترجیحی تماس (تقویم شمسی)")}
                   </Typography>
                   <DatePicker
                     value={dateVal}
@@ -156,11 +159,11 @@ export default function ConsultForm() {
                     calendar={persian}
                     locale={persian_fa}
                     containerStyle={{ width: "100%" }}
-                    placeholder="انتخاب تاریخ (کلیک = تقویم شمسی)"
+                    placeholder={t("انتخاب تاریخ (کلیک = تقویم شمسی)")}
                   />
                 </Box>
                 <TextField
-                  label="توضیح کوتاه (اختیاری)"
+                  label={t("توضیح کوتاه (اختیاری)")}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   multiline
@@ -169,13 +172,13 @@ export default function ConsultForm() {
                 />
                 {/* ضدربات: کاربر واقعی این فیلد را نمی‌بیند */}
                 <TextField
-                  label="وب‌سایت"
+                  label={t("وب‌سایت")}
                   value={honeypot}
                   onChange={(e) => setHoneypot(e.target.value)}
                   sx={{ display: "none" }}
                 />
                 <Button type="submit" variant="contained" size="large" disabled={busy}>
-                  {busy ? "در حال ارسال…" : "ارسال درخواست مشاوره"}
+                  {busy ? t("در حال ارسال…") : t("ارسال درخواست مشاوره")}
                 </Button>
               </Stack>
             </form>

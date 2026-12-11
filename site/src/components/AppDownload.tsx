@@ -1,14 +1,16 @@
 import { Box, Button, Container, Paper, Stack, Typography } from "@mui/material";
 import SectionTitle from "./SectionTitle";
-import { texts } from "../content/texts";
+import { useI18n, useSiteTexts } from "../i18n";
 
 /** فاز ۶۸ - بخش دانلود اپلیکیشن اندروید رز دکتر با QR روی صفحهٔ اصلی */
 export default function AppDownload() {
-  const t = texts.appDownload;
+  const { t } = useI18n();
+  const { texts } = useSiteTexts();
+  const appdl = texts.appDownload;
   return (
     <Box sx={{ py: { xs: 6, md: 9 }, background: "linear-gradient(180deg,#faf5f6 0%,#ffffff 100%)" }}>
       <Container maxWidth="lg">
-        <SectionTitle label={t.label} title={t.title} sub={t.sub} />
+        <SectionTitle label={appdl.label} title={appdl.title} sub={appdl.sub} />
         <Box
           sx={{
             display: "grid",
@@ -30,7 +32,7 @@ export default function AppDownload() {
             }}
           >
             <Stack spacing={1.5}>
-              {t.points.map((p) => (
+              {appdl.points.map((p) => (
                 <Stack key={p} direction="row" spacing={1.4} alignItems="center">
                   <Box sx={{ width: 9, height: 9, borderRadius: "50%", bgcolor: "primary.main", flexShrink: 0 }} />
                   <Typography variant="body1" sx={{ lineHeight: 1.9 }}>{p}</Typography>
@@ -45,7 +47,7 @@ export default function AppDownload() {
                 size="large"
                 sx={{ bgcolor: "primary.main", color: "#fff", fontWeight: 800, px: 3.4, "&:hover": { bgcolor: "primary.dark" } }}
               >
-                {t.download}
+                {appdl.download}
               </Button>
               <Button
                 href="/booking"
@@ -53,11 +55,11 @@ export default function AppDownload() {
                 variant="outlined"
                 sx={{ px: 3.2, color: "primary.main", borderColor: "#e5c3cc", "&:hover": { borderColor: "primary.main", bgcolor: "#fdf1f4" } }}
               >
-                رزرو نوبت آنلاین
+                {t("رزرو نوبت آنلاین")}
               </Button>
             </Stack>
             <Typography variant="caption" color="text.secondary" sx={{ mt: 2, display: "block", lineHeight: 2 }}>
-              {t.installNote}
+              {appdl.installNote}
             </Typography>
           </Paper>
           <Paper
@@ -77,11 +79,11 @@ export default function AppDownload() {
             <Box
               component="img"
               src="/app/qr.svg"
-              alt={t.qrHint}
+              alt={appdl.qrHint}
               sx={{ width: { xs: 180, md: 215 }, height: "auto", borderRadius: "12px", border: "1px solid #f0dfe4" }}
             />
-            <Typography variant="body2" fontWeight={800}>{t.qrHint}</Typography>
-            <Typography variant="caption" color="text.secondary">{t.qrSub}</Typography>
+            <Typography variant="body2" fontWeight={800}>{appdl.qrHint}</Typography>
+            <Typography variant="caption" color="text.secondary">{appdl.qrSub}</Typography>
           </Paper>
         </Box>
       </Container>

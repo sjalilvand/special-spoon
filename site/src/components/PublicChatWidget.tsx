@@ -2,6 +2,7 @@ import {
   Box, Button, Chip, Fab, IconButton, InputBase, Paper, Stack,
   TextField, Tooltip, Typography,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 // ---------------------------------------------------------------------------
@@ -80,6 +81,7 @@ function SendIcon() {
 }
 
 export default function PublicChatWidget() {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [session, setSession] = useState<SessionInfo | null>(null);
@@ -116,7 +118,7 @@ export default function PublicChatWidget() {
           visitor_name: loadStoredName() || undefined,
         }),
       });
-      if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail || "خطا در شروع گفتگو");
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.detail || t("خطا در شروع گفتگو"));
       const d = await r.json();
       setSession(d.session);
       setMessages(d.messages || []);
@@ -127,12 +129,12 @@ export default function PublicChatWidget() {
           id: "welcome",
           role: "assistant",
           content:
-            "سلام! به رز دکتر خوش آمدید. من دستیار آنلاین هستم؛ دربارهٔ نوبت‌دهی، مشاوران، خدمات و قیمت‌ها یا ورود به سامانه می‌توانم راهنمایی کنم.",
+            t("سلام! به رز دکتر خوش آمدید. من دستیار آنلاین هستم؛ دربارهٔ نوبت‌دهی، مشاوران، خدمات و قیمت‌ها یا ورود به سامانه می‌توانم راهنمایی کنم."),
           quick_replies: [
-            "می‌خواهم نوبت رزرو کنم",
-            "مشاوران شما چه کسانی هستند؟",
-            "خدمات و قیمت‌ها",
-            "چطور وارد سامانه شوم؟",
+            t("می‌خواهم نوبت رزرو کنم"),
+            t("مشاوران شما چه کسانی هستند؟"),
+            t("خدمات و قیمت‌ها"),
+            t("چطور وارد سامانه شوم؟"),
           ],
         }]);
       }
@@ -205,7 +207,7 @@ export default function PublicChatWidget() {
       });
       if (!r.ok) {
         const d = await r.json().catch(() => null);
-        throw new Error(d?.detail || "ارسال پیام ممکن نشد؛ لطفاً چند لحظه بعد دوباره تلاش کنید.");
+        throw new Error(d?.detail || t("ارسال پیام ممکن نشد؛ لطفاً چند لحظه بعد دوباره تلاش کنید."));
       }
       const d = await r.json();
       // فاز ۵۶: وقتی اپراتور پذیرش در گفتگو فعال است، دستیار خودکار پاسخ نمی‌دهد
@@ -218,7 +220,7 @@ export default function PublicChatWidget() {
       const msg = (err as Error).message;
       setError(
         msg === "Failed to fetch"
-          ? "ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید."
+          ? t("ارتباط با سرور برقرار نشد؛ اتصال اینترنت را بررسی کنید و دوباره تلاش کنید.")
           : msg,
       );
     } finally {
@@ -235,7 +237,7 @@ export default function PublicChatWidget() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ rating, comment: ratingComment.trim() || undefined }),
       });
-      if (!r.ok) throw new Error("خطا در ثبت نظر");
+      if (!r.ok) throw new Error(t("خطا در ثبت نظر"));
       setRated(true);
     } catch (err) {
       setError((err as Error).message);
@@ -271,14 +273,14 @@ export default function PublicChatWidget() {
         {open ? (
           <IconButton
             onClick={() => setOpen(false)}
-            aria-label="بستن گفتگو"
+            aria-label={t("بستن گفتگو")}
             sx={{ bgcolor: "primary.main", color: "#fff", "&:hover": { bgcolor: "primary.dark" }, width: 52, height: 52, boxShadow: 4 }}
           >
             <Box component="span" sx={{ fontSize: 22, lineHeight: 1 }}>✕</Box>
           </IconButton>
         ) : (
-          <Tooltip title="گفتگوی آنلاین با ما" placement="top">
-            <Fab color="primary" onClick={handleOpen} aria-label="باز کردن گفتگوی آنلاین"
+          <Tooltip title={t("گفتگوی آنلاین با ما")} placement="top">
+            <Fab color="primary" onClick={handleOpen} aria-label={t("باز کردن گفتگوی آنلاین")}
               sx={{ width: 56, height: 56, boxShadow: 4 }}>
               <ChatBubbleIcon />
             </Fab>
@@ -298,7 +300,7 @@ export default function PublicChatWidget() {
             overflow: "hidden", borderRadius: 3, border: "1px solid #f3dce2",
           }}
           role="dialog"
-          aria-label="گفتگوی آنلاین"
+          aria-label={t("گفتگوی آنلاین")}
         >
           {/* سرصفحه */}
           <Box sx={{ background: "linear-gradient(90deg,#831843,#BE185D 55%,#1E40AF)", color: "#fff", px: 2, py: 1.5 }}>
@@ -306,24 +308,24 @@ export default function PublicChatWidget() {
               <Stack direction="row" spacing={1} alignItems="center">
                 <Box component="span" sx={{ width: 9, height: 9, borderRadius: "50%", bgcolor: "#7CFC9B", display: "inline-block", boxShadow: "0 0 6px #7CFC9B" }} />
                 <Box>
-                  <Typography sx={{ fontWeight: 800, fontSize: 15 }}>گفتگوی آنلاین رز دکتر</Typography>
+                  <Typography sx={{ fontWeight: 800, fontSize: 15 }}>{t("گفتگوی آنلاین رز دکتر")}</Typography>
                   <Typography sx={{ fontSize: 11.5, opacity: 0.85 }}>
                     {session?.is_registered
-                      ? `کاربر: ${session.display_name}`
+                      ? `${t("کاربر")}: ${session.display_name}`
                       : visitorName
-                        ? `مهمان: ${visitorName}`
-                        : "پاسخ‌گویی فوری — همه‌روزه"}
+                        ? `${t("مهمان")}: ${visitorName}`
+                        : t("پاسخ‌گویی فوری — همه‌روزه")}
                   </Typography>
                 </Box>
               </Stack>
               <Stack direction="row" spacing={0.5} alignItems="center">
                 {/* فاز ۶۲: گفتگوی جدید همیشه در دسترس سرصفحه */}
-                <Tooltip title="گفتگوی جدید" placement="bottom">
+                <Tooltip title={t("گفتگوی جدید")} placement="bottom">
                   <IconButton
                     size="small"
                     onClick={startNewChat}
                     disabled={opening || (!session && messages.length === 0)}
-                    aria-label="شروع گفتگوی جدید"
+                    aria-label={t("شروع گفتگوی جدید")}
                     sx={{ color: "#fff", opacity: 0.9 }}
                   >
                     <Box component="span" sx={{ fontSize: 15, lineHeight: 1, fontWeight: 800 }}>＋</Box>
@@ -331,7 +333,7 @@ export default function PublicChatWidget() {
                 </Tooltip>
                 {!session?.is_registered && (
                   <IconButton size="small" onClick={() => setShowNameField((v) => !v)}
-                    aria-label="معرفی خودم" sx={{ color: "#fff", opacity: 0.9 }}>
+                    aria-label={t("معرفی خودم")} sx={{ color: "#fff", opacity: 0.9 }}>
                     <Box component="span" sx={{ fontSize: 15, fontWeight: 800 }}>✎</Box>
                   </IconButton>
                 )}
@@ -344,15 +346,15 @@ export default function PublicChatWidget() {
             <Box sx={{ px: 2, pt: 1.5, bgcolor: "#fdf6f7" }}>
               <Stack direction="row" spacing={1}>
                 <TextField
-                  size="small" fullWidth label="نام شما (اختیاری)" value={nameDraft}
+                  size="small" fullWidth label={t("نام شما (اختیاری)")} value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
                   onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); saveName(); } }}
                   inputProps={{ maxLength: 100 }}
                 />
-                <Button variant="contained" onClick={saveName} sx={{ whiteSpace: "nowrap" }}>ثبت</Button>
+                <Button variant="contained" onClick={saveName} sx={{ whiteSpace: "nowrap" }}>{t("ثبت")}</Button>
               </Stack>
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 0.5 }}>
-                گفتگوی شما برای همین مرورگر ذخیره می‌شود؛ اگر وارد سامانه شوید به حساب شما متصل خواهد شد.
+                {t("گفتگوی شما برای همین مرورگر ذخیره می‌شود؛ اگر وارد سامانه شوید به حساب شما متصل خواهد شد.")}
               </Typography>
             </Box>
           )}
@@ -361,7 +363,7 @@ export default function PublicChatWidget() {
           <Box ref={listRef} sx={{ flex: 1, overflowY: "auto", px: 1.5, py: 2, bgcolor: "#faf7f8" }}>
             {opening && (
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", textAlign: "center", py: 2 }}>
-                در حال بازکردن گفتگو…
+                {t("در حال بازکردن گفتگو…")}
               </Typography>
             )}
             {messages.map((m) => {
@@ -374,7 +376,7 @@ export default function PublicChatWidget() {
                 >
                   {isOperator && (
                     <Typography sx={{ fontSize: 10.5, fontWeight: 800, color: "#2e7d46", px: 0.5, mb: 0.3 }}>
-                      پذیرش{m.sender_name ? ` — ${m.sender_name}` : ""}
+                      {t("پذیرش")}{m.sender_name ? ` — ${m.sender_name}` : ""}
                     </Typography>
                   )}
                   <Box
@@ -415,7 +417,7 @@ export default function PublicChatWidget() {
             })}
             {busy && (
               <Typography variant="caption" color="text.secondary" sx={{ px: 1 }}>
-                در حال نوشتن…
+                {t("در حال نوشتن…")}
               </Typography>
             )}
             {error && (
@@ -433,7 +435,7 @@ export default function PublicChatWidget() {
                 sx={{ p: 1.4, bgcolor: "#fff8f0", borderColor: "#f0d9b8", textAlign: "center" }}
               >
                 <Typography sx={{ fontSize: 12.5, fontWeight: 700, color: "#8a5a1e", mb: 1 }}>
-                  این گفتگو بسته شده است؛ برای ادامه، گفتگوی تازه‌ای شروع کنید.
+                  {t("این گفتگو بسته شده است؛ برای ادامه، گفتگوی تازه‌ای شروع کنید.")}
                 </Typography>
                 <Button
                   size="small"
@@ -442,7 +444,7 @@ export default function PublicChatWidget() {
                   disabled={opening}
                   sx={{ borderRadius: 2 }}
                 >
-                  {opening ? "در حال بازکردن…" : "شروع گفتگوی جدید"}
+                  {opening ? t("در حال بازکردن…") : t("شروع گفتگوی جدید")}
                 </Button>
               </Paper>
             </Box>
@@ -468,7 +470,7 @@ export default function PublicChatWidget() {
             <Box sx={{ px: 1.5, pb: 1 }}>
               <Paper variant="outlined" sx={{ p: 1.2, bgcolor: "#fffdf5", borderColor: "#f0e2c0" }}>
                 <Typography sx={{ fontSize: 12, fontWeight: 700, mb: 0.5 }}>
-                  نظر شما دربارهٔ این گفتگو چیست؟
+                  {t("نظر شما دربارهٔ این گفتگو چیست؟")}
                 </Typography>
                 <Stack direction="row" spacing={0.4} alignItems="center">
                   {[1, 2, 3, 4, 5].map((n) => (
@@ -476,7 +478,7 @@ export default function PublicChatWidget() {
                       key={n}
                       component="button"
                       onClick={() => setRating(n)}
-                      aria-label={`امتیاز ${n} از ۵`}
+                      aria-label={`${t("امتیاز")} ${n} ${t("از")} ۵`}
                       sx={{
                         border: "none", background: "none", cursor: "pointer", p: 0,
                         fontSize: 20, lineHeight: 1,
@@ -488,7 +490,7 @@ export default function PublicChatWidget() {
                   ))}
                   {rating > 0 && (
                     <Button size="small" variant="contained" onClick={submitRating} sx={{ mr: 1, py: 0.2, fontSize: 12 }}>
-                      ثبت نظر
+                      {t("ثبت نظر")}
                     </Button>
                   )}
                 </Stack>
@@ -497,7 +499,7 @@ export default function PublicChatWidget() {
                     fullWidth
                     multiline
                     maxRows={2}
-                    placeholder="توضیح شما (اختیاری)"
+                    placeholder={t("توضیح شما (اختیاری)")}
                     value={ratingComment}
                     onChange={(e) => setRatingComment(e.target.value)}
                     sx={{ fontSize: 12, mt: 0.8, bgcolor: "#fff", border: "1px solid #eee0c8", borderRadius: 1.5, px: 1, py: 0.5 }}
@@ -509,7 +511,7 @@ export default function PublicChatWidget() {
           )}
           {rated && (
             <Typography variant="caption" color="text.secondary" sx={{ px: 2, pb: 0.5, display: "block" }}>
-              ✓ نظر شما ثبت شد؛ ممنون از بازخوردتان.
+              ✓ {t("نظر شما ثبت شد؛ ممنون از بازخوردتان.")}
             </Typography>
           )}
 
@@ -522,26 +524,26 @@ export default function PublicChatWidget() {
           >
             <InputBase
               fullWidth
-              placeholder={closed ? "این گفتگو بسته شده — گفتگوی جدیدی شروع کنید" : "پیام خود را بنویسید…"}
+              placeholder={closed ? t("این گفتگو بسته شده — گفتگوی جدیدی شروع کنید") : t("پیام خود را بنویسید…")}
               value={input}
               disabled={closed}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input); } }}
-              inputProps={{ maxLength: 1000, "aria-label": "متن پیام" }}
+              inputProps={{ maxLength: 1000, "aria-label": t("متن پیام") }}
               sx={{ bgcolor: "#faf7f8", borderRadius: 2.5, px: 1.5, py: 0.8, fontSize: 13.5, border: "1px solid #f0dde2" }}
             />
             <IconButton
               color="primary"
               onClick={() => send(input)}
               disabled={busy || closed || !input.trim()}
-              aria-label="ارسال پیام"
+              aria-label={t("ارسال پیام")}
               sx={{ bgcolor: "primary.main", color: "#fff", "&:hover": { bgcolor: "primary.dark" }, "&.Mui-disabled": { bgcolor: "#e8d7dd", color: "#fff" } }}
             >
               <SendIcon />
             </IconButton>
           </Stack>
           <Typography variant="caption" color="text.secondary" sx={{ px: 2, pb: 1, bgcolor: "#fff", display: "block" }}>
-            {session?.disclaimer || "این گفتگو جایگزین مشاورهٔ حرفه‌ای نیست."}
+            {session?.disclaimer || t("این گفتگو جایگزین مشاورهٔ حرفه‌ای نیست.")}
           </Typography>
         </Paper>
       )}

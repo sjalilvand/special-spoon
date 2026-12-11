@@ -12,6 +12,7 @@
 import {
   Box, IconButton, InputAdornment, Paper, Popover, TextField, Typography,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import { useMemo, useState } from "react";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import { Calendar } from "react-multi-date-picker";
@@ -87,6 +88,7 @@ export default function JalaliDatePicker({
   /** فاز ۹۳ — متن راهنمای بازه در پای تقویم */
   rangeHint?: string;
 }) {
+  const { t } = useI18n();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const open = Boolean(anchor) && !disabled;
 
@@ -128,9 +130,9 @@ export default function JalaliDatePicker({
         label={label}
         required={required}
         value={value ? toFaDisplay(value) : ""}
-        placeholder="از تقویم انتخاب کنید"
+        placeholder={t("از تقویم انتخاب کنید")}
         error={error}
-        helperText={helperText ?? "انتخاب از تقویم شمسی — تایپ مستقیم غیرفعال است"}
+        helperText={helperText ?? t("انتخاب از تقویم شمسی — تایپ مستقیم غیرفعال است")}
         onClick={(e) => !disabled && setAnchor(e.currentTarget)}
         /* خواستهٔ صاحب سامانه: از واردکردن مستقیم تاریخ جلوگیری شود */
         inputProps={{
@@ -145,7 +147,7 @@ export default function JalaliDatePicker({
             <InputAdornment position="end">
               {value && !disabled && (
                 <IconButton
-                  size="small" edge="end" aria-label={`پاک‌کردن ${label}`}
+                  size="small" edge="end" aria-label={`${t("پاک‌کردن")} ${label}`}
                   onClick={(e) => { e.stopPropagation(); onChange(""); }}
                   onMouseDown={(e) => e.stopPropagation()}
                 >
@@ -153,7 +155,7 @@ export default function JalaliDatePicker({
                 </IconButton>
               )}
               <IconButton
-                size="small" edge={value && !disabled ? false : "end"} aria-label={`بازکردن تقویم ${label}`}
+                size="small" edge={value && !disabled ? false : "end"} aria-label={`${t("بازکردن تقویم")} ${label}`}
                 onClick={(e) => { e.stopPropagation(); if (!disabled) setAnchor(e.currentTarget); }}
                 onMouseDown={(e) => e.stopPropagation()}
                 disabled={disabled}
@@ -183,7 +185,7 @@ export default function JalaliDatePicker({
           />
           <Box sx={{ px: 2, pb: 1.5 }}>
             <Typography variant="caption" color="text.secondary">
-              {rangeHint ?? "تولد نمی‌تواند در آینده باشد — بازهٔ مجاز: ۱۲۵۰ تا امروز"}
+              {rangeHint ?? t("تولد نمی‌تواند در آینده باشد — بازهٔ مجاز: ۱۲۵۰ تا امروز")}
             </Typography>
           </Box>
         </Paper>

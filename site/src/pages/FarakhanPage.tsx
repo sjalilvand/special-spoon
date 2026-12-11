@@ -11,6 +11,7 @@ import {
   InputLabel, LinearProgress, MenuItem, Paper, Select, Stack, Switch, TextField,
   Typography,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { applySeo } from "../seo";
 import {
@@ -163,6 +164,7 @@ function FilePicker({
   file: File | null;
   onPick: (key: string, file: File | null) => void;
 }) {
+  const { t } = useI18n();
   const inputRef = useRef<HTMLInputElement>(null);
   const tooBig = file != null && file.size > meta.max_file_size_bytes;
   const badExt = file != null && !meta.allowed_extensions.includes(file.name.split(".").pop()?.toLowerCase() || "");
@@ -196,7 +198,7 @@ function FilePicker({
       <Stack direction="row" spacing={1} alignItems="center" justifyContent="space-between">
         <Stack direction="row" spacing={1} alignItems="center" sx={{ minWidth: 0 }}>
           <Button variant="outlined" size="small" onClick={() => inputRef.current?.click()}>
-            انتخاب فایل
+            {t("انتخاب فایل")}
           </Button>
           <Typography variant="body2" sx={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis" }} noWrap>
             {field.label}
@@ -209,7 +211,7 @@ function FilePicker({
               <Box
                 component="img"
                 src={thumbUrl}
-                alt={`پیش‌نمایش ${field.label}`}
+                alt={`${t("پیش‌نمایش")} ${field.label}`}
                 sx={{ width: 44, height: 44, objectFit: "cover", borderRadius: 1.5, border: "1px solid #f3dce2", flexShrink: 0 }}
               />
             ) : isPdf ? (
@@ -227,7 +229,7 @@ function FilePicker({
             <Typography variant="caption" color={error ? "error" : "text.secondary"} noWrap sx={{ maxWidth: 140 }}>
               {file.name} ({faSize(file.size)})
             </Typography>
-            <IconButton size="small" aria-label={`حذف فایل ${field.label}`} onClick={() => {
+            <IconButton size="small" aria-label={`${t("حذف فایل")} ${field.label}`} onClick={() => {
               if (inputRef.current) inputRef.current.value = "";
               onPick(field.key, null);
             }}>
@@ -236,19 +238,20 @@ function FilePicker({
           </Stack>
         )}
       </Stack>
-      {tooBig && <FormHelperText error>حجم فایل بیش از {faSize(meta.max_file_size_bytes)} است؛ فایل کوچک‌تری انتخاب کنید.</FormHelperText>}
-      {badExt && <FormHelperText error>تنها PDF/JPG/JPEG/PNG مجاز است.</FormHelperText>}
+      {tooBig && <FormHelperText error>{t("حجم فایل بیش از")} {faSize(meta.max_file_size_bytes)} {t("است؛ فایل کوچک‌تری انتخاب کنید.")}</FormHelperText>}
+      {badExt && <FormHelperText error>{t("تنها PDF/JPG/JPEG/PNG مجاز است.")}</FormHelperText>}
     </Box>
   );
 }
 
 export default function FarakhanPage() {
+  const { t } = useI18n();
   // فاز ۱۰۱ — سئو: صفحهٔ عمومی فراخوان همکاری (بند WEB-04)
   useEffect(() => {
     applySeo({
-      title: "فراخوان همکاری مشاوران | رز دکتر",
+      title: t("فراخوان همکاری مشاوران | رز دکتر"),
       description:
-        "فرم ثبت‌نام همکاری با کلینیک‌های رز دکتر برای مشاوران و روان‌شناسان؛ بدون نیاز به ورود، با اعتبارسنجی کامل مدارک.",
+        t("فرم ثبت‌نام همکاری با کلینیک‌های رز دکتر برای مشاوران و روان‌شناسان؛ بدون نیاز به ورود، با اعتبارسنجی کامل مدارک."),
       path: "/farakhan",
     });
   }, []);
@@ -289,7 +292,7 @@ export default function FarakhanPage() {
     setCaptcha(null);
     fetchFarakhanCaptcha()
       .then(setCaptcha)
-      .catch(() => setErrorText("دریافت کپچا ناموفق بود؛ صفحه را دوباره باز کنید."));
+      .catch(() => setErrorText(t("دریافت کپچا ناموفق بود؛ صفحه را دوباره باز کنید.")));
   }, []);
 
   useEffect(() => {
@@ -308,8 +311,7 @@ export default function FarakhanPage() {
         setDeadline(dl);
         try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ sid: m.session_id, deadline: dl })); } catch { /* بی‌اهمیت */ }
       }
-    }).catch(() => setErrorText("دریافت اطلاعات فرم ناموفق بود."));
-    fetchFarakhanProvinces()
+    }).catch(() => setErrorText(t("دریافت اطلاعات فرم ناموفق بود.")));    fetchFarakhanProvinces()
       .then((items) => setProvinces(sortFaNames(items)))
       .catch(() => undefined);
     loadCaptcha();
@@ -375,7 +377,7 @@ export default function FarakhanPage() {
     if (!/^\d{10}$/.test(normalizeFaDigits(raw))) return; // پیام تعداد رقم را clientValidate می‌دهد
     if (!isValidNationalCode(raw)) {
       setNcDuplicate(false);
-      setLiveError("کد ملی", "کد ملی واردشده معتبر نیست (رقم کنترل الگوریتم کد ملی رعایت نشده است).");
+      setLiveError("کد ملی", t("کد ملی واردشده معتبر نیست (رقم کنترل الگوریتم کد ملی رعایت نشده است)."));
       return;
     }
     setNcChecking(true);
@@ -383,7 +385,7 @@ export default function FarakhanPage() {
       const res = await checkFarakhanNationalCode(normalizeFaDigits(raw));
       if (res.duplicate) {
         setNcDuplicate(true);
-        setLiveError("کد ملی", "این کد ملی قبلاً در فراخوان همکاری ثبت شده است و ثبت تکراری امکان‌پذیر نیست.");
+        setLiveError("کد ملی", t("این کد ملی قبلاً در فراخوان همکاری ثبت شده است و ثبت تکراری امکان‌پذیر نیست."));
       } else {
         setNcDuplicate(false);
         setLiveError("کد ملی", null);
@@ -394,32 +396,32 @@ export default function FarakhanPage() {
   };
 
   const clientValidate = (): string => {
-    if (expired) return "مهلت یک‌ساعتهٔ تکمیل فرم منقضی شده است؛ لطفاً فرم را از ابتدا شروع کنید.";
-    if (!form.first_name.trim()) return "نام را وارد کنید.";
-    if (!form.last_name.trim()) return "نام خانوادگی را وارد کنید.";
-    if (!/^\d{10}$/.test(normalizeFaDigits(form.national_code.trim()))) return "کد ملی باید ۱۰ رقم باشد.";
+    if (expired) return t("مهلت یک‌ساعتهٔ تکمیل فرم منقضی شده است؛ لطفاً فرم را از ابتدا شروع کنید.");
+    if (!form.first_name.trim()) return t("نام را وارد کنید.");
+    if (!form.last_name.trim()) return t("نام خانوادگی را وارد کنید.");
+    if (!/^\d{10}$/.test(normalizeFaDigits(form.national_code.trim()))) return t("کد ملی باید ۱۰ رقم باشد.");
     // فاز ۹۳ — الگوریتم کد ملی (جمع وزنی/رقم کنترل) پیش از ارسال به سرور
-    if (!isValidNationalCode(form.national_code)) return "کد ملی واردشده معتبر نیست (رقم کنترل الگوریتم کد ملی رعایت نشده است).";
+    if (!isValidNationalCode(form.national_code)) return t("کد ملی واردشده معتبر نیست (رقم کنترل الگوریتم کد ملی رعایت نشده است).");
     // فاز ۹۳ — نشان تکراری بودن کد ملی (وارسی زندهٔ endpoint عمومی)
-    if (ncDuplicate) return "این کد ملی قبلاً در فراخوان همکاری ثبت شده است و ثبت تکراری امکان‌پذیر نیست.";
-    if (!form.gender) return "جنسیت را انتخاب کنید.";
+    if (ncDuplicate) return t("این کد ملی قبلاً در فراخوان همکاری ثبت شده است و ثبت تکراری امکان‌پذیر نیست.");
+    if (!form.gender) return t("جنسیت را انتخاب کنید.");
     // فاز ۹۱ - تاریخ با تقویم شمسی انتخاب می‌شود؛ تایپ مستقیم نیست
-    if (!/^\d{4}\/\d{2}\/\d{2}$/.test(form.birth_date.trim())) return "تاریخ تولد را از تقویم انتخاب کنید.";
+    if (!/^\d{4}\/\d{2}\/\d{2}$/.test(form.birth_date.trim())) return t("تاریخ تولد را از تقویم انتخاب کنید.");
     // فاز ۹۳ — محدودهٔ سن ثبت‌نام: حداقل ۱۸ و حداکثر ۸۰ سال (سن تکمیل‌شده)
     const age = completedAgeFromJalali(form.birth_date);
-    if (age >= 0 && age < minAge) return `حداقل سن برای ثبت‌نام ${faNum(minAge)} سال است؛ تاریخ تولد انتخاب‌شده کمتر از ${faNum(minAge)} سال دارد.`;
-    if (age >= 0 && age > maxAge) return `حداکثر سن برای ثبت‌نام ${faNum(maxAge)} سال است؛ تاریخ تولد انتخاب‌شده بیش از ${faNum(maxAge)} سال دارد.`;
-    if (isMale && !form.military_status) return "وضعیت سربازی را برای متقاضی مرد انتخاب کنید.";
-    if (!form.education_degree) return "مدرک تحصیلی را انتخاب کنید.";
-    if (!form.education_field.trim()) return "رشته تحصیلی را وارد کنید.";
-    if (!form.license_status) return "وضعیت پروانه را انتخاب کنید.";
-    if (form.license_status === "valid" && !form.license_number?.trim()) return "شماره پروانه الزامی است.";
-    if (!form.center_ownership) return "مالکیت مرکز را انتخاب کنید.";
-    if (!selectedProvinceName) return "استان را انتخاب کنید.";
-    if (!form.county_name) return "شهرستان را انتخاب کنید.";
-    if (!form.phone.trim()) return "شماره تلفن ثابت را وارد کنید.";
-    if (form.terms_accepted !== true) return "پذیرش قوانین و شرایط الزامی است.";
-    if (!form.captcha_answer.trim()) return "پاسخ کپچا را وارد کنید.";
+    if (age >= 0 && age < minAge) return `${t("حداقل سن برای ثبت‌نام")} ${faNum(minAge)} ${t("سال است؛ تاریخ تولد انتخاب‌شده کمتر از")} ${faNum(minAge)} ${t("سال دارد.")}`;
+    if (age >= 0 && age > maxAge) return `${t("حداکثر سن برای ثبت‌نام")} ${faNum(maxAge)} ${t("سال است؛ تاریخ تولد انتخاب‌شده بیش از")} ${faNum(maxAge)} ${t("سال دارد.")}`;
+    if (isMale && !form.military_status) return t("وضعیت سربازی را برای متقاضی مرد انتخاب کنید.");
+    if (!form.education_degree) return t("مدرک تحصیلی را انتخاب کنید.");
+    if (!form.education_field.trim()) return t("رشته تحصیلی را وارد کنید.");
+    if (!form.license_status) return t("وضعیت پروانه را انتخاب کنید.");
+    if (form.license_status === "valid" && !form.license_number?.trim()) return t("شماره پروانه الزامی است.");
+    if (!form.center_ownership) return t("مالکیت مرکز را انتخاب کنید.");
+    if (!selectedProvinceName) return t("استان را انتخاب کنید.");
+    if (!form.county_name) return t("شهرستان را انتخاب کنید.");
+    if (!form.phone.trim()) return t("شماره تلفن ثابت را وارد کنید.");
+    if (form.terms_accepted !== true) return t("پذیرش قوانین و شرایط الزامی است.");
+    if (!form.captcha_answer.trim()) return t("پاسخ کپچا را وارد کنید.");
     return "";
   };
 
@@ -432,16 +434,16 @@ export default function FarakhanPage() {
     for (const f of meta.file_fields) {
       const file = files[f.key];
       if (!file) {
-        if (f.required) out[f.label] = "انتخاب این فایل الزامی است.";
+        if (f.required) out[f.label] = t("انتخاب این فایل الزامی است.");
         continue;
       }
       if (file.size > meta.max_file_size_bytes) {
-        out[f.label] = `حجم فایل بیش از ${faSize(meta.max_file_size_bytes)} است؛ فایل کوچک‌تری انتخاب کنید.`;
+        out[f.label] = `${t("حجم فایل بیش از")} ${faSize(meta.max_file_size_bytes)} ${t("است؛ فایل کوچک‌تری انتخاب کنید.")}`;
         continue;
       }
       const ext = (file.name.split(".").pop() || "").toLowerCase();
       if (!meta.allowed_extensions.includes(ext)) {
-        out[f.label] = "تنها فایل‌های PDF و تصویری (JPG، JPEG، PNG) پذیرفته می‌شود.";
+        out[f.label] = t("تنها فایل‌های PDF و تصویری (JPG، JPEG، PNG) پذیرفته می‌شود.");
       }
     }
     return out;
@@ -464,7 +466,7 @@ export default function FarakhanPage() {
       setFieldErrors(fileErrors);
       setErrorText(
         clientError
-          || "فایل‌های ستاره‌دار الزامی را با حجم و قالب مجاز انتخاب کنید؛ جزئیات زیر هر فایل آمده است.",
+          || t("فایل‌های ستاره‌دار الزامی را با حجم و قالب مجاز انتخاب کنید؛ جزئیات زیر هر فایل آمده است."),
       );
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
@@ -532,7 +534,7 @@ export default function FarakhanPage() {
         // فاز ۹۲ - نشست سرور منقضی/گم‌شده (مثلاً ری‌استارت سرویس یا سقف یک ساعت):
         // به‌جای بن‌بست، نشست تازه از سرور گرفته می‌شود و کاربر فقط یک‌بار دیگر
         // «ذخیرهٔ فرم» را می‌زند؛ داده‌های فرم حفظ می‌شوند.
-        if (msgs.includes("مهلت") || msgs.includes("نشست")) {
+        if (msgs.includes(t("مهلت")) || msgs.includes(t("نشست"))) {
           try {
             const m = await fetchFarakhanMeta();
             const dl = Date.now() + Math.max(60, m.session_ttl_seconds || 3600) * 1000;
@@ -540,9 +542,9 @@ export default function FarakhanPage() {
             setDeadline(dl);
             setExpired(false);
             try { sessionStorage.setItem(SESSION_KEY, JSON.stringify({ sid: m.session_id, deadline: dl })); } catch { /* بی‌اهمیت */ }
-            setErrorText("نشست فرم تازه‌سازی شد؛ کپچای جدید را وارد کنید و دوباره «ذخیره» و سپس «ذخیرهٔ نهایی» را بزنید. اطلاعات شما حفظ شده است.");
+            setErrorText(t("نشست فرم تازه‌سازی شد؛ کپچای جدید را وارد کنید و دوباره «ذخیره» و سپس «ذخیرهٔ نهایی» را بزنید. اطلاعات شما حفظ شده است."));
           } catch {
-            setErrorText("مهلت تکمیل فرم منقضی شده است؛ لطفاً صفحه را دوباره باز کنید.");
+            setErrorText(t("مهلت تکمیل فرم منقضی شده است؛ لطفاً صفحه را دوباره باز کنید."));
           }
           loadCaptcha();
           setForm((prev) => ({ ...prev, captcha_answer: "" }));
@@ -551,16 +553,16 @@ export default function FarakhanPage() {
         }
         setErrorText(
           names.length > 0
-            ? `ثبت ناموفق بود؛ این موارد را اصلاح کنید: ${names.map(fileErrorLabel).join("، ")} — جزئیات هر فیلد زیر همان فیلد نمایش داده شده است.`
-            : "ثبت فرم ناموفق بود؛ موارد اعلام‌شده را اصلاح کنید.",
+            ? `${t("ثبت ناموفق بود؛ این موارد را اصلاح کنید")}: ${names.map(fileErrorLabel).join("، ")} — ${t("جزئیات هر فیلد زیر همان فیلد نمایش داده شده است.")}`
+            : t("ثبت فرم ناموفق بود؛ موارد اعلام‌شده را اصلاح کنید."),
         );
       } else if (err instanceof FarakhanServerError) {
         setFieldErrors({});
         // فاز ۹۲ - کد وضعیت HTTP در پیام می‌آید تا گزارش کاربر برای ریشه‌یابی کافی باشد
-        setErrorText(err.status > 0 ? `${err.message} (کد خطا: ${err.status})` : err.message);
+        setErrorText(err.status > 0 ? `${err.message} (${t("کد خطا")}: ${err.status})` : err.message);
       } else {
         setFieldErrors({});
-        setErrorText(err instanceof Error ? err.message : "خطا در ثبت فرم فراخوان");
+        setErrorText(err instanceof Error ? err.message : t("خطا در ثبت فرم فراخوان"));
       }
       loadCaptcha();
       setForm((prev) => ({ ...prev, captcha_answer: "" }));
@@ -577,10 +579,10 @@ export default function FarakhanPage() {
         <Container maxWidth="sm" sx={{ py: { xs: 6, md: 10 }, minHeight: "60vh" }}>
           <Paper elevation={0} sx={{ border: "1px solid #f3dce2", borderRadius: 4, p: { xs: 3, md: 5 }, textAlign: "center" }}>
             <Typography variant="h4" fontWeight={800} color="primary.main" gutterBottom>
-              ثبت‌نام شما انجام شد
+              {t("ثبت‌نام شما انجام شد")}
             </Typography>
             <Typography variant="body1" color="text.secondary" sx={{ mb: 3 }}>
-              اطلاعات فراخوان همکاری با موفقیت ذخیره شد. کد پیگیری شما برای پیگیری‌های بعدی:
+              {t("اطلاعات فراخوان همکاری با موفقیت ذخیره شد. کد پیگیری شما برای پیگیری‌های بعدی")}
             </Typography>
             <Box
               sx={{
@@ -593,7 +595,7 @@ export default function FarakhanPage() {
               {trackingCode}
             </Box>
             <Typography variant="body2" color="text.secondary">
-              کارشناسان ما پس از بررسی مدارک با شما تماس می‌گیرند. این کد را نزد خود نگه دارید.
+              {t("کارشناسان ما پس از بررسی مدارک با شما تماس می‌گیرند. این کد را نزد خود نگه دارید.")}
             </Typography>
           </Paper>
         </Container>
@@ -610,39 +612,39 @@ export default function FarakhanPage() {
   if (reviewOpen) {
     const optLabel = (opts: { value: string; label: string }[] | undefined, v: string): string =>
       opts?.find((o) => o.value === v)?.label ?? v;
-    const yesNo = (b: boolean): string => (b ? "بله" : "خیر");
+    const yesNo = (b: boolean): string => (b ? t("بله") : t("خیر"));
     const reviewRows: { label: string; value: string }[] = [
-      { label: "نام و نام خانوادگی", value: `${form.first_name.trim()} ${form.last_name.trim()}` },
-      { label: "کد ملی", value: form.national_code.trim() },
-      { label: "جنسیت", value: optLabel(meta?.genders, form.gender) },
-      { label: "تاریخ تولد (شمسی)", value: form.birth_date },
-      ...(isMale ? [{ label: "وضعیت سربازی", value: optLabel(meta?.military_status_options, form.military_status) }] : []),
-      { label: "مدرک تحصیلی", value: optLabel(meta?.education_degrees, form.education_degree) },
-      { label: "رشته تحصیلی", value: form.education_field.trim() },
-      { label: "وضعیت پروانه", value: optLabel(meta?.license_status_options, form.license_status) },
-      ...(form.license_status === "valid" ? [{ label: "شماره پروانه", value: form.license_number }] : []),
-      ...(form.license_description.trim() ? [{ label: "توضیحات پروانه", value: form.license_description }] : []),
-      { label: "مالکیت مرکز", value: optLabel(meta?.center_ownership_options, form.center_ownership) },
-      { label: "استان / شهرستان", value: `${selectedProvinceName} / ${form.county_name}` },
-      { label: "تلفن ثابت", value: form.phone.trim() },
-      ...(form.mobile_number.trim() ? [{ label: "شماره همراه", value: form.mobile_number }] : []),
-      ...(form.postal_code.trim() ? [{ label: "کدپستی", value: form.postal_code }] : []),
-      ...(form.address.trim() ? [{ label: "نشانی مرکز", value: form.address }] : []),
-      { label: "اتاق انفرادی / گروهی / کودک", value: `${faNum(form.individual_rooms)} / ${faNum(form.group_rooms)} / ${faNum(form.child_rooms)}` },
-      { label: "تعداد مشاوران", value: faNum(form.counselors_count) },
-      { label: "فضای انتظار مناسب", value: yesNo(form.has_waiting_space) },
-      { label: "الگوی شرکت‌ها را می‌پذیرد", value: yesNo(form.accepts_company_pattern) },
-      { label: "دسترسی‌پذیری معلولیت", value: yesNo(form.has_accessibility) },
+      { label: t("نام و نام خانوادگی"), value: `${form.first_name.trim()} ${form.last_name.trim()}` },
+      { label: t("کد ملی"), value: form.national_code.trim() },
+      { label: t("جنسیت"), value: optLabel(meta?.genders, form.gender) },
+      { label: t("تاریخ تولد (شمسی)"), value: form.birth_date },
+      ...(isMale ? [{ label: t("وضعیت سربازی"), value: optLabel(meta?.military_status_options, form.military_status) }] : []),
+      { label: t("مدرک تحصیلی"), value: optLabel(meta?.education_degrees, form.education_degree) },
+      { label: t("رشته تحصیلی"), value: form.education_field.trim() },
+      { label: t("وضعیت پروانه"), value: optLabel(meta?.license_status_options, form.license_status) },
+      ...(form.license_status === "valid" ? [{ label: t("شماره پروانه"), value: form.license_number }] : []),
+      ...(form.license_description.trim() ? [{ label: t("توضیحات پروانه"), value: form.license_description }] : []),
+      { label: t("مالکیت مرکز"), value: optLabel(meta?.center_ownership_options, form.center_ownership) },
+      { label: t("استان / شهرستان"), value: `${selectedProvinceName} / ${form.county_name}` },
+      { label: t("تلفن ثابت"), value: form.phone.trim() },
+      ...(form.mobile_number.trim() ? [{ label: t("شماره همراه"), value: form.mobile_number }] : []),
+      ...(form.postal_code.trim() ? [{ label: t("کدپستی"), value: form.postal_code }] : []),
+      ...(form.address.trim() ? [{ label: t("نشانی مرکز"), value: form.address }] : []),
+      { label: t("اتاق انفرادی / گروهی / کودک"), value: `${faNum(form.individual_rooms)} / ${faNum(form.group_rooms)} / ${faNum(form.child_rooms)}` },
+      { label: t("تعداد مشاوران"), value: faNum(form.counselors_count) },
+      { label: t("فضای انتظار مناسب"), value: yesNo(form.has_waiting_space) },
+      { label: t("الگوی شرکت‌ها را می‌پذیرد"), value: yesNo(form.accepts_company_pattern) },
+      { label: t("دسترسی‌پذیری معلولیت"), value: yesNo(form.has_accessibility) },
     ];
     return (
       <Box>
         <Header />
         <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 }, minHeight: "60vh" }}>
           <Typography variant="h4" fontWeight={800} color="primary.main" gutterBottom>
-            بازبینی اطلاعات پیش از ذخیرهٔ نهایی
+            {t("بازبینی اطلاعات پیش از ذخیرهٔ نهایی")}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            همهٔ موارد را بررسی کنید؛ پس از زدن «ذخیرهٔ نهایی» اطلاعات ارسال می‌شود و تغییر خودکار ندارد.
+            {t("همهٔ موارد را بررسی کنید؛ پس از زدن «ذخیرهٔ نهایی» اطلاعات ارسال می‌شود و تغییر خودکار ندارد.")}
           </Typography>
           {errorText && (
             <Alert severity="error" sx={{ mb: 2 }} onClose={() => setErrorText("")}>
@@ -668,14 +670,14 @@ export default function FarakhanPage() {
             {meta && (
               <Box sx={{ px: { xs: 2, md: 3 }, py: 2 }}>
                 <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>
-                  مدارک انتخاب‌شده
+                  {t("مدارک انتخاب‌شده")}
                 </Typography>
                 <Stack spacing={0.5}>
                   {meta.file_fields.map((f) => {
                     const file = files[f.key] ?? null;
                     return (
                       <Typography key={f.key} variant="body2" color={file ? "text.primary" : "text.secondary"}>
-                        • {f.label}{f.required ? " (الزامی)" : ""}: {file ? `${file.name} — ${faSize(file.size)}` : "انتخاب نشده"}
+                        • {f.label}{f.required ? ` (${t("الزامی")})` : ""}: {file ? `${file.name} — ${faSize(file.size)}` : t("انتخاب نشده")}
                       </Typography>
                     );
                   })}
@@ -689,7 +691,7 @@ export default function FarakhanPage() {
               control={<Checkbox checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} disabled={submitting} />}
               label={(
                 <Typography variant="body2">
-                  <b>تاییدیه:</b> صحت همهٔ اطلاعات بالا را بررسی کردم و تأیید می‌کنم.
+                  <b>{t("تاییدیه")}:</b> {t("صحت همهٔ اطلاعات بالا را بررسی کردم و تأیید می‌کنم.")}
                 </Typography>
               )}
             />
@@ -697,7 +699,7 @@ export default function FarakhanPage() {
               <Box sx={{ mb: 2, mt: 1 }}>
                 <LinearProgress variant="determinate" value={progress} sx={{ height: 10, borderRadius: 5, mb: 1 }} />
                 <Typography variant="caption" color="text.secondary">
-                  در حال ارسال اطلاعات و فایل‌ها… {faNum(progress)}٪ — لطفاً صفحه را نبندید و دکمه را عوض نکنید.
+                  {t("در حال ارسال اطلاعات و فایل‌ها…")} {faNum(progress)}٪ — {t("لطفاً صفحه را نبندید و دکمه را عوض نکنید.")}
                 </Typography>
               </Box>
             )}
@@ -708,7 +710,7 @@ export default function FarakhanPage() {
                 disabled={submitting}
                 onClick={() => { setReviewOpen(false); window.scrollTo({ top: 0, behavior: "smooth" }); }}
               >
-                بازگشت و ویرایش
+                {t("بازگشت و ویرایش")}
               </Button>
               <Button
                 variant="contained"
@@ -717,12 +719,12 @@ export default function FarakhanPage() {
                 onClick={doSubmit}
                 sx={{ px: 6 }}
               >
-                {submitting ? `در حال ذخیره… ${faNum(progress)}٪` : "ذخیرهٔ نهایی"}
+                {submitting ? `${t("در حال ذخیره…")} ${faNum(progress)}٪` : t("ذخیرهٔ نهایی")}
               </Button>
             </Stack>
             {!confirmed && !submitting && (
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 1 }}>
-                برای فعال‌شدن «ذخیرهٔ نهایی»، تاییدیه را علامت بزنید.
+                {t("برای فعال‌شدن «ذخیرهٔ نهایی»، تاییدیه را علامت بزنید.")}
               </Typography>
             )}
           </Box>
@@ -738,11 +740,11 @@ export default function FarakhanPage() {
       <Box sx={{ background: "linear-gradient(180deg,#fdf3f5 0%,#ffffff 100%)", pb: 6 }}>
         <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 }, minHeight: "60vh" }}>
           <Typography variant="h3" fontWeight={800} color="primary.main" textAlign="center">
-            فراخوان همکاری کلینک ها مرکز همکار
+            {t("فراخوان همکاری کلینک ها مرکز همکار")}
           </Typography>
           <Typography variant="body1" color="text.secondary" textAlign="center" sx={{ mb: 4 }}>
-            فرم ثبت‌نام همکاری مراکز مشاوره و روان‌شناسان — لطفاً همهٔ بخش‌ها را با دقت تکمیل کنید.
-            فیلدهای ستاره‌دار الزامی‌اند.
+            {t("فرم ثبت‌نام همکاری مراکز مشاوره و روان‌شناسان — لطفاً همهٔ بخش‌ها را با دقت تکمیل کنید.")}
+            {t("فیلدهای ستاره‌دار الزامی‌اند.")}
           </Typography>
 
           {/* فاز ۸۹ - شمارش معکوس یک‌ساعته: از لحظهٔ ورود به صفحه، یک ساعت فرصت تکمیل و ذخیره */}
@@ -755,17 +757,17 @@ export default function FarakhanPage() {
               {expired ? (
                 <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" justifyContent="space-between">
                   <Typography variant="body2">
-                    مهلت یک‌ساعتهٔ تکمیل فرم منقضی شد. برای ثبت‌نام باید فرم را از ابتدا شروع کنید.
+                    {t("مهلت یک‌ساعتهٔ تکمیل فرم منقضی شد. برای ثبت‌نام باید فرم را از ابتدا شروع کنید.")}
                   </Typography>
                   <Button size="small" variant="outlined"
                     onClick={() => { clearSavedSession(); window.location.reload(); }}>
-                    شروع دوباره
+                    {t("شروع دوباره")}
                   </Button>
                 </Stack>
               ) : (
                 <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" justifyContent="space-between">
                   <Typography variant="body2">
-                    برای تکمیل و ذخیرهٔ این فرم یک ساعت فرصت دارید؛ پس از آن مهلت منقضی می‌شود و فرم باید از ابتدا پر شود.
+                    {t("برای تکمیل و ذخیرهٔ این فرم یک ساعت فرصت دارید؛ پس از آن مهلت منقضی می‌شود و فرم باید از ابتدا پر شود.")}
                   </Typography>
                   <Box
                     sx={{
@@ -774,7 +776,7 @@ export default function FarakhanPage() {
                       px: 1.5, py: 0.25, borderRadius: 2,
                       background: "#fbf7f4", border: "1px solid #f3dce2",
                     }}
-                    role="timer" aria-label="زمان باقی‌مانده برای تکمیل فرم"
+                    role="timer" aria-label={t("زمان باقی‌مانده برای تکمیل فرم")}
                   >
                     {faClock(remaining)}
                   </Box>
@@ -796,14 +798,14 @@ export default function FarakhanPage() {
                   <Typography key={label} variant="body2">• <b>{fileErrorLabel(label)}:</b> {message}</Typography>
                 ))}
                 <Typography variant="caption" color="text.secondary">
-                  اطلاعات واردشدهٔ شما حفظ شده است؛ فقط موارد بالا را اصلاح کنید و دوباره ذخیره کنید.
+                  {t("اطلاعات واردشدهٔ شما حفظ شده است؛ فقط موارد بالا را اصلاح کنید و دوباره ذخیره کنید.")}
                 </Typography>
               </Stack>
             </Alert>
           )}
 
           {meta === null ? (
-            <Stack alignItems="center" py={8} role="status" aria-label="در حال بارگذاری فرم">
+            <Stack alignItems="center" py={8} role="status" aria-label={t("در حال بارگذاری فرم")}>
               <CircularProgress sx={{ color: "primary.main" }} />
             </Stack>
           ) : (
@@ -811,24 +813,24 @@ export default function FarakhanPage() {
             <fieldset disabled={expired} style={{ border: "none", margin: 0, padding: 0, minWidth: 0 }}>
             <Stack spacing={3}>
               {/* ── بخش ۱: مشخصات کلینک / مرکز مشاوره ── */}
-              <SectionCard title="۱. مشخصات کلینک / مرکز مشاوره">
+              <SectionCard title={t("۱. مشخصات کلینک / مرکز مشاوره")}>
                 <Grid container spacing={2.5}>
                   <Grid item xs={12} sm={6}>
-                    <TextField fullWidth required size="small" label="نام" value={form.first_name}
+                    <TextField fullWidth required size="small" label={t("نام")} value={form.first_name}
                       error={!!err("نام")} helperText={err("نام")}
                       onChange={(e) => set("first_name", e.target.value)} />
                   </Grid>
                   <Grid item xs={12} sm={6}>
-                    <TextField fullWidth required size="small" label="نام خانوادگی" value={form.last_name}
+                    <TextField fullWidth required size="small" label={t("نام خانوادگی")} value={form.last_name}
                       error={!!err("نام خانوادگی")} helperText={err("نام خانوادگی")}
                       onChange={(e) => set("last_name", e.target.value)} />
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     {/* فاز ۹۳ — کد ملی: الگوریتم + تکراری بودن با بازخورد زنده */}
-                    <TextField fullWidth required size="small" label="کد ملی" value={form.national_code}
+                    <TextField fullWidth required size="small" label={t("کد ملی")} value={form.national_code}
                       inputProps={{ inputMode: "numeric", maxLength: 10, dir: "ltr" }}
                       error={!!err("کد ملی")}
-                      helperText={err("کد ملی") ?? (ncChecking ? "در حال بررسی تکراری بودن…" : "۱۰ رقم بدون خط تیره — رقم کنترل الگوریتم بررسی می‌شود")}
+                      helperText={err("کد ملی") ?? (ncChecking ? t("در حال بررسی تکراری بودن…") : t("۱۰ رقم بدون خط تیره — رقم کنترل الگوریتم بررسی می‌شود"))}
                       onChange={(e) => {
                         set("national_code", e.target.value);
                         setNcDuplicate(false);
@@ -838,8 +840,8 @@ export default function FarakhanPage() {
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <FormControl fullWidth required size="small" error={!!err("جنسیت")}>
-                      <InputLabel>جنسیت</InputLabel>
-                      <Select value={form.gender} label="جنسیت" onChange={(e) => set("gender", e.target.value)}>
+                      <InputLabel>{t("جنسیت")}</InputLabel>
+                      <Select value={form.gender} label={t("جنسیت")} onChange={(e) => set("gender", e.target.value)}>
                         {meta.genders.map((g) => (
                           <MenuItem key={g.value} value={g.value}>{g.label}</MenuItem>
                         ))}
@@ -851,15 +853,15 @@ export default function FarakhanPage() {
                     {/* فاز ۹۱ - تاریخ تولد شمسی با تقویم؛ تایپ مستقیم ممنوع */}
                     {/* فاز ۹۳ - تقویم فقط بازهٔ سن مجاز (۱۸ تا ۸۰ سال) را می‌دهد */}
                     <JalaliDatePicker
-                      label="تاریخ تولد (شمسی)"
+                      label={t("تاریخ تولد (شمسی)")}
                       value={form.birth_date}
                       onChange={(v) => {
                         set("birth_date", v);
                         const pickedAge = v ? completedAgeFromJalali(v) : -1;
                         if (pickedAge >= 0 && pickedAge < minAge) {
-                          setLiveError("تاریخ تولد", `حداقل سن برای ثبت‌نام ${faNum(minAge)} سال است.`);
+                          setLiveError("تاریخ تولد", `${t("حداقل سن برای ثبت‌نام")} ${faNum(minAge)} ${t("سال است.")}`);
                         } else if (pickedAge >= 0 && pickedAge > maxAge) {
-                          setLiveError("تاریخ تولد", `حداکثر سن برای ثبت‌نام ${faNum(maxAge)} سال است.`);
+                          setLiveError("تاریخ تولد", `${t("حداکثر سن برای ثبت‌نام")} ${faNum(maxAge)} ${t("سال است.")}`);
                         } else {
                           setLiveError("تاریخ تولد", null);
                         }
@@ -867,16 +869,16 @@ export default function FarakhanPage() {
                       required
                       minJalali={birthBounds.minJalali}
                       maxJalali={birthBounds.maxJalali}
-                      rangeHint={`بازهٔ مجاز سن: ${faNum(minAge)} تا ${faNum(maxAge)} سال — تاریخ خارج از این بازه قابل انتخاب نیست`}
+                      rangeHint={`${t("بازهٔ مجاز سن")}: ${faNum(minAge)} ${t("تا")} ${faNum(maxAge)} ${t("سال — تاریخ خارج از این بازه قابل انتخاب نیست")}`}
                       error={!!err("تاریخ تولد")}
-                      helperText={err("تاریخ تولد") ?? `انتخاب از تقویم شمسی — سن مجاز: ${faNum(minAge)} تا ${faNum(maxAge)} سال`}
+                      helperText={err("تاریخ تولد") ?? `${t("انتخاب از تقویم شمسی — سن مجاز")}: ${faNum(minAge)} ${t("تا")} ${faNum(maxAge)} ${t("سال")}`}
                     />
                   </Grid>
                   {isMale && (
                     <Grid item xs={12} sm={6}>
                       <FormControl fullWidth required size="small" error={!!err("وضعیت سربازی")}>
-                        <InputLabel>وضعیت سربازی</InputLabel>
-                        <Select value={form.military_status} label="وضعیت سربازی"
+                        <InputLabel>{t("وضعیت سربازی")}</InputLabel>
+                        <Select value={form.military_status} label={t("وضعیت سربازی")}
                           onChange={(e) => set("military_status", e.target.value)}>
                           {meta.military_status_options.map((m) => (
                             <MenuItem key={m.value} value={m.value}>{m.label}</MenuItem>
@@ -890,12 +892,12 @@ export default function FarakhanPage() {
               </SectionCard>
 
               {/* ── بخش ۲: تحصیلات و پروانه ── */}
-              <SectionCard title="۲. تحصیلات و پروانه فعالیت">
+              <SectionCard title={t("۲. تحصیلات و پروانه فعالیت")}>
                 <Grid container spacing={2.5}>
                   <Grid item xs={12} sm={6}>
                     <FormControl fullWidth required size="small" error={!!err("مدرک تحصیلی")}>
-                      <InputLabel>مدرک تحصیلی</InputLabel>
-                      <Select value={form.education_degree} label="مدرک تحصیلی"
+                      <InputLabel>{t("مدرک تحصیلی")}</InputLabel>
+                      <Select value={form.education_degree} label={t("مدرک تحصیلی")}
                         onChange={(e) => set("education_degree", e.target.value)}>
                         {meta.education_degrees.map((d) => (
                           <MenuItem key={d.value} value={d.value}>{d.label}</MenuItem>
@@ -905,14 +907,14 @@ export default function FarakhanPage() {
                     </FormControl>
                   </Grid>
                   <Grid item xs={12} sm={6}>
-                    <TextField fullWidth required size="small" label="رشته تحصیلی" value={form.education_field}
+                    <TextField fullWidth required size="small" label={t("رشته تحصیلی")} value={form.education_field}
                       error={!!err("رشته تحصیلی")} helperText={err("رشته تحصیلی")}
                       onChange={(e) => set("education_field", e.target.value)} />
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <FormControl fullWidth required size="small" error={!!err("وضعیت پروانه")}>
-                      <InputLabel>وضعیت پروانهٔ مرکز</InputLabel>
-                      <Select value={form.license_status} label="وضعیت پروانهٔ مرکز"
+                      <InputLabel>{t("وضعیت پروانهٔ مرکز")}</InputLabel>
+                      <Select value={form.license_status} label={t("وضعیت پروانهٔ مرکز")}
                         onChange={(e) => set("license_status", e.target.value)}>
                         {meta.license_status_options.map((l) => (
                           <MenuItem key={l.value} value={l.value}>{l.label}</MenuItem>
@@ -923,7 +925,7 @@ export default function FarakhanPage() {
                   </Grid>
                   {form.license_status === "valid" && (
                     <Grid item xs={12} sm={6}>
-                      <TextField fullWidth required size="small" label="شماره پروانه" value={form.license_number ?? ""}
+                      <TextField fullWidth required size="small" label={t("شماره پروانه")} value={form.license_number ?? ""}
                         inputProps={{ dir: "ltr" }}
                         error={!!err("شماره پروانه")} helperText={err("شماره پروانه")}
                         onChange={(e) => set("license_number", e.target.value)} />
@@ -931,7 +933,7 @@ export default function FarakhanPage() {
                   )}
                   <Grid item xs={12}>
                     <TextField fullWidth multiline minRows={2} size="small"
-                      label="توضیحات پروانه (اختیاری)" value={form.license_description ?? ""}
+                      label={t("توضیحات پروانه (اختیاری)")} value={form.license_description ?? ""}
                       error={!!err("توضیحات پروانه")} helperText={err("توضیحات پروانه")}
                       onChange={(e) => set("license_description", e.target.value)} />
                   </Grid>
@@ -939,12 +941,12 @@ export default function FarakhanPage() {
               </SectionCard>
 
               {/* ── بخش ۳: مرکز ── */}
-              <SectionCard title="۳. مشخصات مرکز">
+              <SectionCard title={t("۳. مشخصات مرکز")}>
                 <Grid container spacing={2.5}>
                   <Grid item xs={12} sm={6}>
                     <FormControl fullWidth required size="small" error={!!err("مالکیت مرکز")}>
-                      <InputLabel>مالکیت مرکز</InputLabel>
-                      <Select value={form.center_ownership} label="مالکیت مرکز"
+                      <InputLabel>{t("مالکیت مرکز")}</InputLabel>
+                      <Select value={form.center_ownership} label={t("مالکیت مرکز")}
                         onChange={(e) => set("center_ownership", e.target.value)}>
                         {meta.center_ownership_options.map((o) => (
                           <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>
@@ -955,8 +957,8 @@ export default function FarakhanPage() {
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <FormControl fullWidth required size="small" error={!!err("استان")}>
-                      <InputLabel>استان</InputLabel>
-                      <Select value={form.province_id} label="استان"
+                      <InputLabel>{t("استان")}</InputLabel>
+                      <Select value={form.province_id} label={t("استان")}
                         onChange={(e) => { set("province_id", e.target.value); set("county_name", ""); }}>
                         {provinces.map((p) => (
                           <MenuItem key={p.id} value={p.id}>{p.name}</MenuItem>
@@ -967,8 +969,8 @@ export default function FarakhanPage() {
                   </Grid>
                   <Grid item xs={12} sm={6}>
                     <FormControl fullWidth required size="small" error={!!err("شهرستان")} disabled={!form.province_id}>
-                      <InputLabel>شهرستان</InputLabel>
-                      <Select value={form.county_name} label="شهرستان"
+                      <InputLabel>{t("شهرستان")}</InputLabel>
+                      <Select value={form.county_name} label={t("شهرستان")}
                         onChange={(e) => set("county_name", e.target.value)}>
                         {counties.map((c) => (
                           <MenuItem key={c.id} value={c.name}>{c.name}</MenuItem>
@@ -978,13 +980,13 @@ export default function FarakhanPage() {
                     </FormControl>
                   </Grid>
                   <Grid item xs={12} sm={6}>
-                    <TextField fullWidth size="small" label="کدپستی (اختیاری)" value={form.postal_code ?? ""}
+                    <TextField fullWidth size="small" label={t("کدپستی (اختیاری)")} value={form.postal_code ?? ""}
                       inputProps={{ inputMode: "numeric", maxLength: 10, dir: "ltr" }}
                       error={!!err("کدپستی")} helperText={err("کدپستی") || "۱۰ رقم"}
                       onChange={(e) => set("postal_code", e.target.value)} />
                   </Grid>
                   <Grid item xs={12}>
-                    <TextField fullWidth multiline minRows={2} size="small" label="نشانی مرکز (اختیاری)"
+                    <TextField fullWidth multiline minRows={2} size="small" label={t("نشانی مرکز (اختیاری)")}
                       value={form.address ?? ""}
                       error={!!err("نشانی")} helperText={err("نشانی")}
                       onChange={(e) => set("address", e.target.value)} />
@@ -993,16 +995,16 @@ export default function FarakhanPage() {
               </SectionCard>
 
               {/* ── بخش ۴: تماس ── */}
-              <SectionCard title="۴. اطلاعات تماس">
+              <SectionCard title={t("۴. اطلاعات تماس")}>
                 <Grid container spacing={2.5}>
                   <Grid item xs={12} sm={6}>
-                    <TextField fullWidth required size="small" label="تلفن ثابت" placeholder="02112345678"
+                    <TextField fullWidth required size="small" label={t("تلفن ثابت")} placeholder="02112345678"
                       value={form.phone} inputProps={{ inputMode: "tel", dir: "ltr", maxLength: 15 }}
                       error={!!err("تلفن ثابت")} helperText={err("تلفن ثابت") || "با کد شهر — مثال 02112345678"}
                       onChange={(e) => set("phone", e.target.value)} />
                   </Grid>
                   <Grid item xs={12} sm={6}>
-                    <TextField fullWidth size="small" label="شماره همراه (اختیاری)" placeholder="09123456789"
+                    <TextField fullWidth size="small" label={t("شماره همراه (اختیاری)")} placeholder="09123456789"
                       value={form.mobile_number ?? ""} inputProps={{ inputMode: "tel", dir: "ltr", maxLength: 15 }}
                       error={!!err("شماره همراه")} helperText={err("شماره همراه")}
                       onChange={(e) => set("mobile_number", e.target.value)} />
@@ -1011,25 +1013,25 @@ export default function FarakhanPage() {
               </SectionCard>
 
               {/* ── بخش ۵: ظرفیت و امکانات ── */}
-              <SectionCard title="۵. ظرفیت کلینک / مرکز مشاوره">
+              <SectionCard title={t("۵. ظرفیت کلینک / مرکز مشاوره")}>
                 <Grid container spacing={2.5}>
                   <Grid item xs={6} sm={3}>
-                    <TextField fullWidth size="small" type="number" label="اتاق انفرادی" value={form.individual_rooms}
+                    <TextField fullWidth size="small" type="number" label={t("اتاق انفرادی")} value={form.individual_rooms}
                       inputProps={{ min: 0, dir: "ltr" }}
                       error={!!err("اتاق انفرادی")} onChange={(e) => set("individual_rooms", Number(e.target.value || 0))} />
                   </Grid>
                   <Grid item xs={6} sm={3}>
-                    <TextField fullWidth size="small" type="number" label="اتاق گروهی" value={form.group_rooms}
+                    <TextField fullWidth size="small" type="number" label={t("اتاق گروهی")} value={form.group_rooms}
                       inputProps={{ min: 0, dir: "ltr" }}
                       error={!!err("اتاق گروهی")} onChange={(e) => set("group_rooms", Number(e.target.value || 0))} />
                   </Grid>
                   <Grid item xs={6} sm={3}>
-                    <TextField fullWidth size="small" type="number" label="اتاق کودک" value={form.child_rooms}
+                    <TextField fullWidth size="small" type="number" label={t("اتاق کودک")} value={form.child_rooms}
                       inputProps={{ min: 0, dir: "ltr" }}
                       error={!!err("اتاق کودک")} onChange={(e) => set("child_rooms", Number(e.target.value || 0))} />
                   </Grid>
                   <Grid item xs={6} sm={3}>
-                    <TextField fullWidth size="small" type="number" label="تعداد مشاوران" value={form.counselors_count}
+                    <TextField fullWidth size="small" type="number" label={t("تعداد مشاوران")} value={form.counselors_count}
                       inputProps={{ min: 0, dir: "ltr" }}
                       error={!!err("تعداد مشاوران")} onChange={(e) => set("counselors_count", Number(e.target.value || 0))} />
                   </Grid>
@@ -1037,21 +1039,21 @@ export default function FarakhanPage() {
                     <Stack divider={<Divider flexItem />} sx={{ borderTop: "1px solid #f3dce2", borderBottom: "1px solid #f3dce2" }}>
                       <FormControlLabel sx={{ py: 1 }}
                         control={<Switch checked={form.has_waiting_space} onChange={(e) => set("has_waiting_space", e.target.checked)} />}
-                        label="فضای انتظار مناسب دارد" />
+                        label={t("فضای انتظار مناسب دارد")} />
                       <FormControlLabel sx={{ py: 1 }}
                         control={<Switch checked={form.accepts_company_pattern} onChange={(e) => set("accepts_company_pattern", e.target.checked)} />}
-                        label="الگوی شرکت‌ها را می‌پذیرد" />
+                        label={t("الگوی شرکت‌ها را می‌پذیرد")} />
                       <FormControlLabel sx={{ py: 1 }}
                         control={<Switch checked={form.has_accessibility} onChange={(e) => set("has_accessibility", e.target.checked)} />}
-                        label="دسترسی‌پذیری افراد با معلولیت دارد" />
+                        label={t("دسترسی‌پذیری افراد با معلولیت دارد")} />
                     </Stack>
                   </Grid>
                 </Grid>
               </SectionCard>
 
               {/* ── بخش ۶: فایل‌ها ── */}
-              <SectionCard title="۶. بارگذاری مدارک"
-                subtitle={`فایل‌های PDF یا تصویری — حداکثر ${faSize(meta.max_file_size_bytes)} هر فایل و حداکثر ${faNum(meta.max_files)} فایل`}>
+              <SectionCard title={t("۶. بارگذاری مدارک")}
+                subtitle={`${t("فایل‌های PDF یا تصویری — حداکثر")} ${faSize(meta.max_file_size_bytes)} ${t("هر فایل و حداکثر")} ${faNum(meta.max_files)} ${t("فایل")}`}>
                 <Stack spacing={1.5}>
                   {meta.file_fields.map((f) => (
                     <FilePicker key={f.key} field={f} meta={meta} file={files[f.key] ?? null}
@@ -1061,13 +1063,13 @@ export default function FarakhanPage() {
               </SectionCard>
 
               {/* ── بخش ۷: قوانین + کپچا + ثبت ── */}
-              <SectionCard title="۷. قوانین و ثبت نهایی">
+              <SectionCard title={t("۷. قوانین و ثبت نهایی")}>
                 <Stack spacing={2.5}>
                   <FormControlLabel
                     control={<Checkbox checked={form.terms_accepted} onChange={(e) => set("terms_accepted", e.target.checked)} />}
                     label={(
                       <Typography variant="body2">
-                        قوانین و شرایط همکاری را می‌پذیرم و صحت اطلاعات واردشده را تأیید می‌کنم.
+                        {t("قوانین و شرایط همکاری را می‌پذیرم و صحت اطلاعات واردشده را تأیید می‌کنم.")}
                       </Typography>
                     )}
                   />
@@ -1077,18 +1079,18 @@ export default function FarakhanPage() {
 
                   <Box>
                     <Typography variant="subtitle2" fontWeight={800} sx={{ mb: 1 }}>
-                      کپچای امنیتی — حاصل‌جمع دو عدد را وارد کنید
+                      {t("کپچای امنیتی — حاصل‌جمع دو عدد را وارد کنید")}
                     </Typography>
                     <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap">
                       <Paper
                         elevation={0}
                         sx={{ border: "1px solid #e5e7f0", borderRadius: 2, p: 0.5, bgcolor: "#fff" }}
-                        aria-label="تصویر کپچای محاسبهٔ دو عدد"
+                        aria-label={t("تصویر کپچای محاسبهٔ دو عدد")}
                       >
                         {captcha ? (
                           <img
                             src={`data:image/svg+xml;utf8,${encodeURIComponent(captcha.svg)}`}
-                            alt="کپچا: حاصل‌جمع دو عدد"
+                            alt={t("کپچا: حاصل‌جمع دو عدد")}
                             width={190}
                             height={54}
                             style={{ display: "block" }}
@@ -1099,11 +1101,11 @@ export default function FarakhanPage() {
                           </Box>
                         )}
                       </Paper>
-                      <IconButton onClick={loadCaptcha} aria-label="کپچای تازه" title="کپچای تازه">
+                      <IconButton onClick={loadCaptcha} aria-label={t("کپچای تازه")} title={t("کپچای تازه")}>
                         <RefreshIcon />
                       </IconButton>
                       <TextField
-                        size="small" label="پاسخ" value={form.captcha_answer}
+                        size="small" label={t("پاسخ")} value={form.captcha_answer}
                         inputProps={{ inputMode: "numeric", maxLength: 4, dir: "ltr", style: { width: 90 } }}
                         error={!!err("کپچا")}
                         helperText={err("کپچا") || "مثال: ۷۷"}
@@ -1119,7 +1121,7 @@ export default function FarakhanPage() {
                     onClick={onSubmit}
                     sx={{ alignSelf: "flex-start", px: 6 }}
                   >
-                    ذخیره
+                    {t("ذخیره")}
                   </Button>
                 </Stack>
               </SectionCard>

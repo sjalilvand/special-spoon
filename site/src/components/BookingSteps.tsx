@@ -1,14 +1,16 @@
 import { Box, Button, Container, Paper, Stack, Typography } from "@mui/material";
+import { useI18n, useSiteTexts } from "../i18n";
 import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
-import { texts } from "../content/texts";
 
 export default function BookingSteps() {
+  const { t } = useI18n();
+  const tx = useSiteTexts();
   return (
     <Box id="steps" sx={{ py: { xs: 6, md: 9 }, bgcolor: "#fff", position: "relative", overflow: "hidden" }}>
       <Box className="decor-blob" sx={{ width: 300, height: 300, background: "rgba(201,154,91,.12)", top: -80, left: -80 }} />
       <Container maxWidth="lg">
-        <SectionTitle label="نوبت‌دهی" title={texts.stepsTitle} sub={texts.stepsSub} />
+        <SectionTitle label={t("نوبت‌دهی")} title={tx.texts.stepsTitle} sub={tx.texts.stepsSub} />
 
         <Stack
           direction={{ xs: "column", md: "row" }}
@@ -23,7 +25,7 @@ export default function BookingSteps() {
               background: "repeating-linear-gradient(90deg,#e8c4ce 0 10px,transparent 10px 20px)",
             }}
           />
-          {texts.steps.map((s, i) => (
+          {tx.texts.steps.map((s, i) => (
             <Reveal key={s.n} delay={i * 130} variant="up" sx={{ flex: 1, position: "relative", zIndex: 1 }}>
             <Paper
               elevation={0}

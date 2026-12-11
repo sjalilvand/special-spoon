@@ -1,13 +1,15 @@
 import { Box, Container, Paper, Stack, Typography } from "@mui/material";
+import { useI18n, useSiteTexts } from "../i18n";
 import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
-import { texts } from "../content/texts";
 
 export default function Features() {
+  const { t } = useI18n();
+  const tx = useSiteTexts();
   return (
     <Box sx={{ py: { xs: 6, md: 9 } }}>
       <Container maxWidth="lg">
-        <SectionTitle label="چرا ما" title={texts.featuresTitle} sub={texts.featuresSub} />
+        <SectionTitle label={t("چرا ما")} title={tx.texts.featuresTitle} sub={tx.texts.featuresSub} />
         <Box
           sx={{
             display: "grid",
@@ -15,7 +17,7 @@ export default function Features() {
             gap: { xs: 2, md: 2.6 },
           }}
         >
-          {texts.features.map((f, i) => (
+          {tx.texts.features.map((f, i) => (
             <Reveal key={f.title} delay={(i % 4) * 90} variant="up" sx={{ height: "100%" }}>
             <Paper
               elevation={0}

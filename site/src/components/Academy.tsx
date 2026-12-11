@@ -1,14 +1,16 @@
 import { Box, Button, Card, CardContent, Chip, Container, Typography } from "@mui/material";
+import { useI18n, useSiteTexts } from "../i18n";
 import { Link as RouterLink } from "react-router-dom";
 import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
-import { texts } from "../content/texts";
 
 export default function Academy() {
+  const { t } = useI18n();
+  const tx = useSiteTexts();
   return (
     <Box id="academy" sx={{ py: { xs: 6, md: 9 }, bgcolor: "#fff" }}>
       <Container maxWidth="lg">
-        <SectionTitle label="آموزش" title={texts.academyTitle} sub={texts.academySub} />
+        <SectionTitle label={t("آموزش")} title={tx.texts.academyTitle} sub={tx.texts.academySub} />
         <Box
           sx={{
             display: "grid",
@@ -16,7 +18,7 @@ export default function Academy() {
             gap: { xs: 2, md: 3 },
           }}
         >
-          {texts.academy.map((a, i) => (
+          {tx.texts.academy.map((a, i) => (
             <Reveal key={a.title} delay={i * 120} variant="up" sx={{ height: "100%" }}>
             <Card
               className="hover-lift card-shine"

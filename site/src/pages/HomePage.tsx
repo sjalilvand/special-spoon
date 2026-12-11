@@ -1,4 +1,5 @@
 import { Box } from "@mui/material";
+import { useI18n } from "../i18n";
 import About from "../components/About";
 import AppDownload from "../components/AppDownload";
 import Academy from "../components/Academy";
@@ -19,11 +20,12 @@ import { useEffect } from "react";
 import { applySeo } from "../seo";
 
 export default function HomePage() {
+  const { t } = useI18n();
   useEffect(() => {
     applySeo({
-      title: "رز دکتر | کلینیک مشاوره و روان‌درمانی؛ نوبت‌دهی آنلاین",
+      title: t("رز دکتر | کلینیک مشاوره و روان‌درمانی؛ نوبت‌دهی آنلاین"),
       description:
-        "رزرو نوبت آنلاین روان‌درمانی و مشاوره در کلینیک رز دکتر با تیمی از مشاوران متخصص در شعب سراسر کشور؛ محیطی امن و محرمانه.",
+        t("رزرو نوبت آنلاین روان‌درمانی و مشاوره در کلینیک رز دکتر با تیمی از مشاوران متخصص در شعب سراسر کشور؛ محیطی امن و محرمانه."),
       path: "/",
     });
   }, []);

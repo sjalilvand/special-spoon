@@ -2,6 +2,7 @@
 import {
   Alert, Box, Button, Chip, Container, Divider, Paper, Stack, Typography,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import { useCallback, useEffect, useState } from "react";
 import { applySeo } from "../seo";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
@@ -17,6 +18,7 @@ import {
 const fa = (n: number) => n.toLocaleString("fa-IR");
 
 export default function AcademyCartPage() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [courses, setCourses] = useState<AcademyCourseSummary[] | null>(null);
@@ -39,7 +41,7 @@ export default function AcademyCartPage() {
   useEffect(() => {
     window.scrollTo(0, 0);
     // فاز ۱۰۱ — سئو: سبد خرید خصوصی است؛ ایندکس نشود (applySeo عنوان را هم تنظیم می‌کند)
-    applySeo({ title: "سبد خرید | آکادمی رز دکتر", path: "/academy/cart", noindex: true });
+    applySeo({ title: t("سبد خرید | آکادمی رز دکتر"), path: "/academy/cart", noindex: true });
     reload();
     fetchAcademyCourses().then(setCourses).catch(() => setCourses([]));
     const onCart = () => reload();
@@ -91,7 +93,7 @@ export default function AcademyCartPage() {
       <Header />
       <Box sx={{ background: "linear-gradient(180deg,#fdf3f5 0%,#ffffff 100%)", pb: 6 }}>
         <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 }, minHeight: "55vh" }}>
-          <Typography variant="h4" fontWeight={800} color="primary.main">سبد خرید</Typography>
+          <Typography variant="h4" fontWeight={800} color="primary.main">{t("سبد خرید")}</Typography>
           <Typography variant="body2" color="text.secondary" mt={1}>
             همهٔ دوره‌های سبد با «یک» پرداخت فعال می‌شوند.
           </Typography>
@@ -100,11 +102,11 @@ export default function AcademyCartPage() {
           {okMsg && <Alert severity="success" sx={{ mt: 2 }}>{okMsg}</Alert>}
 
           <Stack spacing={1.5} mt={3}>
-            {!courses && <Typography color="text.secondary">در حال بارگذاری...</Typography>}
+            {!courses && <Typography color="text.secondary">{t("در حال بارگذاری...")}</Typography>}
             {courses && lines.length === 0 && (
               <Paper sx={{ p: 4, textAlign: "center", border: "1px solid #f3dce2" }}>
-                <Typography color="text.secondary" mb={2}>سبد خرید شما خالی است.</Typography>
-                <Button component={RouterLink} to="/academy" variant="contained">مشاهده دوره‌ها</Button>
+                <Typography color="text.secondary" mb={2}>{t("سبد خرید شما خالی است.")}</Typography>
+                <Button component={RouterLink} to="/academy" variant="contained">{t("مشاهده دوره‌ها")}</Button>
               </Paper>
             )}
             {lines.map((c) => (
@@ -121,7 +123,7 @@ export default function AcademyCartPage() {
                     </Typography>
                   </Box>
                   {c.is_free
-                    ? <Chip size="small" color="success" label="رایگان" />
+                    ? <Chip size="small" color="success" label={t("رایگان")} />
                     : <Typography fontWeight={800} color="primary.main">{fa(c.price_amount)} ریال</Typography>}
                   <Button size="small" color="error" onClick={() => { removeFromCart(c.id); reload(); }}>
                     حذف
@@ -134,7 +136,7 @@ export default function AcademyCartPage() {
           {lines.length > 0 && (
             <Paper sx={{ p: 3, mt: 3, border: "1px solid #f3dce2", borderRadius: 3 }}>
               <Stack direction="row" justifyContent="space-between" alignItems="center">
-                <Typography variant="body1">جمع قابل پرداخت</Typography>
+                <Typography variant="body1">{t("جمع قابل پرداخت")}</Typography>
                 <Typography variant="h6" fontWeight={800} color="primary.main">
                   {hasPaid ? `${fa(total)} ریال` : "رایگان"}
                 </Typography>

@@ -1,15 +1,17 @@
 import { Box, Card, CardContent, Chip, Container, Stack, Typography } from "@mui/material";
+import { useI18n, useSiteTexts } from "../i18n";
 import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
-import { texts } from "../content/texts";
 
 const TAG_COLORS = ["#BE185D", "#1E40AF", "#F472B6"];
 
 export default function Articles() {
+  const { t } = useI18n();
+  const tx = useSiteTexts();
   return (
     <Box sx={{ py: { xs: 6, md: 9 } }}>
       <Container maxWidth="lg">
-        <SectionTitle label="مجله" title={texts.articlesTitle} sub={texts.articlesSub} />
+        <SectionTitle label={t("مجله")} title={tx.texts.articlesTitle} sub={tx.texts.articlesSub} />
         <Box
           sx={{
             display: "grid",
@@ -17,7 +19,7 @@ export default function Articles() {
             gap: { xs: 2, md: 3 },
           }}
         >
-          {texts.articles.map((a, i) => (
+          {tx.texts.articles.map((a, i) => (
             <Reveal key={a.title} delay={i * 110} variant="up" sx={{ height: "100%" }}>
             <Card
               className="hover-lift card-shine"

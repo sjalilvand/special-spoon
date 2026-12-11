@@ -4,6 +4,7 @@ import {
   Alert, Box, Button, Chip, Container, Divider, LinearProgress, Paper, Snackbar,
   Stack, Typography,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link as RouterLink, useNavigate, useParams } from "react-router-dom";
 import { applySeo } from "../seo";
@@ -39,6 +40,7 @@ function kindEmoji(kind: string): string {
 }
 
 function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; courseId: string; onClose: () => void }) {
+  const { t } = useI18n();
   const [video, setVideo] = useState<{ kind: "mp4" | "embed"; url: string; title: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [noDirectVideo, setNoDirectVideo] = useState(false); // فاز ۱۰۴
@@ -98,7 +100,7 @@ function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; co
           <Typography variant="h6" fontWeight={800} color="#fff" flexGrow={1}>
             {video?.title ?? (noDirectVideo ? "فایل‌های جلسه" : "در حال بارگذاری ویدیو...")}
           </Typography>
-          <Button variant="contained" size="small" onClick={onClose}>بستن ✕</Button>
+          <Button variant="contained" size="small" onClick={onClose}>{t("بستن ✕")}</Button>
         </Stack>
         {error && <Alert severity="error">{error}</Alert>}
         {noDirectVideo && !error && (
@@ -138,15 +140,15 @@ function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; co
                   <Typography variant="body2" sx={{ color: "#E2E8F0", flexGrow: 1, minWidth: 180 }}>
                     {f.title || f.original_name}
                     <Box component="span" sx={{ color: "#94A3B8" }}>
-                      {" "}— {kindLabel(f.kind)} • {fa(Number((f.size_bytes / 1048576).toFixed(1)))} مگابایت
+                      {" "}— {t(kindLabel(f.kind))} • {fa(Number((f.size_bytes / 1048576).toFixed(1)))} مگابایت
                     </Box>
                   </Typography>
                   {f.scan_status === "quarantined" ? (
-                    <Chip size="small" label="در قرنطینه" color="error" />
+                    <Chip size="small" label={t("در قرنطینه")} color="error" />
                   ) : f.kind === "video" || f.kind === "audio" ? (
                     <Button size="small" variant="contained" color="secondary"
                       onClick={() => { void playFile(f); }}>
-                      پخش
+                      {t("پخش")}
                     </Button>
                   ) : (
                     <Button size="small" variant="outlined" color="secondary"
@@ -179,6 +181,7 @@ function EpisodePlayer({ sessionId, courseId, onClose }: { sessionId: string; co
 }
 
 function EpisodeRow({ ep, onPlay }: { ep: Episode; onPlay: (id: string) => void }) {
+  const { t } = useI18n();
   const access = ep.access ?? (ep.is_free ? "free" : "locked");
   // فاز ۱۰۴ — جلسهٔ دارای فایل ویدئو/صوتِ بارگذاری‌شده (بدون video_url) هم قابل پخش است
   const hasFiles = (ep.files_count ?? 0) > 0;
@@ -214,15 +217,16 @@ function EpisodeRow({ ep, onPlay }: { ep: Episode; onPlay: (id: string) => void 
       </Box>
       {playable && (
         <Button size="small" variant="outlined" onClick={() => onPlay(ep.id)}>
-          {ep.has_video ? "پخش" : "مشاهده جلسه"}
+          {ep.has_video ? t("پخش") : t("مشاهده جلسه")}
         </Button>
       )}
-      {ep.watched && <Chip size="small" color="success" label="دیده شد" variant="outlined" />}
+      {ep.watched && <Chip size="small" color="success" label={t("دیده شد")} variant="outlined" />}
     </Stack>
   );
 }
 
 export default function AcademyCoursePage() {
+  const { t } = useI18n();
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const [course, setCourse] = useState<AcademyCourseDetail | null>(null);
@@ -324,7 +328,7 @@ export default function AcademyCoursePage() {
         <Header />
         <Container maxWidth="md" sx={{ py: 8, textAlign: "center" }}>
           <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>
-          <Button component={RouterLink} to="/academy" variant="contained">بازگشت به آکادمی</Button>
+          <Button component={RouterLink} to="/academy" variant="contained">{t("بازگشت به آکادمی")}</Button>
         </Container>
         <Footer />
       </Box>
@@ -346,7 +350,7 @@ export default function AcademyCoursePage() {
               <Box>
                 <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap mb={1.5}>
                   {course.is_free
-                    ? <Chip color="success" size="small" label="رایگان" sx={{ fontWeight: 700 }} />
+                    ? <Chip color="success" size="small" label={t("رایگان")} sx={{ fontWeight: 700 }} />
                     : <Chip size="small" label={`${fa(course.price_amount)} ریال`} sx={{ fontWeight: 700, bgcolor: "#fbe9ee", color: "primary.main" }} />}
                   {course.free_episodes_count > 0 && (
                     <Chip size="small" variant="outlined" label={`${fa(course.free_episodes_count)} جلسه رایگان`} />
@@ -385,7 +389,7 @@ export default function AcademyCoursePage() {
                     </Stack>
                   ) : pendingEntry ? (
                     <Stack spacing={1.2}>
-                      <Alert severity="warning" sx={{ fontSize: 13 }}>ثبت‌نام شما در انتظار پرداخت است</Alert>
+                      <Alert severity="warning" sx={{ fontSize: 13 }}>{t("ثبت‌نام شما در انتظار پرداخت است")}</Alert>
                       <Button variant="contained" onClick={() => navigate(`/academy/cart?order=${pendingEntry.order?.id ?? ""}`)}>
                         تکمیل پرداخت ({fa(pendingEntry.order?.payable_amount ?? 0)} ریال)
                       </Button>
@@ -425,7 +429,7 @@ export default function AcademyCoursePage() {
                   </Typography>
                   <Stack direction="row" spacing={1} mt={1}>
                     <Button component={RouterLink} to="/academy/cart" size="small">سبد خرید{cart > 0 ? ` (${fa(cart)})` : ""}</Button>
-                    {user && <Button component={RouterLink} to="/academy/my" size="small">دوره‌های من</Button>}
+                    {user && <Button component={RouterLink} to="/academy/my" size="small">{t("دوره‌های من")}</Button>}
                   </Stack>
                 </Paper>
               </Box>
@@ -434,7 +438,7 @@ export default function AcademyCoursePage() {
             {/* توضیحات */}
             {course.description && (
               <Paper elevation={0} sx={{ mt: 4, p: { xs: 2.5, md: 3.5 }, borderRadius: 4, border: "1px solid #f3dce2" }}>
-                <Typography variant="h6" fontWeight={800} color="primary.main" mb={1.5}>درباره این دوره</Typography>
+                <Typography variant="h6" fontWeight={800} color="primary.main" mb={1.5}>{t("درباره این دوره")}</Typography>
                 <Typography variant="body2" sx={{ lineHeight: 2.2, whiteSpace: "pre-line" }}>
                   {course.description}
                 </Typography>
@@ -447,7 +451,7 @@ export default function AcademyCoursePage() {
                 جلسات دوره {enrolled ? "(دسترسی شما فعال است)" : ""}
               </Typography>
               {course.episodes.length === 0 && (
-                <Typography variant="body2" color="text.secondary">جلسه‌ای ثبت نشده است.</Typography>
+                <Typography variant="body2" color="text.secondary">{t("جلسه‌ای ثبت نشده است.")}</Typography>
               )}
               {(mine?.episodes ?? course.episodes).map((ep) => (
                 <EpisodeRow key={ep.id} ep={ep} onPlay={(id) => setPlaySession(id)} />
@@ -471,14 +475,14 @@ export default function AcademyCoursePage() {
         <Paper sx={{ position: "fixed", inset: 0, zIndex: 1300, bgcolor: "rgba(20,10,14,.94)", p: { xs: 1.5, md: 4 }, overflow: "auto" }}>
           <Container maxWidth="md">
             <Stack direction="row" justifyContent="flex-end" mb={2}>
-              <Button variant="contained" size="small" onClick={() => setTrailerOpen(false)}>بستن ✕</Button>
+              <Button variant="contained" size="small" onClick={() => setTrailerOpen(false)}>{t("بستن ✕")}</Button>
             </Stack>
             {/\.(mp4|webm|m3u8)(\?|$)/i.test(course.trailer_url) ? (
               <Box component="video" controls autoPlay src={course.trailer_url}
                 sx={{ width: "100%", borderRadius: 3, bgcolor: "#000", maxHeight: "72vh" }} />
             ) : (
               <Box sx={{ position: "relative", paddingTop: "56.25%" }}>
-                <Box component="iframe" src={course.trailer_url} title="تریلر" allowFullScreen
+                <Box component="iframe" src={course.trailer_url} title={t("تریلر")} allowFullScreen
                   sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", border: 0, borderRadius: 3 }} />
               </Box>
             )}

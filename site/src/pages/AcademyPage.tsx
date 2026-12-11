@@ -1,5 +1,6 @@
 // فاز ۸۶ - آکادمی رز دکتر: ویترین عمومی دوره‌ها (فهرست + فیلتر دسته)
 import { Box, Card, CardContent, CardMedia, Chip, Container, Paper, Skeleton, Stack, Typography, Button } from "@mui/material";
+import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { applySeo } from "../seo";
@@ -10,11 +11,13 @@ import { CART_EVENT, addToCart, cartCount, fetchAcademyCourses, getStoredUser, t
 const fa = (n: number) => n.toLocaleString("fa-IR");
 
 function PriceBadge({ c }: { c: AcademyCourseSummary }) {
-  if (c.is_free) return <Chip size="small" color="success" label="رایگان" sx={{ fontWeight: 700 }} />;
+  const { t } = useI18n();
+  if (c.is_free) return <Chip size="small" color="success" label={t("رایگان")} sx={{ fontWeight: 700 }} />;
   return <Chip size="small" label={`${fa(c.price_amount)} ریال`} sx={{ fontWeight: 700, bgcolor: "#fbe9ee", color: "primary.main" }} />;
 }
 
 export default function AcademyPage() {
+  const { t } = useI18n();
   const [courses, setCourses] = useState<AcademyCourseSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [topic, setTopic] = useState<string>("");
@@ -23,7 +26,7 @@ export default function AcademyPage() {
 
   useEffect(() => {
     applySeo({
-      title: "آکادمی رز دکتر | آموزش روان‌شناسی و دوره‌های آنلاین",
+      title: t("آکادمی رز دکتر | آموزش روان‌شناسی و دوره‌های آنلاین"),
       description:
         "دوره‌های آنلاین روان‌شناسی آکادمی رز دکتر با ویدئو، جزوه و آزمون؛ ثبت‌نام ساده و گواهی پس از قبولی.",
       path: "/academy",
@@ -57,8 +60,8 @@ export default function AcademyPage() {
       <Box sx={{ background: "linear-gradient(180deg,#fdf3f5 0%,#ffffff 100%)", pb: 6 }}>
         <Container maxWidth="lg" sx={{ py: { xs: 4, md: 6 }, minHeight: "55vh" }}>
           <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap>
-            <Typography variant="h4" fontWeight={800} color="primary.main">آکادمی رز دکتر</Typography>
-            <Chip size="small" label="دوره‌های ویدیویی روان‌شناسی" variant="outlined" />
+            <Typography variant="h4" fontWeight={800} color="primary.main">{t("آکادمی رز دکتر")}</Typography>
+            <Chip size="small" label={t("دوره‌های ویدیویی روان‌شناسی")} variant="outlined" />
             <Box flexGrow={1} />
             {user && (
               <Button component={RouterLink} to="/academy/my" variant="outlined" size="small">
@@ -75,7 +78,7 @@ export default function AcademyPage() {
 
           {topics.length > 1 && (
             <Stack direction="row" spacing={1} mt={2.5} flexWrap="wrap" useFlexGap>
-              <Chip label="همه" onClick={() => setTopic("")} color={topic === "" ? "primary" : "default"} variant={topic === "" ? "filled" : "outlined"} />
+              <Chip label={t("همه")} onClick={() => setTopic("")} color={topic === "" ? "primary" : "default"} variant={topic === "" ? "filled" : "outlined"} />
               {topics.map((t) => (
                 <Chip key={t} label={t} onClick={() => setTopic(t)} color={topic === t ? "primary" : "default"} variant={topic === t ? "filled" : "outlined"} />
               ))}

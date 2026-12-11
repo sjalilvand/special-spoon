@@ -8,9 +8,9 @@
 import {
   Box, Container, Divider, Paper, Stack, Typography,
 } from "@mui/material";
+import { useI18n, useSiteTexts } from "../i18n";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { payRules } from "../content/payRules";
 import { useEffect } from "react";
 import { applySeo } from "../seo";
 
@@ -20,14 +20,15 @@ interface RuleSection {
   items: string[];
 }
 
-const SECTIONS: RuleSection[] = payRules.sections as RuleSection[];
-
 export default function PaymentRulesPage() {
+  const { t } = useI18n();
+  const { payRules } = useSiteTexts();
+  const SECTIONS: RuleSection[] = payRules.sections as RuleSection[];
   useEffect(() => {
     applySeo({
-      title: "قوانین پرداخت و استرداد وجه | رز دکتر",
+      title: t("قوانین پرداخت و استرداد وجه | رز دکتر"),
       description:
-        "قوانین رسمی پرداخت، نوبت‌دهی و استرداد وجه در کلینیک رز دکتر؛ شفافیت مالی پیش از رزرو نوبت مشاوره.",
+        t("قوانین رسمی پرداخت، نوبت‌دهی و استرداد وجه در کلینیک رز دکتر؛ شفافیت مالی پیش از رزرو نوبت مشاوره."),
       path: "/payment-rules",
     });
   }, []);

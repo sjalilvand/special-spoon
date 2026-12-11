@@ -2,6 +2,7 @@
 import {
   Alert, Box, Button, Chip, Container, LinearProgress, Paper, Stack, Typography,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import { useEffect, useState } from "react";
 import { applySeo } from "../seo";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
@@ -22,6 +23,7 @@ const STATUS: Record<string, { label: string; color: "success" | "warning" | "in
 };
 
 export default function AcademyMyPage() {
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [courses, setCourses] = useState<AcademyMyCourse[] | null>(null);
   const [user, setUser] = useState<{ display_name: string; mobile: string } | null>(null);
@@ -46,7 +48,7 @@ export default function AcademyMyPage() {
           setAuthOpen(true);
           setCourses([]);
         } else {
-          setError(e instanceof Error ? e.message : "خطا");
+          setError(e instanceof Error ? e.message : t("خطا"));
         }
       });
   };
@@ -54,7 +56,7 @@ export default function AcademyMyPage() {
   useEffect(() => {
     window.scrollTo(0, 0);
     // فاز ۱۰۱ — سئو: صفحهٔ شخصی کاربر؛ ایندکس نشود
-    applySeo({ title: "دوره‌های من | آکادمی رز دکتر", path: "/academy/my", noindex: true });
+    applySeo({ title: t("دوره‌های من | آکادمی رز دکتر"), path: "/academy/my", noindex: true });
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -66,7 +68,7 @@ export default function AcademyMyPage() {
       const pay = await academyPay(c.order.id);
       window.location.href = pay.redirect_url;
     } catch (e) {
-      setError(e instanceof Error ? e.message : "خطا در آغاز پرداخت");
+      setError(e instanceof Error ? e.message : t("خطا در آغاز پرداخت"));
       setBusyId(null);
     }
   };
@@ -77,7 +79,7 @@ export default function AcademyMyPage() {
       <Box sx={{ background: "linear-gradient(180deg,#fdf3f5 0%,#ffffff 100%)", pb: 6 }}>
         <Container maxWidth="md" sx={{ py: { xs: 4, md: 6 }, minHeight: "55vh" }}>
           <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap" useFlexGap>
-            <Typography variant="h4" fontWeight={800} color="primary.main">دوره‌های من</Typography>
+            <Typography variant="h4" fontWeight={800} color="primary.main">{t("دوره‌های من")}</Typography>
             <Box flexGrow={1} />
             {user && (
               <>
@@ -85,7 +87,7 @@ export default function AcademyMyPage() {
                   {user.display_name} • <span dir="ltr">{user.mobile}</span>
                 </Typography>
                 <Button size="small" onClick={() => { clearSession(); setUser(null); setCourses([]); setAuthOpen(true); }}>
-                  خروج
+                  {t("خروج")}
                 </Button>
               </>
             )}
@@ -96,14 +98,15 @@ export default function AcademyMyPage() {
 
           {courses && courses.length === 0 && (
             <Paper sx={{ p: 4, mt: 3, textAlign: "center", border: "1px solid #f3dce2" }}>
-              <Typography color="text.secondary" mb={2}>هنوز در دوره‌ای ثبت‌نام نکرده‌اید.</Typography>
-              <Button component={RouterLink} to="/academy" variant="contained">مشاهده دوره‌های آکادمی</Button>
+              <Typography color="text.secondary" mb={2}>{t("هنوز در دوره‌ای ثبت‌نام نکرده‌اید.")}</Typography>
+              <Button component={RouterLink} to="/academy" variant="contained">{t("مشاهده دوره‌های آکادمی")}</Button>
             </Paper>
           )}
 
           <Stack spacing={1.5} mt={3}>
             {(courses ?? []).map((c) => {
-              const st = STATUS[c.status] ?? { label: c.status, color: "default" as const };
+              const st0 = STATUS[c.status] ?? { label: c.status, color: "default" as const };
+              const st = { ...st0, label: t(st0.label) };
               return (
                 <Paper key={c.enrollment_id} sx={{ p: 2.2, border: "1px solid #f3dce2", borderRadius: 3 }}>
                   <Stack direction={{ xs: "column", sm: "row" }} spacing={2} alignItems={{ sm: "center" }}>
@@ -118,19 +121,19 @@ export default function AcademyMyPage() {
                       </Stack>
                       <Typography variant="caption" color="text.secondary">
                         {c.status === "pending"
-                          ? `پرداخت معلق — ${fa(c.order?.payable_amount ?? 0)} ریال (سفارش ${c.order?.order_number ?? ""})`
+                          ? `${t("پرداخت معلق —")} ${fa(c.order?.payable_amount ?? 0)} ${t("ریال (سفارش")} ${c.order?.order_number ?? ""})`
                           : c.course.episodes_count > 0
-                            ? `پیشرفت: ${fa(c.watched_count)} از ${fa(c.course.episodes_count)} جلسه`
-                            : "به‌زودی"}
+                            ? `${t("پیشرفت:")} ${fa(c.watched_count)} ${t("از")} ${fa(c.course.episodes_count)} ${t("جلسه")}`
+                            : t("به‌زودی")}
                       </Typography>
                     </Box>
                     {c.status === "pending" && c.order ? (
                       <Button variant="contained" disabled={busyId === c.enrollment_id} onClick={() => void resumePayment(c)}>
-                        {busyId === c.enrollment_id ? "..." : "تکمیل پرداخت"}
+                        {busyId === c.enrollment_id ? "..." : t("تکمیل پرداخت")}
                       </Button>
                     ) : (
                       <Button variant="contained" onClick={() => navigate(`/academy/c/${c.course.slug}`)}>
-                        تماشا
+                        {t("تماشا")}
                       </Button>
                     )}
                   </Stack>

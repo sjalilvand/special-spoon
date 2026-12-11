@@ -1,6 +1,6 @@
 import { Box, Container, Stack, Typography } from "@mui/material";
+import { useSiteTexts } from "../i18n";
 import { useEffect, useRef, useState } from "react";
-import { texts } from "../content/texts";
 import Reveal from "./Reveal";
 
 const FA_DIGITS = "۰۱۲۳۴۵۶۷۸۹";
@@ -60,6 +60,7 @@ function CountUp({ target, suffix, duration = 1600 }: { target: number; suffix: 
 }
 
 export default function Stats() {
+  const tx = useSiteTexts();
   return (
     <Box
       sx={{
@@ -85,7 +86,7 @@ export default function Stats() {
 
       <Container sx={{ position: "relative" }}>
         <Stack direction="row" spacing={{ xs: 3, md: 6 }} justifyContent="center" flexWrap="wrap" useFlexGap>
-          {texts.stats.map((s, i) => (
+          {tx.texts.stats.map((s, i) => (
             <Reveal key={s.label} delay={i * 110} variant="up" sx={{ textAlign: "center", minWidth: 150 }}>
               <Typography
                 variant="h3"

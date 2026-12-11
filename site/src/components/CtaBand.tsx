@@ -1,8 +1,9 @@
 import { Box, Button, Container, Stack, Typography } from "@mui/material";
-import { texts } from "../content/texts";
+import { useSiteTexts } from "../i18n";
 import Reveal from "./Reveal";
 
 export default function CtaBand() {
+  const tx = useSiteTexts();
   return (
     <Box
       sx={{
@@ -18,10 +19,10 @@ export default function CtaBand() {
         <Reveal variant="zoom">
         <Stack spacing={2} alignItems="center" textAlign="center">
           <Typography variant="h3" fontWeight={800} color="#fff" sx={{ fontSize: { xs: 26, md: 38 } }}>
-            {texts.ctaBand.title}
+            {tx.texts.ctaBand.title}
           </Typography>
           <Typography variant="body1" sx={{ maxWidth: 560, color: "rgba(255,255,255,0.92)", lineHeight: 2 }}>
-            {texts.ctaBand.sub}
+            {tx.texts.ctaBand.sub}
           </Typography>
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1.6} mt={1.5}>
             <Button
@@ -29,7 +30,7 @@ export default function CtaBand() {
               size="large"
               sx={{ bgcolor: "#fff", color: "primary.main", fontWeight: 800, px: 4, "&:hover": { bgcolor: "#fbe9ee" } }}
             >
-              {texts.ctaBand.button}
+              {tx.texts.ctaBand.button}
             </Button>
             <Button
               href="/booking"

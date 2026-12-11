@@ -1,16 +1,18 @@
 import { Box, Button, Container, Paper, Stack, Typography } from "@mui/material";
+import { useI18n, useSiteTexts } from "../i18n";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { psycho } from "../content/psycho";
 import { useEffect } from "react";
 import { applySeo } from "../seo";
 
 export default function PsychotherapyPage() {
+  const { t } = useI18n();
+  const { psycho } = useSiteTexts();
   useEffect(() => {
     applySeo({
-      title: "روان‌درمانی در رز دکتر | رویکردها و خدمات درمانی",
+      title: t("روان‌درمانی در رز دکتر | رویکردها و خدمات درمانی"),
       description:
-        "خدمات روان‌درمانی رز دکتر؛ رویکردهای درمانی تخصصی برای اضطراب، افسردگی و مسائل بین‌فردی با جلسات حضوری و آنلاین.",
+        t("خدمات روان‌درمانی رز دکتر؛ رویکردهای درمانی تخصصی برای اضطراب، افسردگی و مسائل بین‌فردی با جلسات حضوری و آنلاین."),
       path: "/services/psychotherapy",
     });
   }, []);
@@ -88,7 +90,7 @@ export default function PsychotherapyPage() {
 
       <Box sx={{ py: 6, textAlign: "center" }}>
         <Button href="/#consult" variant="contained" size="large">
-          درخواست مشاوره
+          {t("درخواست مشاوره")}
         </Button>
       </Box>
 

@@ -10,6 +10,7 @@ import {
   Box, Chip, CircularProgress, Container, Divider, Grid, Link, Paper,
   Stack, Typography, Button,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { applySeo } from "../seo";
 import Header from "../components/Header";
@@ -43,6 +44,7 @@ function pinIcon(count: number) {
 }
 
 function ClinicCard({ c }: { c: MapClinic }) {
+  const { t } = useI18n();
   const Row = ({ icon, label, value, href }: { icon: string; label: string; value: string | null; href?: string | null }) =>
     value ? (
       <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ py: 0.4 }}>
@@ -60,23 +62,23 @@ function ClinicCard({ c }: { c: MapClinic }) {
         <Typography variant="h6" fontWeight={800} color="primary">
           {clinicTitle(c.province || c.city)}
         </Typography>
-        <Chip size="small" color="primary" label={`${faNum(c.counselor_count)} مشاور`} />
+        <Chip size="small" color="primary" label={`${faNum(c.counselor_count)} ${t("مشاور")}`} />
       </Stack>
 
       <Box sx={{ mt: 1 }}>
-        <Row icon="🏥" label="نشانی" value={c.address} />
-        <Row icon="📮" label="کدپستی" value={c.postal_code} />
-        <Row icon="☎️" label="شماره کلینیک" value={c.phone} href={c.phone ? `tel:${c.phone}` : null} />
-        <Row icon="👤" label="مدیر کلینیک" value={c.manager_name ? `${c.manager_name}${c.manager_phone ? ` — ${c.manager_phone}` : ""}` : null}
+        <Row icon="🏥" label={t("نشانی")} value={c.address} />
+        <Row icon="📮" label={t("کدپستی")} value={c.postal_code} />
+        <Row icon="☎️" label={t("شماره کلینیک")} value={c.phone} href={c.phone ? `tel:${c.phone}` : null} />
+        <Row icon="👤" label={t("مدیر کلینیک")} value={c.manager_name ? `${c.manager_name}${c.manager_phone ? ` — ${c.manager_phone}` : ""}` : null}
           href={c.manager_phone ? `tel:${c.manager_phone}` : null} />
-        <Row icon="📋" label="مسئول اجرایی" value={c.exec_name ? `${c.exec_name}${c.exec_phone ? ` — ${c.exec_phone}` : ""}` : null}
+        <Row icon="📋" label={t("مسئول اجرایی")} value={c.exec_name ? `${c.exec_name}${c.exec_phone ? ` — ${c.exec_phone}` : ""}` : null}
           href={c.exec_phone ? `tel:${c.exec_phone}` : null} />
-        <Row icon="🕗" label="ساعات کاری" value={c.working_hours} />
+        <Row icon="🕗" label={t("ساعات کاری")} value={c.working_hours} />
         {c.map_url && (
           <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 0.4 }}>
             <Box component="span" sx={{ fontSize: 15 }}>📍</Box>
             <Link href={c.map_url} target="_blank" rel="noopener" sx={{ fontWeight: 700 }}>
-              مسیریابی در نشان
+              {t("مسیریابی در نشان")}
             </Link>
           </Stack>
         )}
@@ -121,6 +123,7 @@ function ClinicCard({ c }: { c: MapClinic }) {
 }
 
 export default function ClinicsPage() {
+  const { t } = useI18n();
   const [items, setItems] = useState<MapClinic[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<MapClinic | null>(null);
@@ -136,9 +139,9 @@ export default function ClinicsPage() {
   // فاز ۱۰۱ — سئو: عنوان/توضیح/canonical صفحهٔ نقشهٔ کلینیک‌ها (بند WEB-04)
   useEffect(() => {
     applySeo({
-      title: "کلینیک‌ها و شعب رز دکتر | نقشهٔ شعب سراسر کشور",
+      title: t("کلینیک‌ها و شعب رز دکتر | نقشهٔ شعب سراسر کشور"),
       description:
-        "نشانی، تلفن و ساعات کاری کلینیک‌های رز دکتر در استان‌ها؛ روی نقشه شعبهٔ نزدیک خود را پیدا کنید و نوبت مشاوره بگیرید.",
+        t("نشانی، تلفن و ساعات کاری کلینیک‌های رز دکتر در استان‌ها؛ روی نقشه شعبهٔ نزدیک خود را پیدا کنید و نوبت مشاوره بگیرید."),
       path: "/clinics",
     });
   }, []);
@@ -239,7 +242,7 @@ export default function ClinicsPage() {
                     {clinics.pickHint}
                   </Typography>
                   <Typography variant="caption" color="text.secondary">
-                    مجموع مشاوران فعال: {faNum(items.reduce((s, x) => s + x.counselor_count, 0))} نفر در {faNum(items.length)} استان
+                    {t("مجموع مشاوران فعال")}: {faNum(items.reduce((s, x) => s + x.counselor_count, 0))} {t("نفر در")} {faNum(items.length)} {t("استان")}
                   </Typography>
                 </Paper>
               )}

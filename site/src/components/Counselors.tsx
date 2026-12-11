@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink } from "react-router-dom";
 import { fetchPublicCounselors } from "../api";
 import type { PublicCounselor } from "../api";
-import { texts } from "../content/texts";
+import { useI18n, useSiteTexts } from "../i18n";
 import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
 import {
@@ -53,6 +53,7 @@ function mixRose(t: number): string {
 /* ------------------------------------------------------------------ */
 
 function CounselorCard({ c }: { c: PublicCounselor }) {
+  const { t } = useI18n();
   return (
     <Paper
       className="hover-lift card-shine"
@@ -112,9 +113,9 @@ function CounselorCard({ c }: { c: PublicCounselor }) {
           <Stack direction="row" spacing={0.75} alignItems="center" justifyContent="center">
             <Stars value={c.rating_avg ?? null} />
             <Typography variant="body2" fontWeight={700}>
-              {c.rating_avg ? faNum(c.rating_avg) : "جدید"}
+              {c.rating_avg ? faNum(c.rating_avg) : t("جدید")}
             </Typography>
-            <Typography variant="caption" color="text.secondary">({faNum(c.review_count)} نظر)</Typography>
+            <Typography variant="caption" color="text.secondary">({faNum(c.review_count)} {t("نظر")})</Typography>
           </Stack>
           <Button
             component={RouterLink}
@@ -124,7 +125,7 @@ function CounselorCard({ c }: { c: PublicCounselor }) {
             className="shine-btn"
             sx={{ mt: 1.6, borderRadius: 99, fontWeight: 800, px: 3 }}
           >
-            رزرو نوبت
+            {t("رزرو نوبت")}
           </Button>
         </Stack>
       </Box>
@@ -137,6 +138,7 @@ function CounselorCard({ c }: { c: PublicCounselor }) {
 /* ------------------------------------------------------------------ */
 
 function FaPagination({ page, pages, onChange }: { page: number; pages: number; onChange: (p: number) => void }) {
+  const { t } = useI18n();
   if (pages <= 1) return null;
   const nums: (number | "…")[] = [];
   for (let i = 1; i <= pages; i++) {
@@ -146,7 +148,7 @@ function FaPagination({ page, pages, onChange }: { page: number; pages: number; 
   return (
     <Stack direction="row" spacing={0.6} alignItems="center" justifyContent="center" sx={{ mt: 3.5 }} className="fade-in">
       <IconButton
-        size="small" aria-label="صفحه قبل"
+        size="small" aria-label={t("صفحه قبل")}
         disabled={page === 1}
         onClick={() => onChange(page - 1)}
         sx={{ border: "1px solid #f0d9df", "&:hover": { bgcolor: "#faf0f3" }, "&.Mui-disabled": { opacity: 0.35 } }}
@@ -177,7 +179,7 @@ function FaPagination({ page, pages, onChange }: { page: number; pages: number; 
         ),
       )}
       <IconButton
-        size="small" aria-label="صفحه بعد"
+        size="small" aria-label={t("صفحه بعد")}
         disabled={page === pages}
         onClick={() => onChange(page + 1)}
         sx={{ border: "1px solid #f0d9df", "&:hover": { bgcolor: "#faf0f3" }, "&.Mui-disabled": { opacity: 0.35 } }}
@@ -195,6 +197,8 @@ function FaPagination({ page, pages, onChange }: { page: number; pages: number; 
 const ALL = "all";
 
 export default function Counselors() {
+  const { t } = useI18n();
+  const tx = useSiteTexts();
   const [items, setItems] = useState<PublicCounselor[] | null>(null);
   const [selected, setSelected] = useState<string>(ALL); // ALL | کد استان | "none"
   const [hover, setHover] = useState<string | null>(null); // slug نقشه
@@ -244,12 +248,12 @@ export default function Counselors() {
 
   const selectedName =
     selected === ALL
-      ? "همه استان‌ها"
+      ? t("همه استان‌ها")
       : selected === "none"
-        ? "سایر استان‌ها"
+        ? t("سایر استان‌ها")
         : [...byProvince.values()].flat().find((c) => c.province_code === selected)?.province_name
           || Object.values(IRAN_PROVINCE_META).find((m) => m.code === selected)?.fa
-          || "استان انتخابی";
+          || t("استان انتخابی");
 
   // فهرست نمایشی فعلی + صفحه‌بندی
 
@@ -261,7 +265,7 @@ export default function Counselors() {
       <Box className="decor-blob" sx={{ width: 380, height: 380, background: "rgba(208,107,128,.10)", top: 80, left: -140 }} />
 
       <Container id="counselors">
-        <Reveal><SectionTitle label="تیم ما" title={texts.counselorsTitle} sub={texts.counselorsSub} /></Reveal>
+        <Reveal><SectionTitle label={t("تیم ما")} title={tx.texts.counselorsTitle} sub={tx.texts.counselorsSub} /></Reveal>
 
         {items === null && (
           <Stack alignItems="center" py={6}>
@@ -271,7 +275,7 @@ export default function Counselors() {
 
         {items !== null && items.length === 0 && (
           <Typography textAlign="center" color="text.secondary">
-            به‌زودی پروفایل مشاوران در این بخش نمایش داده می‌شود.
+            {t("به‌زودی پروفایل مشاوران در این بخش نمایش داده می‌شود.")}
           </Typography>
         )}
 
@@ -302,16 +306,16 @@ export default function Counselors() {
                 <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
                   <Stack direction="row" alignItems="center" spacing={1}>
                     <Box sx={{ fontSize: 22 }}>🗺️</Box>
-                    <Typography fontWeight={800} sx={{ fontSize: 15.5 }}>نقشهٔ مشاوران ایران</Typography>
+                    <Typography fontWeight={800} sx={{ fontSize: 15.5 }}>{t("نقشهٔ مشاوران ایران")}</Typography>
                   </Stack>
                   <Chip
                     size="small"
-                    label={`${faNum(items.length)} مشاور`}
+                    label={`${faNum(items.length)} ${t("مشاور")}`}
                     sx={{ background: "linear-gradient(135deg,#BE185D,#831843)", color: "#fff", fontWeight: 800, fontSize: 12 }}
                   />
                 </Stack>
                 <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1, lineHeight: 1.9 }}>
-                  روی استان موردنظر بروید یا کلیک کنید تا مشاوران همان استان نمایش داده شود
+                  {t("روی استان موردنظر بروید یا کلیک کنید تا مشاوران همان استان نمایش داده شود")}
                 </Typography>
 
                 <Box
@@ -324,7 +328,7 @@ export default function Counselors() {
                     "& .sea": { pointerEvents: "none" },
                   }}
                   role="group"
-                  aria-label="نقشهٔ استان‌های ایران"
+                  aria-label={t("نقشهٔ استان‌های ایران")}
                 >
                   {/* دریاها — تزئینی */}
                   {IRAN_SEA_PATHS.map((d, i) => (
@@ -337,8 +341,8 @@ export default function Counselors() {
                     const count = byProvince.get(meta.code)?.length ?? 0;
                     const isActive = selected === meta.code;
                     const isHover = hover === slug;
-                    const t = count === 0 ? 0 : 0.22 + 0.78 * (count / maxCount);
-                    const fill = isActive ? "#831843" : count === 0 ? "#ece5e9" : mixRose(t);
+                    const shade = count === 0 ? 0 : 0.22 + 0.78 * (count / maxCount);
+                    const fill = isActive ? "#831843" : count === 0 ? "#ece5e9" : mixRose(shade);
                     const center = IRAN_PROVINCE_CENTER[slug] ?? [600, 535];
                     return (
                       <Tooltip
@@ -347,7 +351,7 @@ export default function Counselors() {
                           <Box sx={{ textAlign: "center", p: 0.3 }}>
                             <Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>{meta.fa}</Typography>
                             <Typography sx={{ fontSize: 12, opacity: 0.9 }}>
-                              {count > 0 ? `${faNum(count)} مشاور — برای مشاهده کلیک کنید` : "فعلاً بدون مشاور"}
+                              {count > 0 ? `${faNum(count)} ${t("مشاور")} — ${t("برای مشاهده کلیک کنید")}` : t("فعلاً بدون مشاور")}
                             </Typography>
                           </Box>
                         }
@@ -401,11 +405,11 @@ export default function Counselors() {
 
                 {/* راهنمای رنگ */}
                 <Stack direction="row" alignItems="center" spacing={1} justifyContent="center" sx={{ mt: 1.2 }}>
-                  <Typography variant="caption" color="text.secondary">کم</Typography>
+                  <Typography variant="caption" color="text.secondary">{t("کم")}</Typography>
                   <Box sx={{ width: 110, height: 8, borderRadius: 99, background: `linear-gradient(90deg,${mixRose(0.22)},${mixRose(1)})` }} />
-                  <Typography variant="caption" color="text.secondary">زیاد</Typography>
+                  <Typography variant="caption" color="text.secondary">{t("زیاد")}</Typography>
                   <Box sx={{ width: 14, height: 14, borderRadius: "5px", bgcolor: "#ece5e9", border: "1px solid #d9c9d1", mx: 0.6 }} />
-                  <Typography variant="caption" color="text.secondary">بدون مشاور</Typography>
+                  <Typography variant="caption" color="text.secondary">{t("بدون مشاور")}</Typography>
                 </Stack>
               </Paper>
             </Reveal>
@@ -427,8 +431,8 @@ export default function Counselors() {
                     <Typography fontWeight={800} sx={{ fontSize: 16.5 }}>{selectedName}</Typography>
                     <Typography variant="caption" color="text.secondary">
                       {filtered.length > 0
-                        ? `${faNum(filtered.length)} مشاور — صفحهٔ ${faNum(page)} از ${faNum(pages)}`
-                        : "مشاوری برای نمایش نیست"}
+                        ? `${faNum(filtered.length)} ${t("مشاور")} — ${t("صفحهٔ")} ${faNum(page)} ${t("از")} ${faNum(pages)}`
+                        : t("مشاوری برای نمایش نیست")}
                     </Typography>
                   </Box>
                   {selected !== ALL && (
@@ -437,7 +441,7 @@ export default function Counselors() {
                       onClick={() => setSelected(ALL)}
                       sx={{ borderRadius: 99, fontWeight: 700, color: "primary.main", border: "1px solid #f0d9df" }}
                     >
-                      نمایش همه
+                      {t("نمایش همه")}
                     </Button>
                   )}
                 </Paper>
@@ -454,7 +458,7 @@ export default function Counselors() {
                   }}
                 >
                   <Chip
-                    label="همه"
+                    label={t("همه")}
                     onClick={() => setSelected(ALL)}
                     sx={{
                       fontWeight: 800, flexShrink: 0, cursor: "pointer", fontSize: 13,
@@ -487,7 +491,7 @@ export default function Counselors() {
                     })}
                   {byProvince.has("none") && (
                     <Chip
-                      label={`سایر (${faNum(byProvince.get("none")!.length)})`}
+                      label={`${t("سایر")} (${faNum(byProvince.get("none")!.length)})`}
                       onClick={() => setSelected(selected === "none" ? ALL : "none")}
                       sx={{
                         fontWeight: 700, flexShrink: 0, cursor: "pointer", fontSize: 13,
@@ -507,10 +511,10 @@ export default function Counselors() {
                   >
                     <Box sx={{ fontSize: 42, mb: 1 }}>🌿</Box>
                     <Typography fontWeight={700} color="text.secondary">
-                      هنوز مشاوری در «{selectedName}» ثبت نشده است
+                      {t("هنوز مشاوری در")} «{selectedName}» {t("ثبت نشده است")}
                     </Typography>
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 0.8, lineHeight: 2 }}>
-                      استان دیگری را از نقشه انتخاب کنید یا «نمایش همه» را بزنید.
+                      {t("استان دیگری را از نقشه انتخاب کنید یا")} «{t("نمایش همه")}» {t("را بزنید.")}
                     </Typography>
                   </Paper>
                 ) : (

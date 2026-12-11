@@ -1,5 +1,5 @@
 import { Box, Container, Divider, Stack, Typography } from "@mui/material";
-import { texts, general } from "../content/texts";
+import { useI18n, useSiteTexts } from "../i18n";
 
 function ContactLine({ icon, text }: { icon: string; text: string }) {
   return (
@@ -11,7 +11,10 @@ function ContactLine({ icon, text }: { icon: string; text: string }) {
 }
 
 export default function Footer() {
-  const year = new Intl.DateTimeFormat("fa-IR", { year: "numeric" }).format(new Date());
+  const { t, lang } = useI18n();
+  const tx = useSiteTexts();
+  const { texts, general } = tx;
+  const year = new Intl.DateTimeFormat(lang === "fa" ? "fa-IR" : "en", { year: "numeric" }).format(new Date());
   return (
     <Box
       id="contact"
@@ -41,22 +44,22 @@ export default function Footer() {
               <Typography variant="h6" fontWeight={800}>{texts.brand}</Typography>
             </Stack>
             <Typography variant="body2" sx={{ opacity: 0.85, lineHeight: 2.1 }}>
-              {texts.brandSub} — جایی که سلامت روان شما، با دانش روز و قلبی گرم دنبال می‌شود.
+              {texts.brandSub} — {t("جایی که سلامت روان شما، با دانش روز و قلبی گرم دنبال می‌شود.")}
             </Typography>
           </Box>
 
           {/* دسترسی سریع */}
           <Box>
-            <Typography variant="subtitle2" sx={{ opacity: 0.65, mb: 1.5, fontWeight: 700 }}>دسترسی سریع</Typography>
+            <Typography variant="subtitle2" sx={{ opacity: 0.65, mb: 1.5, fontWeight: 700 }}>{t("دسترسی سریع")}</Typography>
             <Stack spacing={1.1}>
               {[
-                { href: "#services", label: "خدمات" },
-                { href: "#steps", label: "مسیر دریافت نوبت" },
-                { href: "#counselors", label: "مشاوران" },
-                { href: "#academy", label: "آکادمی رز دکتر" },
-                { href: "/booking", label: "رزرو نوبت آنلاین" },
-                { href: "/payment-rules", label: "قوانین پرداخت و استرداد وجه" },
-                { href: "/panel/", label: "ورود به سامانه مدیریت" },
+                { href: "#services", label: t("خدمات") },
+                { href: "#steps", label: t("مسیر دریافت نوبت") },
+                { href: "#counselors", label: t("مشاوران") },
+                { href: "#academy", label: t("آکادمی رز دکتر") },
+                { href: "/booking", label: t("رزرو نوبت آنلاین") },
+                { href: "/payment-rules", label: t("قوانین پرداخت و استرداد وجه") },
+                { href: "/panel/", label: t("ورود به سامانه مدیریت") },
               ].map((l) => (
                 <a key={l.href} href={l.href} style={{ color: "#f2cdd5", textDecoration: "none", fontSize: 14 }}>
                   {l.label}
@@ -67,7 +70,7 @@ export default function Footer() {
 
           {/* خدمات */}
           <Box>
-            <Typography variant="subtitle2" sx={{ opacity: 0.65, mb: 1.5, fontWeight: 700 }}>خدمات پرطرفدار</Typography>
+            <Typography variant="subtitle2" sx={{ opacity: 0.65, mb: 1.5, fontWeight: 700 }}>{t("خدمات پرطرفدار")}</Typography>
             <Stack spacing={1.1}>
               {texts.services.slice(0, 5).map((s) => (
                 <a key={s.title} href="#services" style={{ color: "#f2cdd5", textDecoration: "none", fontSize: 14 }}>
@@ -79,12 +82,12 @@ export default function Footer() {
 
           {/* تماس */}
           <Box>
-            <Typography variant="subtitle2" sx={{ opacity: 0.65, mb: 1.5, fontWeight: 700 }}>تماس با ما</Typography>
+            <Typography variant="subtitle2" sx={{ opacity: 0.65, mb: 1.5, fontWeight: 700 }}>{t("تماس با ما")}</Typography>
             <Stack spacing={1.4}>
-              <ContactLine icon="📞" text={`تلفن: ${general.phone || texts.footer.phone}`} />
+              <ContactLine icon="📞" text={`${t("تلفن")}: ${general.phone || texts.footer.phone}`} />
               <ContactLine icon="✉️" text={general.email || "info@rosedoctor.ir"} />
               <ContactLine icon="📍" text={general.address || texts.footer.address} />
-              <ContactLine icon="🕘" text={`ساعات کاری: ${general.hours || texts.footer.hours}`} />
+              <ContactLine icon="🕘" text={`${t("ساعات کاری")}: ${general.hours || texts.footer.hours}`} />
             </Stack>
             {/* فاز ۱۰۵ — شبکه‌های اجتماعی از «تنظیمات عمومی» پنل (خالی = نمایش داده نمی‌شود) */}
             {(general.instagram || general.telegram || general.whatsapp) && (
@@ -115,10 +118,10 @@ export default function Footer() {
         <Divider sx={{ my: 3.5, borderColor: "#ffffff22" }} />
         <Stack direction={{ xs: "column", sm: "row" }} justifyContent="space-between" spacing={1}>
           <Typography variant="caption" sx={{ opacity: 0.7 }}>
-            © {year} {texts.brand} — تمامی حقوق محفوظ است.
+            © {year} {texts.brand} — {t("تمامی حقوق محفوظ است.")}
           </Typography>
           <Typography variant="caption" sx={{ opacity: 0.55 }}>
-            {general.footerNote || "طراحی‌شده برای آرامش شما 🌿"}
+            {general.footerNote || t("طراحی‌شده برای آرامش شما 🌿")}
           </Typography>
         </Stack>
       </Container>

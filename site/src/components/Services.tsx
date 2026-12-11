@@ -1,13 +1,15 @@
 import { Box, Card, CardContent, Container, Stack, Typography } from "@mui/material";
+import { useI18n, useSiteTexts } from "../i18n";
 import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
-import { texts } from "../content/texts";
 
 export default function Services() {
+  const { t } = useI18n();
+  const tx = useSiteTexts();
   return (
     <Box id="services" sx={{ py: { xs: 6, md: 9 }, bgcolor: "#fff" }}>
       <Container maxWidth="lg">
-        <SectionTitle label="خدمات" title={texts.servicesTitle} sub={texts.servicesSub} />
+        <SectionTitle label={t("خدمات")} title={tx.texts.servicesTitle} sub={tx.texts.servicesSub} />
         <Box
           sx={{
             display: "grid",
@@ -15,7 +17,7 @@ export default function Services() {
             gap: { xs: 2, md: 2.6 },
           }}
         >
-          {texts.services.map((s, i) => (
+          {tx.texts.services.map((s, i) => (
             <Reveal key={s.title} delay={(i % 4) * 90} variant="up" sx={{ height: "100%" }}>
             <Card
               className="hover-lift card-shine"

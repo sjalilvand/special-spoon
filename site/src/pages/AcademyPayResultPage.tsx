@@ -3,6 +3,7 @@
 import {
   Alert, Box, Button, Container, Paper, Stack, Typography,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import { useEffect, useState } from "react";
 import { applySeo } from "../seo";
 import { Link as RouterLink, useSearchParams } from "react-router-dom";
@@ -13,6 +14,7 @@ import { academyOrderStatus, getStoredUser, getToken, type AcademyOrderStatus } 
 const fa = (n: number) => n.toLocaleString("fa-IR");
 
 export default function AcademyPayResultPage() {
+  const { t } = useI18n();
   const [params] = useSearchParams();
   const state = params.get("state") ?? "";
   const orderId = params.get("order") ?? "";
@@ -22,11 +24,11 @@ export default function AcademyPayResultPage() {
   useEffect(() => {
     window.scrollTo(0, 0);
     // فاز ۱۰۱ — سئو: نتیجهٔ پرداخت خصوصی است؛ ایندکس نشود
-    applySeo({ title: "نتیجهٔ پرداخت | آکادمی رز دکتر", path: "/academy/pay/result", noindex: true });
+    applySeo({ title: t("نتیجهٔ پرداخت | آکادمی رز دکتر"), path: "/academy/pay/result", noindex: true });
     if (orderId && getToken()) {
       academyOrderStatus(orderId)
         .then(setOrder)
-        .catch((e) => setError(e instanceof Error ? e.message : "خطا"));
+        .catch((e) => setError(e instanceof Error ? e.message : t("خطا")));
     }
   }, [orderId]);
 
@@ -48,26 +50,26 @@ export default function AcademyPayResultPage() {
           >
             <Box sx={{ fontSize: 58, mb: 1 }}>{success ? "✅" : "⚠️"}</Box>
             <Typography variant="h5" fontWeight={800} color={success ? "success.main" : "primary.main"} mb={1}>
-              {success ? "پرداخت با موفقیت انجام شد" : "پرداخت تکمیل نشد"}
+              {success ? t("پرداخت با موفقیت انجام شد") : t("پرداخت تکمیل نشد")}
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 2.1 }}>
               {success
-                ? "ثبت‌نام شما در دوره(های) سبد فعال شد. ویدیوها از صفحهٔ «دوره‌های من» قابل تماشا هستند."
+                ? t("ثبت‌نام شما در دوره(های) سبد فعال شد. ویدیوها از صفحهٔ «دوره‌های من» قابل تماشا هستند.")
                 : order?.payment?.fail_reason
-                  ? `دلیل: ${order.payment.fail_reason}`
-                  : "در صورت کسر وجه، مبلغ حداکثر تا ۷۲ ساعت آینده به‌صورت خودکار بازگشت داده می‌شود."}
+                  ? `${t("دلیل")}: ${order.payment.fail_reason}`
+                  : t("در صورت کسر وجه، مبلغ حداکثر تا ۷۲ ساعت آینده به‌صورت خودکار بازگشت داده می‌شود.")}
             </Typography>
 
             {order && (
               <Stack spacing={0.8} mt={3} textAlign="right">
-                <Typography variant="body2">شماره سفارش: <strong dir="ltr">{order.order_number}</strong></Typography>
-                <Typography variant="body2">مبلغ: <strong>{fa(order.payable_amount)} ریال</strong></Typography>
+                <Typography variant="body2">{t("شماره سفارش")}: <strong dir="ltr">{order.order_number}</strong></Typography>
+                <Typography variant="body2">{t("مبلغ")}: <strong>{fa(order.payable_amount)} {t("ریال")}</strong></Typography>
                 <Typography variant="body2">
-                  دوره‌ها: <strong>{order.items.map((i) => i.title).join("، ") || "—"}</strong>
+                  {t("دوره‌ها")}: <strong>{order.items.map((i) => i.title).join("، ") || "—"}</strong>
                 </Typography>
                 {order.payment && (
                   <Typography variant="body2">
-                    درگاه: <strong>{order.payment.gateway === "sandbox" ? "شبیه‌ساز (توسعه)" : order.payment.gateway}</strong>
+                    {t("درگاه")}: <strong>{order.payment.gateway === "sandbox" ? t("شبیه‌ساز (توسعه)") : order.payment.gateway}</strong>
                   </Typography>
                 )}
               </Stack>
@@ -75,22 +77,22 @@ export default function AcademyPayResultPage() {
 
             {notLoggedIn && (
               <Alert severity="info" sx={{ mt: 3, textAlign: "right", fontSize: 13 }}>
-                برای دیدن دوره‌های خریداری‌شده، با همان شماره موبایل خرید وارد شوید.
+                {t("برای دیدن دوره‌های خریداری‌شده، با همان شماره موبایل خرید وارد شوید.")}
               </Alert>
             )}
 
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} mt={4}>
               <Button component={RouterLink} to="/academy/my" variant="contained" fullWidth>
-                دوره‌های من
+                {t("دوره‌های من")}
               </Button>
               <Button component={RouterLink} to="/academy" variant="outlined" fullWidth>
-                بازگشت به آکادمی
+                {t("بازگشت به آکادمی")}
               </Button>
             </Stack>
             {error && <Alert severity="error" sx={{ mt: 2 }}>{error}</Alert>}
             {!orderId && (
               <Typography variant="caption" color="text.secondary" sx={{ display: "block", mt: 2 }}>
-                شناسه سفارش در آدرس صفحه یافت نشد؛ وضعیت خرید را از «دوره‌های من» بررسی کنید.
+                {t("شناسه سفارش در آدرس صفحه یافت نشد؛ وضعیت خرید را از «دوره‌های من» بررسی کنید.")}
               </Typography>
             )}
           </Paper>

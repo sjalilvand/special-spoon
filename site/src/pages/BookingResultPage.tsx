@@ -7,6 +7,7 @@
 import {
   Alert, Box, Button, Chip, CircularProgress, Container, Paper, Stack, TextField, Typography,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import { FormEvent, useEffect, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
 import { postCounselorReview } from "../api";
@@ -19,6 +20,7 @@ function faNum(n: number | string): string {
 }
 
 export default function BookingResultPage() {
+  const { t } = useI18n();
   const [sp] = useSearchParams();
   const navigate = useNavigate();
   const state = sp.get("state");
@@ -32,7 +34,7 @@ export default function BookingResultPage() {
 
   // فاز ۱۰۱ — سئو: نتیجهٔ پرداخت/رزرو دادهٔ شخصی دارد؛ ایندکس نشود (بند WEB-04)
   useEffect(() => {
-    applySeo({ title: "نتیجهٔ رزرو | رز دکتر", path: "/booking/result", noindex: true });
+    applySeo({ title: t("نتیجهٔ رزرو | رز دکتر"), path: "/booking/result", noindex: true });
   }, []);
 
   // فرم ثبت نظر (توکن از URL)
@@ -68,8 +70,8 @@ export default function BookingResultPage() {
 
   const submitReview = async (e: FormEvent) => {
     e.preventDefault();
-    if (!counselorId) { setMsg({ kind: "err", text: "شناسهٔ مشاور یافت نشد؛ از صفحهٔ مشاور نظر خود را ثبت کنید" }); return; }
-    if (rating < 1) { setMsg({ kind: "err", text: "امتیاز ستاره‌ها را انتخاب کنید" }); return; }
+    if (!counselorId) { setMsg({ kind: "err", text: t("شناسهٔ مشاور یافت نشد؛ از صفحهٔ مشاور نظر خود را ثبت کنید") }); return; }
+    if (rating < 1) { setMsg({ kind: "err", text: t("امتیاز ستاره‌ها را انتخاب کنید") }); return; }
     setBusy(true); setMsg(null);
     try {
       await postCounselorReview(counselorId, {
@@ -78,9 +80,9 @@ export default function BookingResultPage() {
         comment: comment.trim() || undefined,
       });
       setDone(true);
-      setMsg({ kind: "ok", text: "نظر شما ثبت شد؛ سپاس از همراهی‌تان" });
+      setMsg({ kind: "ok", text: t("نظر شما ثبت شد؛ سپاس از همراهی‌تان") });
     } catch (err) {
-      setMsg({ kind: "err", text: (err as Error).message || "خطا در ثبت نظر" });
+      setMsg({ kind: "err", text: (err as Error).message || t("خطا در ثبت نظر") });
     } finally {
       setBusy(false);
     }
@@ -109,22 +111,22 @@ export default function BookingResultPage() {
               }}>{success ? "✓" : "✕"}</Box>
 
               <Typography variant="h6" fontWeight={800} mb={1}>
-                {success ? "پرداخت با موفقیت انجام شد" : "پرداخت انجام نشد"}
+                {success ? t("پرداخت با موفقیت انجام شد") : t("پرداخت انجام نشد")}
               </Typography>
               <Typography variant="body1" color="text.secondary" mb={2}>
                 {success
-                  ? "نوبت شما قطعی شد؛ پذیرش در زمان مقرر منتظر شماست."
-                  : "در صورت کسر وجه، مبلغ حداکثر تا ۷۲ ساعت به حساب شما بازمی‌گردد. جزئیات کامل در صفحهٔ قوانین پرداخت و استرداد وجه آمده است. می‌توانید دوباره تلاش کنید."}
+                  ? t("نوبت شما قطعی شد؛ پذیرش در زمان مقرر منتظر شماست.")
+                  : t("در صورت کسر وجه، مبلغ حداکثر تا ۷۲ ساعت به حساب شما بازمی‌گردد. جزئیات کامل در صفحهٔ قوانین پرداخت و استرداد وجه آمده است. می‌توانید دوباره تلاش کنید.")}
               </Typography>
               {!success && (
                 <Button variant="outlined" component={RouterLink} to="/payment-rules" sx={{ mb: 2, borderRadius: 99 }}>
-                  مشاهدهٔ قوانین پرداخت و استرداد وجه
+                  {t("مشاهدهٔ قوانین پرداخت و استرداد وجه")}
                 </Button>
               )}
 
               {success && req && (
                 <Chip color="primary" variant="outlined" sx={{ fontWeight: 700, letterSpacing: 1, mb: 2 }}
-                  label={`کد پیگیری: ${req.slice(0, 8).toUpperCase()}`} />
+                  label={`${t("کد پیگیری")}: ${req.slice(0, 8).toUpperCase()}`} />
               )}
 
               {/* فاز ۱۲۰ — حساب کاربری متقاضی: مشخصات ورود به پنل (فقط یک بار نمایش داده می‌شود) */}
@@ -134,33 +136,33 @@ export default function BookingResultPage() {
                   border: "1px solid #c8e6c9", background: "linear-gradient(135deg,#f1f8f2,#fafcfb)",
                 }}>
                   <Typography fontWeight={800} mb={1}>
-                    {accountP ? "حساب کاربری شما ساخته شد ✅" : "حساب کاربری شما فعال است"}
+                    {accountP ? t("حساب کاربری شما ساخته شد ✅") : t("حساب کاربری شما فعال است")}
                   </Typography>
                   <Typography variant="body2" color="text.secondary" mb={1.5}>
-                    برای پیگیری رزرو، گفتگوی آنلاین با مشاور و آزمون‌های روان‌شناسی وارد پنل شوید:
+                    {t("برای پیگیری رزرو، گفتگوی آنلاین با مشاور و آزمون‌های روان‌شناسی وارد پنل شوید:")}:
                   </Typography>
                   <Stack direction={{ xs: "column", sm: "row" }} spacing={1} justifyContent="center" alignItems="center">
-                    <TextField size="small" label="نام کاربری" value={accountU} InputProps={{ readOnly: true }}
+                    <TextField size="small" label={t("نام کاربری")} value={accountU} InputProps={{ readOnly: true }}
                       sx={{ width: { xs: "100%", sm: 240 } }} slotProps={{ htmlInput: { dir: "ltr" } }} />
                     {accountP && (
-                      <TextField size="small" label="رمز اولیه" value={accountP} InputProps={{ readOnly: true }}
+                      <TextField size="small" label={t("رمز اولیه")} value={accountP} InputProps={{ readOnly: true }}
                         sx={{ width: { xs: "100%", sm: 240 } }} slotProps={{ htmlInput: { dir: "ltr" } }} />
                     )}
                   </Stack>
                   {accountP && (
                     <Typography variant="caption" color="text.secondary" display="block" mt={1}>
-                      این رمز فقط یک بار نمایش داده می‌شود؛ پس از ورود، از بخش «تغییر رمز» آن را عوض کنید.
+                      {t("این رمز فقط یک بار نمایش داده می‌شود؛ پس از ورود، از بخش «تغییر رمز» آن را عوض کنید.")}
                     </Typography>
                   )}
                   <Button variant="contained" href="/panel/" sx={{ mt: 1.5, borderRadius: 99, fontWeight: 800 }}>
-                    ورود به پنل کاربری
+                    {t("ورود به پنل کاربری")}
                   </Button>
                 </Box>
               )}
 
               {success && token && (
                 <Box component="form" onSubmit={submitReview} sx={{ mt: 3, textAlign: "right" }}>
-                  <Typography fontWeight={800} mb={1.5} textAlign="center">⭐ به این مشاور امتیاز بدهید</Typography>
+                  <Typography fontWeight={800} mb={1.5} textAlign="center">{t("⭐ به این مشاور امتیاز بدهید")}</Typography>
                   <Stack direction="row" spacing={0.5} justifyContent="center" mb={2}>
                     {[1, 2, 3, 4, 5].map((i) => (
                       <Box
@@ -168,7 +170,7 @@ export default function BookingResultPage() {
                         component="svg" viewBox="0 0 24 24"
                         onClick={() => setRating(i)}
                         sx={{ width: 34, height: 34, cursor: "pointer", "&:hover": { transform: "scale(1.15)" }, transition: "transform .15s" }}
-                        aria-label={`${i} ستاره`}
+                        aria-label={`${i} ${t("ستاره")}`}
                       >
                         <path
                           d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.05 1.1-6.5-4.7-4.6 6.5-.95z"
@@ -177,7 +179,7 @@ export default function BookingResultPage() {
                       </Box>
                     ))}
                   </Stack>
-                  <TextField fullWidth label="متن نظر (اختیاری)" value={comment} multiline minRows={2}
+                  <TextField fullWidth label={t("متن نظر (اختیاری)")} value={comment} multiline minRows={2}
                     onChange={(e) => setComment(e.target.value)} inputProps={{ maxLength: 1000 }}
                     sx={{ mb: 1.5 }} />
                   {msg && (
@@ -187,7 +189,7 @@ export default function BookingResultPage() {
                   )}
                   {!done && (
                     <Button type="submit" variant="contained" disabled={busy} sx={{ borderRadius: 99, fontWeight: 800 }}>
-                      {busy ? "در حال ثبت…" : "ثبت نظر و امتیاز"}
+                      {busy ? t("در حال ثبت…") : t("ثبت نظر و امتیاز")}
                     </Button>
                   )}
                   {!done && counselorId && (
@@ -197,22 +199,22 @@ export default function BookingResultPage() {
                       to={`/specialist/${encodeURIComponent(counselorId)}?rt=${encodeURIComponent(token)}#reviews`}
                       sx={{ borderRadius: 99, mt: 0.5 }}
                     >
-                      ثبت نظر در صفحهٔ متخصص
+                      {t("ثبت نظر در صفحهٔ متخصص")}
                     </Button>
                   )}
                   <Typography variant="caption" color="text.secondary" display="block" mt={1} textAlign="center">
-                    دعوت‌نامهٔ ثبت نظر شما فعال است و فقط برای همین نوبت یک‌بار قابل استفاده است.
+                    {t("دعوت‌نامهٔ ثبت نظر شما فعال است و فقط برای همین نوبت یک‌بار قابل استفاده است.")}
                   </Typography>
                 </Box>
               )}
 
               <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} justifyContent="center" mt={3}>
-                <Button variant="contained" onClick={() => navigate("/booking")}>رزرو نوبت جدید</Button>
-                <Button variant="outlined" onClick={() => navigate("/")}>بازگشت به صفحهٔ اصلی</Button>
+                <Button variant="contained" onClick={() => navigate("/booking")}>{t("رزرو نوبت جدید")}</Button>
+                <Button variant="outlined" onClick={() => navigate("/")}>{t("بازگشت به صفحهٔ اصلی")}</Button>
               </Stack>
               {success && req && (
                 <Typography variant="caption" color="text.secondary" display="block" mt={2}>
-                  شمارهٔ درخواست: <span dir="ltr">{faNum(req.slice(0, 4))}…</span> — این نوبت در سامانهٔ پذیرش نیز ثبت شده است.
+                  {t("شمارهٔ درخواست")}: <span dir="ltr">{faNum(req.slice(0, 4))}…</span> — {t("این نوبت در سامانهٔ پذیرش نیز ثبت شده است.")}
                 </Typography>
               )}
             </Paper>

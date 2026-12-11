@@ -1,6 +1,7 @@
 import {
   Box, Button, Drawer, List, ListItem, Paper, Stack, Typography,
 } from "@mui/material";
+import { useI18n } from "../i18n";
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
@@ -80,6 +81,7 @@ const MORE_ITEMS = [
 ];
 
 export default function MobileTabBar() {
+  const { t } = useI18n();
   const { pathname, hash } = useLocation();
   const [more, setMore] = useState(false);
   const [installEvt, setInstallEvt] = useState<InstallPromptEvent | null>(null);
@@ -140,12 +142,12 @@ export default function MobileTabBar() {
         <Stack direction="row" justifyContent="space-around" alignItems="flex-end">
           <Stack component={Link} to="/" sx={tabSx(pathname === "/")}>
             <IconHome />
-            <Typography sx={labelSx(pathname === "/")}>خانه</Typography>
+            <Typography sx={labelSx(pathname === "/")}>{t("خانه")}</Typography>
           </Stack>
 
           <Stack component={Link} to="/#services" sx={tabSx(hash === "#services")}>
             <IconServices />
-            <Typography sx={labelSx(hash === "#services")}>خدمات</Typography>
+            <Typography sx={labelSx(hash === "#services")}>{t("خدمات")}</Typography>
           </Stack>
 
           {/* CTA وسط — برجسته */}
@@ -161,12 +163,12 @@ export default function MobileTabBar() {
             >
               <IconCalendar />
             </Box>
-            <Typography sx={labelSx(pathname === "/booking")}>رزرو نوبت</Typography>
+            <Typography sx={labelSx(pathname === "/booking")}>{t("رزرو نوبت")}</Typography>
           </Stack>
 
           <Stack component={Link} to="/clinics" sx={tabSx(pathname.startsWith("/clinics"))}>
             <IconClinics />
-            <Typography sx={labelSx(pathname.startsWith("/clinics"))}>کلینیک‌ها</Typography>
+            <Typography sx={labelSx(pathname.startsWith("/clinics"))}>{t("کلینیک‌ها")}</Typography>
           </Stack>
 
           <Stack
@@ -179,7 +181,7 @@ export default function MobileTabBar() {
             }}
           >
             <IconMore />
-            <Typography sx={labelSx(false)}>بیشتر</Typography>
+            <Typography sx={labelSx(false)}>{t("بیشتر")}</Typography>
           </Stack>
         </Stack>
       </Paper>
@@ -197,8 +199,8 @@ export default function MobileTabBar() {
         }}
       >
         <Stack direction="row" justifyContent="space-between" alignItems="center" mb={1.5}>
-          <Typography variant="h6" fontWeight={800} color="primary">منوی رز دکتر</Typography>
-          <Button size="small" onClick={() => setMore(false)} sx={{ minWidth: 0 }}>بستن</Button>
+          <Typography variant="h6" fontWeight={800} color="primary">{t("منوی رز دکتر")}</Typography>
+          <Button size="small" onClick={() => setMore(false)} sx={{ minWidth: 0 }}>{t("بستن منو")}</Button>
         </Stack>
         <List disablePadding>
           {MORE_ITEMS.map((m) => (
@@ -209,7 +211,7 @@ export default function MobileTabBar() {
               onClick={() => setMore(false)}
               sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}
             >
-              {m.label}
+              {t(m.label)}
             </ListItem>
           ))}
           {/* فاز ۸۰ - نصب مستقیم PWA (وقتی مرورگر اجازه دهد) */}
@@ -224,7 +226,7 @@ export default function MobileTabBar() {
                 "&:hover": { bgcolor: "#6a2137" },
               }}
             >
-              ⬇️ نصب اپ روی گوشی (PWA)
+              ⬇️ {t("نصب اپ روی گوشی (PWA)")}
             </ListItem>
           )}
           <ListItem
@@ -233,10 +235,10 @@ export default function MobileTabBar() {
             onClick={() => setMore(false)}
             sx={{ borderRadius: 2, color: "primary.main", fontWeight: 800, mt: 1, bgcolor: "#faf0f3", "&:hover": { bgcolor: "#f3dce2" } }}
           >
-            📲 دانلود اپ اندروید (APK)
+            📲 {t("دانلود اپ اندروید (APK)")}
           </ListItem>
           <Typography sx={{ fontSize: 11.5, color: "text.secondary", px: 1, mt: 1, lineHeight: 1.9 }}>
-            راهنما: در کروم منوی سه‌نقطه ← «Add to Home screen» و در آیفون دکمهٔ اشتراک ← «Add to Home Screen» — رز دکتر مثل اپ واقعی تمام‌صفحه باز می‌شود.
+            {t("راهنما: در کروم منوی سه‌نقطه ← «Add to Home screen» و در آیفون دکمهٔ اشتراک ← «Add to Home Screen» — رز دکتر مثل اپ واقعی تمام‌صفحه باز می‌شود.")}
           </Typography>
         </List>
       </Drawer>

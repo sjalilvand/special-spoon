@@ -1,17 +1,19 @@
 import { Box, Container, Paper, Stack, Typography } from "@mui/material";
+import { useI18n, useSiteTexts } from "../i18n";
 import { useState } from "react";
 import SectionTitle from "./SectionTitle";
-import { texts } from "../content/texts";
 
 export default function Faq() {
+  const { t } = useI18n();
+  const tx = useSiteTexts();
   const [openIdx, setOpenIdx] = useState<number | null>(0);
 
   return (
     <Box id="faq" sx={{ py: { xs: 6, md: 9 }, bgcolor: "#fff" }}>
       <Container maxWidth="md">
-        <SectionTitle label="سوالات" title={texts.faqTitle} sub={texts.faqSub} />
+        <SectionTitle label={t("سوالات")} title={tx.texts.faqTitle} sub={tx.texts.faqSub} />
         <Stack spacing={1.6}>
-          {texts.faq.map((f, i) => {
+          {tx.texts.faq.map((f, i) => {
             const open = openIdx === i;
             return (
               <Paper

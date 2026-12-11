@@ -7,26 +7,22 @@
 // اطلاعات + کد یک‌بارمصرف → پرداخت آنلاین → بازگشت از درگاه به /booking/result.
 import {
   Alert, Avatar, Box, Button, Chip, CircularProgress, Collapse, Container, Divider, FormControl,
-  InputLabel, LinearProgress, Link, MenuItem, Paper, Select, Stack, TextField, Tooltip, Typography,
+  InputLabel, LinearProgress, Link, MenuItem, Paper, Select, Stack, TextField, Typography,
 } from "@mui/material";
+import { useI18n, useSiteTexts } from "../i18n";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { applySeo } from "../seo";
 import {
-  createBookingHold, fetchBookingSlotsWithBusy, fetchCounselorReviews, fetchPublicCounselor,
+  createBookingHold, fetchBookingSlots, fetchCounselorReviews, fetchPublicCounselor,
   fetchPublicServices, postConsultation, postCounselorReview, releaseBookingHold,
   requestOtp, verifyOtp,
 } from "../api";
 import type {
   BookingHold, CounselorReviewsResponse, PublicCounselor, PublicService, SlotDay,
 } from "../api";
-
-// فاز ۱۲۴ — ردیف روز شامل اسلات‌های آزاد + پر (غیرفعال)
-type DayRow = SlotDay & { busy?: { start_at: string; label: string }[] };
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { texts } from "../content/texts";
-import { specialist } from "../content/specialist";
 
 function faDayLabel(iso: string): string {
   try {
@@ -55,8 +51,9 @@ function faNum(n: number | string): string {
 }
 
 function fmtPrice(amount: number | null, currency: string | null): string {
-  if (amount == null) return "توافق در پذیرش";
-  return `${faNum(amount)} ${currency === "IRR" ? "ریال" : currency || ""}`;
+  const { t } = useI18n();
+  if (amount == null) return t("توافق در پذیرش");
+  return `${faNum(amount)} ${currency === "IRR" ? t("ریال") : currency || ""}`;
 }
 
 function fmtCountdown(total: number): string {
@@ -66,9 +63,10 @@ function fmtCountdown(total: number): string {
 }
 
 function Stars({ value, size = 18 }: { value: number | null; size?: number }) {
+  const { t } = useI18n();
   const v = value ?? 0;
   return (
-    <Stack direction="row" spacing={0.25} alignItems="center" aria-label={`امتیاز ${faNum(v)} از ۵`}>
+    <Stack direction="row" spacing={0.25} alignItems="center" aria-label={`${t("امتیاز")} ${faNum(v)} ${t("از")} ۵`}>
       {[1, 2, 3, 4, 5].map((i) => (
         <Box
           key={i}
@@ -88,6 +86,8 @@ function Stars({ value, size = 18 }: { value: number | null; size?: number }) {
 }
 
 export default function SpecialistPage() {
+  const { t } = useI18n();
+  const { specialist: spc, texts: tx } = useSiteTexts();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   // فاز ۷۶: توکن دعوت ثبت‌نظر از لینک اختصاصی (?rt=...) به‌صورت خودکار پر می‌شود
@@ -95,8 +95,8 @@ export default function SpecialistPage() {
   const urlReviewToken = searchParams.get("rt") ?? "";
   const [profile, setProfile] = useState<(PublicCounselor & { degree: string | null }) | null>(null);
   const [notFound, setNotFound] = useState(false);
-  const [days, setDays] = useState<DayRow[] | null>(null);
-  const [day, setDay] = useState<DayRow | null>(null);
+  const [days, setDays] = useState<SlotDay[] | null>(null);
+  const [day, setDay] = useState<SlotDay | null>(null);
   const [slot, setSlot] = useState<{ start_at: string; label: string } | null>(null);
   const [services, setServices] = useState<PublicService[]>([]);
   const [serviceId, setServiceId] = useState<string>("");
@@ -140,15 +140,7 @@ export default function SpecialistPage() {
   const loadSlots = async (counselorId: string) => {
     setDays(null); setDay(null); setSlot(null);
     try {
-      // فاز ۱۲۴ — اسلات‌های آزاد + پر (غیرفعال) در یک پاس
-      const { free, busy } = await fetchBookingSlotsWithBusy(counselorId);
-      const dates = Array.from(new Set([...free.map((d) => d.date), ...busy.map((d) => d.date)])).sort();
-      const merged: DayRow[] = dates.map((dt) => {
-        const f = free.find((d) => d.date === dt);
-        const b = busy.find((d) => d.date === dt);
-        return { date: dt, slots: f?.slots ?? [], busy: b?.slots ?? [] };
-      });
-      setDays(merged);
+      setDays(await fetchBookingSlots(counselorId));
     } catch {
       setDays([]);
     }
@@ -170,9 +162,9 @@ export default function SpecialistPage() {
         setProfile(p); loadSlots(p.id); loadReviews(p.id);
         // فاز ۱۰۱ — سئو: متای پروفایل متخصص + اسکیمای Person (بند WEB-04)
         applySeo({
-          title: `${p.name} | متخصص مشاوره و روان‌درمانی در رز دکتر`,
+          title: `${p.name} | ${t("متخصص مشاوره و روان‌درمانی در رز دکتر")}`,
           description:
-            [p.professional_title, p.specialty, p.branch_name ? `شعبهٔ ${p.branch_name}` : ""]
+            [p.professional_title, p.specialty, p.branch_name ? `${t("شعبهٔ")} ${p.branch_name}` : ""]
               .filter(Boolean)
               .join(" — ") || undefined,
           path: `/specialist/${id}`,
@@ -181,7 +173,7 @@ export default function SpecialistPage() {
             "@type": "Person",
             name: p.name,
             jobTitle: p.specialty ?? undefined,
-            worksFor: { "@type": "Organization", name: "رز دکتر" },
+            worksFor: { "@type": "Organization", name: t("رز دکتر") },
             url: `https://rosedoctor.ir/specialist/${id}`,
           },
         });
@@ -208,7 +200,7 @@ export default function SpecialistPage() {
   // انقضای نگهداشت در فرم اطلاعات
   useEffect(() => {
     if (infoStep && hold && countdownReadyRef.current && remaining <= 0) {
-      setError("زمان نگهداشت نوبت به پایان رسید؛ لطفاً اسلات را دوباره انتخاب کنید");
+      setError(t("زمان نگهداشت نوبت به پایان رسید؛ لطفاً اسلات را دوباره انتخاب کنید"));
       holdRef.current = null;
       countdownReadyRef.current = false;
       setHold(null);
@@ -230,18 +222,12 @@ export default function SpecialistPage() {
 
   const slotGroups = useMemo(() => {
     if (!day) return [];
-    // فاز ۱۲۴ — اسلات‌های پر (busy) کنار اسلات‌های آزاد، به‌صورت غیرفعال نمایش داده می‌شوند
-    type SlotItem = { start_at: string; label: string; busy?: boolean };
-    const all: SlotItem[] = [
-      ...day.slots.map((s) => ({ ...s, busy: false as const })),
-      ...(day.busy ?? []).map((s) => ({ ...s, busy: true as const })),
-    ].sort((a, b) => a.label.localeCompare(b.label));
-    const morning = all.filter((s) => (parseInt(s.label.slice(0, 2), 10) || 0) < 12);
-    const evening = all.filter((s) => (parseInt(s.label.slice(0, 2), 10) || 0) >= 12);
+    const morning = day.slots.filter((s) => (parseInt(s.label.slice(0, 2), 10) || 0) < 12);
+    const evening = day.slots.filter((s) => (parseInt(s.label.slice(0, 2), 10) || 0) >= 12);
     const groups: { title: string; items: typeof morning }[] = [];
-    if (morning.length) groups.push({ title: "☀ صبح", items: morning });
-    if (evening.length) groups.push({ title: "◐ بعدازظهر و عصر", items: evening });
-    return groups.length ? groups : [{ title: "بازه‌های روز", items: all }];
+    if (morning.length) groups.push({ title: `☀ ${t("صبح")}`, items: morning });
+    if (evening.length) groups.push({ title: `◐ ${t("بعدازظهر و عصر")}`, items: evening });
+    return groups.length ? groups : [{ title: t("بازه‌های آزاد"), items: day.slots }];
   }, [day]);
 
   const selectedService = services.find((s) => s.id === serviceId) ?? null;
@@ -261,7 +247,7 @@ export default function SpecialistPage() {
       const raw = (err as Error).message || "";
       setError(
         raw.includes("در دسترس نیست") || raw.includes("نگه")
-          ? "این زمان در دسترس نیست؛ بازه‌های تازه بارگذاری شد — لطفاً زمان دیگری انتخاب کنید"
+          ? t("این زمان در دسترس نیست؛ بازه‌های تازه بارگذاری شد — لطفاً زمان دیگری انتخاب کنید")
           : raw,
       );
       await loadSlots(profile.id);
@@ -270,7 +256,7 @@ export default function SpecialistPage() {
 
   const sendOtp = async () => {
     if (!/09\d{9}/.test(mobile.trim())) {
-      setError("شماره موبایل را به قالب 09121234567 وارد کنید");
+      setError(t("شماره موبایل را به قالب 09121234567 وارد کنید"));
       return;
     }
     setError(null); setOtpBusy(true);
@@ -281,7 +267,7 @@ export default function SpecialistPage() {
       setOtpDevNotice(res.dev_notice ?? null);
       setOtpToken(null);
     } catch (err) {
-      setError((err as Error).message || "خطا در ارسال کد تأیید");
+      setError((err as Error).message || t("خطا در ارسال کد تأیید"));
     } finally {
       setOtpBusy(false);
     }
@@ -294,7 +280,7 @@ export default function SpecialistPage() {
       const res = await verifyOtp(mobile.trim(), otpCode.trim());
       setOtpToken(res.verify_token);
     } catch (err) {
-      setError((err as Error).message || "کد تأیید نامعتبر است");
+      setError((err as Error).message || t("کد تأیید نامعتبر است"));
     } finally {
       setOtpBusy(false);
     }
@@ -303,9 +289,9 @@ export default function SpecialistPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!profile || !slot || !holdRef.current) return;
-    if (!serviceId) { setError("برای رزرو آنلاین، انتخاب خدمت الزامی است"); return; }
+    if (!serviceId) { setError(t("برای رزرو آنلاین، انتخاب خدمت الزامی است")); return; }
     if (!otpToken) {
-      setError("لطفاً موبایل خود را با کد یک‌بارمصرف تأیید کنید");
+      setError(t("لطفاً موبایل خود را با کد یک‌بارمصرف تأیید کنید"));
       return;
     }
     setError(null); setBusy(true);
@@ -334,10 +320,10 @@ export default function SpecialistPage() {
         return;
       }
       if (res.payment_error) {
-        setError(`نوبت شما ثبت شد (کد ${res.request_id.slice(0, 8).toUpperCase()}) اما اتصال به درگاه ناموفق بود: ${res.payment_error}`);
+        setError(`${t("نوبت شما ثبت شد (کد")} ${res.request_id.slice(0, 8).toUpperCase()}) ${t("اما اتصال به درگاه ناموفق بود")}: ${res.payment_error}`);
       }
     } catch (err) {
-      const msg = (err as Error).message || "خطا در ثبت رزرو";
+      const msg = (err as Error).message || t("خطا در ثبت رزرو");
       setError(msg);
       if (msg.includes("منقضی") || msg.includes("در دسترس نیست") || msg.includes("رزرو شد")) {
         dropHold();
@@ -352,8 +338,8 @@ export default function SpecialistPage() {
   const submitReview = async (e: FormEvent) => {
     e.preventDefault();
     if (!profile) return;
-    if (!rvToken.trim()) { setRvMsg({ kind: "err", text: "لینک دعوت ثبت نظر یافت نشد؛ پس از پرداخت موفق از صفحهٔ نتیجه وارد شوید" }); return; }
-    if (rvRating < 1) { setRvMsg({ kind: "err", text: "امتیاز ستاره‌ها را انتخاب کنید" }); return; }
+    if (!rvToken.trim()) { setRvMsg({ kind: "err", text: t("لینک دعوت ثبت نظر یافت نشد؛ پس از پرداخت موفق از صفحهٔ نتیجه وارد شوید") }); return; }
+    if (rvRating < 1) { setRvMsg({ kind: "err", text: t("امتیاز ستاره‌ها را انتخاب کنید") }); return; }
     setRvBusy(true); setRvMsg(null);
     try {
       await postCounselorReview(profile.id, {
@@ -361,11 +347,11 @@ export default function SpecialistPage() {
         rating: rvRating,
         comment: rvComment.trim() || undefined,
       });
-      setRvMsg({ kind: "ok", text: "نظر شما ثبت شد؛ سپاس از همراهی‌تان" });
+      setRvMsg({ kind: "ok", text: t("نظر شما ثبت شد؛ سپاس از همراهی‌تان") });
       setRvToken(""); setRvRating(0); setRvComment("");
       loadReviews(profile.id);
     } catch (err) {
-      setRvMsg({ kind: "err", text: (err as Error).message || "خطا در ثبت نظر" });
+      setRvMsg({ kind: "err", text: (err as Error).message || t("خطا در ثبت نظر") });
     } finally {
       setRvBusy(false);
     }
@@ -383,8 +369,8 @@ export default function SpecialistPage() {
       <Box>
         <Header />
         <Container sx={{ py: 10, textAlign: "center", minHeight: "50vh" }}>
-          <Typography variant="h6" fontWeight={800} mb={2}>{specialist.notFoundTitle}</Typography>
-          <Button variant="contained" onClick={() => navigate("/booking")}>{specialist.notFoundBtn}</Button>
+          <Typography variant="h6" fontWeight={800} mb={2}>{spc.notFoundTitle}</Typography>
+          <Button variant="contained" onClick={() => navigate("/booking")}>{spc.notFoundBtn}</Button>
         </Container>
         <Footer />
       </Box>
@@ -446,23 +432,23 @@ export default function SpecialistPage() {
                     <Chip size="small" label={profile.degree} variant="outlined" sx={{ fontWeight: 600 }} />
                   )}
                   {profile.province_name && (
-                    <Chip size="small" label={`کلینیک رز — ${profile.province_name}`} variant="outlined" sx={{ fontWeight: 600 }} />
+                    <Chip size="small" label={`${t("کلینیک رز")} — ${profile.province_name}`} variant="outlined" sx={{ fontWeight: 600 }} />
                   )}
                 </Stack>
                 <Stack direction="row" spacing={1} alignItems="center" justifyContent={{ xs: "center", md: "flex-start" }} sx={{ mt: 1.4 }}>
                   <Stars value={profile.rating_avg} />
                   <Typography variant="body2" fontWeight={700}>
-                    {profile.rating_avg ? faNum(profile.rating_avg) : "بدون امتیاز"}
+                    {profile.rating_avg ? faNum(profile.rating_avg) : t("بدون امتیاز")}
                   </Typography>
                   <Typography variant="body2" color="text.secondary">
-                    ({faNum(profile.review_count)} نظر)
+                    ({faNum(profile.review_count)} {t("نظر")})
                   </Typography>
                 </Stack>
               </Box>
               <Box sx={{ textAlign: "center", flexShrink: 0 }}>
                 <Button variant="contained" size="large" sx={{ borderRadius: 99, px: 4, fontWeight: 800 }}
                   onClick={() => document.getElementById("booking-panel")?.scrollIntoView({ behavior: "smooth" })}>
-                  {specialist.bookBtn}
+                  {spc.bookBtn}
                 </Button>
               </Box>
             </Stack>
@@ -475,25 +461,25 @@ export default function SpecialistPage() {
             p: { xs: 2.5, md: 4 }, borderRadius: 4, border: "1px solid #f3dce2", mb: 3,
           }}>
             <Typography variant="h6" fontWeight={800} mb={2}>
-              📅 {infoStep ? specialist.infoStepTitle : specialist.bookingTitle}
+              📅 {infoStep ? spc.infoStepTitle : spc.bookingTitle}
             </Typography>
 
             {redirecting && (
               <Stack spacing={2} py={4} alignItems="center">
                 <CircularProgress sx={{ color: "primary.main" }} />
-                <Typography fontWeight={700}>{specialist.redirectingTitle}</Typography>
-                <Typography variant="body2" color="text.secondary">{specialist.redirectingSub}</Typography>
+                <Typography fontWeight={700}>{spc.redirectingTitle}</Typography>
+                <Typography variant="body2" color="text.secondary">{spc.redirectingSub}</Typography>
               </Stack>
             )}
 
             {!redirecting && !infoStep && (
               <>
                 {/* نوار روزها */}
-                <Typography variant="body2" fontWeight={700} color="text.secondary" mb={1}>{specialist.stepDay}</Typography>
+                <Typography variant="body2" fontWeight={700} color="text.secondary" mb={1}>{spc.stepDay}</Typography>
                 {days === null ? (
                   <Stack alignItems="center" py={3}><CircularProgress size={28} sx={{ color: "primary.main" }} /></Stack>
                 ) : days.length === 0 ? (
-                  <Typography color="text.secondary" py={2}>{specialist.noSlots}</Typography>
+                  <Typography color="text.secondary" py={2}>{spc.noSlots}</Typography>
                 ) : (
                   <Stack direction="row" spacing={1} sx={{ overflowX: "auto", pb: 1, mb: 2 }}>
                     {days.map((d) => {
@@ -512,7 +498,7 @@ export default function SpecialistPage() {
                           <Typography sx={{ fontSize: 12, fontWeight: 700, color: active ? "primary.main" : "text.secondary" }}>{p.weekday}</Typography>
                           <Typography sx={{ fontSize: 18, fontWeight: 800, color: active ? "primary.main" : "text.primary" }}>{p.day}</Typography>
                           <Typography sx={{ fontSize: 11, color: "text.secondary" }}>{p.month}</Typography>
-                          <Chip size="small" label={`${faNum(d.slots.length)} نوبت`} sx={{ mt: 0.5, height: 20, fontSize: 10.5, bgcolor: active ? "primary.main" : "#f6eef1", color: active ? "#fff" : "text.secondary" }} />
+                          <Chip size="small" label={`${faNum(d.slots.length)} ${t("نوبت")}`} sx={{ mt: 0.5, height: 20, fontSize: 10.5, bgcolor: active ? "primary.main" : "#f6eef1", color: active ? "#fff" : "text.secondary" }} />
                         </Paper>
                       );
                     })}
@@ -523,7 +509,7 @@ export default function SpecialistPage() {
                 {day && (
                   <>
                     <Typography variant="body2" fontWeight={700} color="text.secondary" mb={1}>
-                      {specialist.stepTime} — {faDayLabel(day.date)}
+                      {spc.stepTime} — {faDayLabel(day.date)}
                     </Typography>
                     <Stack spacing={1.5} mb={2.5}>
                       {slotGroups.map((g) => (
@@ -532,23 +518,6 @@ export default function SpecialistPage() {
                           <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
                             {g.items.map((s) => {
                               const active = slot?.start_at === s.start_at;
-                              // فاز ۱۲۴ — زمان پرشده: غیرفعال با خط‌خوردگی و راهنمای «پر شده»
-                              if ((s as { busy?: boolean }).busy) {
-                                return (
-                                  <Tooltip key={s.start_at} title="این زمان پر شده است">
-                                    <Box
-                                      sx={{
-                                        px: 2, py: 0.9, borderRadius: 99, fontSize: 14, fontWeight: 700,
-                                        border: "1.5px dashed #e5c7d1", bgcolor: "#faf1f4",
-                                        color: "#c48a9d", textDecoration: "line-through",
-                                        cursor: "not-allowed", userSelect: "none",
-                                      }}
-                                    >
-                                      {s.label}
-                                    </Box>
-                                  </Tooltip>
-                                );
-                              }
                               return (
                                 <Box
                                   key={s.start_at}
@@ -576,14 +545,14 @@ export default function SpecialistPage() {
                 )}
 
                 {/* انتخاب خدمت */}
-                <Typography variant="body2" fontWeight={700} color="text.secondary" mb={1}>{specialist.stepService}</Typography>
+                <Typography variant="body2" fontWeight={700} color="text.secondary" mb={1}>{spc.stepService}</Typography>
                 {services.length === 0 ? (
-                  <Typography color="text.secondary" mb={2}>{specialist.noServices}</Typography>
+                  <Typography color="text.secondary" mb={2}>{spc.noServices}</Typography>
                 ) : (
                   <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }} mb={2}>
                     <FormControl size="small" sx={{ minWidth: 280 }}>
-                      <InputLabel>{specialist.serviceLabel}</InputLabel>
-                      <Select value={serviceId} label={specialist.serviceLabel} onChange={(e) => setServiceId(e.target.value)}>
+                      <InputLabel>{spc.serviceLabel}</InputLabel>
+                      <Select value={serviceId} label={spc.serviceLabel} onChange={(e) => setServiceId(e.target.value)}>
                         {services.map((s) => (
                           <MenuItem key={s.id} value={s.id}>{s.title}</MenuItem>
                         ))}
@@ -591,8 +560,8 @@ export default function SpecialistPage() {
                     </FormControl>
                     {selectedService && (
                       <Typography variant="body2" fontWeight={800} color="primary.main">
-                        مبلغ: {fmtPrice(selectedService.price_amount, selectedService.price_currency)}
-                        {selectedService.duration_minutes ? ` — ${faNum(selectedService.duration_minutes)} دقیقه` : ""}
+                        {t("مبلغ")}: {fmtPrice(selectedService.price_amount, selectedService.price_currency)}
+                        {selectedService.duration_minutes ? ` — ${faNum(selectedService.duration_minutes)} ${t("دقیقه")}` : ""}
                       </Typography>
                     )}
                   </Stack>
@@ -604,11 +573,11 @@ export default function SpecialistPage() {
                   disabled={!slot || !serviceId || days === null || days.length === 0}
                   onClick={proceedToInfo}
                 >
-                  {specialist.continueBtn}
+                  {spc.continueBtn}
                 </Button>
                 {!slot && (
                   <Typography variant="caption" color="text.secondary" display="block" textAlign="center" mt={1}>
-                    {specialist.pickHint}
+                    {spc.pickHint}
                   </Typography>
                 )}
               </>
@@ -622,24 +591,24 @@ export default function SpecialistPage() {
                     <Box>
                       <Typography fontWeight={800}>{profile.name} — {faDayLabel(day?.date ?? slot.start_at.slice(0, 10))} ساعت {slot.label}</Typography>
                       <Typography variant="body2" color="text.secondary">
-                        {selectedService ? `${selectedService.title} — ${fmtPrice(selectedService.price_amount, selectedService.price_currency)}` : "خدمت انتخاب نشده"}
+                        {selectedService ? `${selectedService.title} — ${fmtPrice(selectedService.price_amount, selectedService.price_currency)}` : t("خدمت انتخاب نشده")}
                       </Typography>
                     </Box>
                     <Stack direction="row" spacing={1} alignItems="center">
                       {hold && (
                         <Chip size="small" color="warning" variant="outlined"
-                          label={`نگهداشت: ${fmtCountdown(remaining)}`} />
+                          label={`${t("نگهداشت")}: ${fmtCountdown(remaining)}`} />
                       )}
-                      <Button size="small" onClick={backToBooking}>تغییر زمان</Button>
+                      <Button size="small" onClick={backToBooking}>{t("تغییر زمان")}</Button>
                     </Stack>
                   </Stack>
                   {hold && <LinearProgress variant="determinate" value={(remaining / (hold.hold_minutes * 60)) * 100} sx={{ mt: 1.5, borderRadius: 99, height: 6 }} />}
                 </Paper>
 
                 <Stack spacing={2}>
-                  <TextField required label="نام و نام خانوادگی" value={fullName}
+                  <TextField required label={t("نام و نام خانوادگی")} value={fullName}
                     onChange={(e) => setFullName(e.target.value)} inputProps={{ maxLength: 200 }} />
-                  <TextField required label="شماره موبایل" value={mobile} dir="ltr"
+                  <TextField required label={t("شماره موبایل")} value={mobile} dir="ltr"
                     onChange={(e) => setMobile(e.target.value)} placeholder="09121234567"
                     inputProps={{ maxLength: 11, inputMode: "numeric", pattern: "09[0-9]{9}" }} />
 
@@ -648,20 +617,20 @@ export default function SpecialistPage() {
                     <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} alignItems={{ sm: "center" }}>
                       <Button type="button" variant="outlined" onClick={sendOtp} disabled={otpBusy}
                         sx={{ whiteSpace: "nowrap" }}>
-                        {otpSent ? "ارسال مجدد کد" : "ارسال کد تأیید"}
+                        {otpSent ? t("ارسال مجدد کد") : t("ارسال کد تأیید")}
                       </Button>
-                      <TextField size="small" label="کد یک‌بارمصرف" value={otpCode} dir="ltr"
+                      <TextField size="small" label={t("کد یک‌بارمصرف")} value={otpCode} dir="ltr"
                         onChange={(e) => setOtpCode(e.target.value)} inputProps={{ maxLength: 6, inputMode: "numeric" }}
                         sx={{ maxWidth: 180 }} />
                       {otpToken ? (
-                        <Chip size="small" color="success" label="موبایل تأیید شد ✓" />
+                        <Chip size="small" color="success" label={t("موبایل تأیید شد ✓")} />
                       ) : (
-                        <Button type="button" size="small" onClick={checkOtp} disabled={otpBusy || !otpSent}>بررسی کد</Button>
+                        <Button type="button" size="small" onClick={checkOtp} disabled={otpBusy || !otpSent}>{t("بررسی کد")}</Button>
                       )}
                     </Stack>
                     {otpDevCode && (
                       <Alert severity={otpDevNotice ? "info" : "info"} sx={{ mt: 1.5, borderRadius: 2 }}>
-                        {otpDevNotice ? `${otpDevNotice}` : "کد توسعه:"}
+                        {otpDevNotice ? `${otpDevNotice}` : `${t("کد توسعه")}:`}
                         <Box component="code" dir="ltr" sx={{
                           display: "inline-block", ml: 1, px: 1, borderRadius: 1,
                           bgcolor: "#f6eef1", fontWeight: 800, fontSize: 14, letterSpacing: 2,
@@ -672,43 +641,43 @@ export default function SpecialistPage() {
 
                   {/* فاز ۱۱۴ — انتخاب نوع مشاوره در رزرو نوبت */}
                   <FormControl size="small">
-                    <InputLabel>نوع مشاوره</InputLabel>
-                    <Select value={sessionType} label="نوع مشاوره" onChange={(e) => setSessionType(e.target.value)}>
-                      <MenuItem value="in_person">حضوری</MenuItem>
-                      <MenuItem value="phone">تلفنی</MenuItem>
-                      <MenuItem value="online">چت آنلاین (صوتی و تصویری)</MenuItem>
+                    <InputLabel>{t("نوع مشاوره")}</InputLabel>
+                    <Select value={sessionType} label={t("نوع مشاوره")} onChange={(e) => setSessionType(e.target.value)}>
+                      <MenuItem value="in_person">{t("حضوری")}</MenuItem>
+                      <MenuItem value="phone">{t("تلفنی")}</MenuItem>
+                      <MenuItem value="online">{t("چت آنلاین (صوتی و تصویری)")}</MenuItem>
                     </Select>
                   </FormControl>
                   <FormControl size="small">
-                    <InputLabel>موضوع مشاوره</InputLabel>
-                    <Select required value={topic} label="موضوع مشاوره" onChange={(e) => setTopic(e.target.value)}>
-                      {texts.topics.map((t) => (
-                        <MenuItem key={t} value={t}>{t}</MenuItem>
+                    <InputLabel>{t("موضوع مشاوره")}</InputLabel>
+                    <Select required value={topic} label={t("موضوع مشاوره")} onChange={(e) => setTopic(e.target.value)}>
+                      {tx.topics.map((topic2) => (
+                        <MenuItem key={topic2} value={topic2}>{t(topic2)}</MenuItem>
                       ))}
                     </Select>
                   </FormControl>
-                  <TextField label="توضیح (اختیاری)" value={message} multiline minRows={2}
+                  <TextField label={t("توضیح (اختیاری)")} value={message} multiline minRows={2}
                     onChange={(e) => setMessage(e.target.value)} inputProps={{ maxLength: 2000 }} />
                   {/* هانی‌پات ضدربات */}
-                  <TextField label="وب‌سایت" value={honeypot} onChange={(e) => setHoneypot(e.target.value)}
+                  <TextField label={t("وب‌سایت")} value={honeypot} onChange={(e) => setHoneypot(e.target.value)}
                     sx={{ display: "none" }} />
 
                   <Button type="submit" variant="contained" size="large" disabled={busy || !otpToken}
                     sx={{ borderRadius: 99, fontWeight: 800, py: 1.4 }}>
-                    {busy ? "در حال ثبت…" : `پرداخت آنلاین و ثبت نهایی${selectedService?.price_amount ? ` (${fmtPrice(selectedService.price_amount, selectedService.price_currency)})` : ""}`}
+                    {busy ? t("در حال ثبت…") : `${t("پرداخت آنلاین و ثبت نهایی")}${selectedService?.price_amount ? ` (${fmtPrice(selectedService.price_amount, selectedService.price_currency)})` : ""}`}
                   </Button>
                   {!otpToken && (
                     <Typography variant="caption" color="text.secondary" textAlign="center" display="block">
-                      برای فعال‌شدن دکمهٔ پرداخت، ابتدا شمارهٔ موبایل خود را با کد یک‌بارمصرف تأیید کنید.
+                      {t("برای فعال‌شدن دکمهٔ پرداخت، ابتدا شمارهٔ موبایل خود را با کد یک‌بارمصرف تأیید کنید.")}
                     </Typography>
                   )}
                   <Typography variant="caption" color="text.secondary" textAlign="center">
-                    {specialist.payNote}
+                    {spc.payNote}
                   </Typography>
                   <Typography variant="caption" textAlign="center" display="block">
                     پیش از پرداخت،{" "}
                     <Link href="/payment-rules" underline="hover" fontWeight={700}>
-                      {specialist.payRulesLink}
+                      {spc.payRulesLink}
                     </Link>{" "}
                     را ببینید.
                   </Typography>
@@ -719,7 +688,7 @@ export default function SpecialistPage() {
 
           {/* ---------------- نظرات کاربران ---------------- */}
           <Paper elevation={0} sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 4, border: "1px solid #f3dce2" }} id="reviews">
-            <Typography variant="h6" fontWeight={800} mb={2}>⭐ {specialist.reviewsTitle}</Typography>
+            <Typography variant="h6" fontWeight={800} mb={2}>⭐ {spc.reviewsTitle}</Typography>
 
             {reviews && (
               <Stack direction={{ xs: "column", sm: "row" }} spacing={3} mb={3}>
@@ -729,7 +698,7 @@ export default function SpecialistPage() {
                   </Typography>
                   <Stars value={reviews.summary.rating_avg} size={22} />
                   <Typography variant="body2" color="text.secondary" mt={0.5}>
-                    از مجموع {faNum(reviews.summary.review_count)} نظر
+                    {t("از مجموع")} {faNum(reviews.summary.review_count)} {t("نظر")}
                   </Typography>
                 </Box>
                 <Box sx={{ flex: 1 }}>
@@ -753,10 +722,10 @@ export default function SpecialistPage() {
             <Divider sx={{ mb: 2 }} />
 
             {reviews === null ? (
-              <Typography color="text.secondary">{specialist.reviewsLoadError}</Typography>
+              <Typography color="text.secondary">{spc.reviewsLoadError}</Typography>
             ) : reviews.items.length === 0 ? (
               <Typography color="text.secondary" mb={3}>
-                {specialist.reviewsEmpty}
+                {spc.reviewsEmpty}
               </Typography>
             ) : (
               <Stack spacing={2} mb={3}>
@@ -790,21 +759,21 @@ export default function SpecialistPage() {
 
             {/* فرم ثبت نظر (فاز ۷۶: توکن از لینک دعوت ?rt= به‌صورت خودکار) */}
             <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 3, bgcolor: "#fdf7f8", borderColor: "#f0d9df" }}>
-              <Typography fontWeight={800} mb={1.5}>{specialist.reviewFormTitle}</Typography>
+              <Typography fontWeight={800} mb={1.5}>{spc.reviewFormTitle}</Typography>
               <Typography variant="body2" color="text.secondary" mb={2}>
-                {specialist.reviewFormIntro}
+                {spc.reviewFormIntro}
               </Typography>
               <Box component="form" onSubmit={submitReview}>
                 <Stack spacing={2}>
                   <Stack direction="row" spacing={0.5} alignItems="center">
-                    <Typography variant="body2" fontWeight={700} mr={1}>امتیاز شما:</Typography>
+                    <Typography variant="body2" fontWeight={700} mr={1}>{t("امتیاز شما")}:</Typography>
                     {[1, 2, 3, 4, 5].map((i) => (
                       <Box
                         key={i}
                         component="svg" viewBox="0 0 24 24"
                         onClick={() => setRvRating(i)}
                         sx={{ width: 30, height: 30, cursor: "pointer", "&:hover": { transform: "scale(1.15)" }, transition: "transform .15s" }}
-                        aria-label={`${i} ستاره`}
+                        aria-label={`${i} ${t("ستاره")}`}
                       >
                         <path
                           d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.05 1.1-6.5-4.7-4.6 6.5-.95z"
@@ -815,24 +784,24 @@ export default function SpecialistPage() {
                   </Stack>
                   {urlReviewToken ? (
                     <Alert severity="success" sx={{ borderRadius: 2 }}>
-                      دعوت‌نامهٔ ثبت نظر شما شناسایی شد ✓ — فقط امتیاز و متن نظر را وارد کنید (این دعوت برای یک نوبت یک‌بار قابل استفاده است).
+                      {t("دعوت‌نامهٔ ثبت نظر شما شناسایی شد ✓ — فقط امتیاز و متن نظر را وارد کنید (این دعوت برای یک نوبت یک‌بار قابل استفاده است).")}
                     </Alert>
                   ) : (
                     <>
                       <Alert severity="info" sx={{ borderRadius: 2 }}>
-                        برای ثبت نظر، پس از پایان پرداخت روی دکمهٔ «ثبت نظر و امتیاز» در صفحهٔ نتیجه بزنید؛ به‌صورت خودکار به همین صفحه با دعوت‌نامهٔ آماده برمی‌گردید.
+                        {t("برای ثبت نظر، پس از پایان پرداخت روی دکمهٔ «ثبت نظر و امتیاز» در صفحهٔ نتیجه بزنید؛ به‌صورت خودکار به همین صفحه با دعوت‌نامهٔ آماده برمی‌گردید.")}
                       </Alert>
                       <Button size="small" variant="text" onClick={() => setRvManual((v) => !v)} sx={{ alignSelf: "flex-start" }}>
-                        {rvManual ? "بستن ورود دستی" : "توکن دعوت را دستی دارید؟"}
+                        {rvManual ? t("بستن ورود دستی") : t("توکن دعوت را دستی دارید؟")}
                       </Button>
                       <Collapse in={rvManual}>
-                        <TextField size="small" label="توکن دعوت (دستی)" value={rvToken} dir="ltr"
+                        <TextField size="small" label={t("توکن دعوت (دستی)")} value={rvToken} dir="ltr"
                           onChange={(e) => setRvToken(e.target.value)} inputProps={{ maxLength: 64 }}
                           sx={{ maxWidth: 420 }} />
                       </Collapse>
                     </>
                   )}
-                  <TextField label="متن نظر (اختیاری)" value={rvComment} multiline minRows={2}
+                  <TextField label={t("متن نظر (اختیاری)")} value={rvComment} multiline minRows={2}
                     onChange={(e) => setRvComment(e.target.value)} inputProps={{ maxLength: 1000 }} />
                   {rvMsg && (
                     <Alert severity={rvMsg.kind === "ok" ? "success" : "warning"} sx={{ borderRadius: 2 }}>
@@ -840,7 +809,7 @@ export default function SpecialistPage() {
                     </Alert>
                   )}
                   <Button type="submit" variant="outlined" disabled={rvBusy} sx={{ alignSelf: "flex-start", borderRadius: 99, fontWeight: 700 }}>
-                    {specialist.reviewSubmitBtn}
+                    {spc.reviewSubmitBtn}
                   </Button>
                 </Stack>
               </Box>
