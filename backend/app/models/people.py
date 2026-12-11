@@ -55,7 +55,13 @@ class UserScope(Base):
 
 class Counselor(Base):
     __tablename__ = "counselors"
-    __table_args__ = (CheckConstraint("status IN ('active','inactive','suspended')", name="ck_counselors_status"),)
+    __table_args__ = (
+        CheckConstraint("status IN ('active','inactive','suspended')", name="ck_counselors_status"),
+        # فاز ۱۲۴d — مبدأ پروندهٔ مشاور: «official» = فهرست رسمی رز (seed)،
+        # «excel» = بارگذاری اکسل/ثبت دستی کاربر؛ فهرست‌جایگزینی seed فقط
+        # مشاوران official را مدیریت می‌کند و ایمپورتی‌ها دست‌نخورده می‌مانند.
+        CheckConstraint("record_source IN ('official','excel')", name="ck_counselors_record_source"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     counselor_code: Mapped[str] = mapped_column(String(50), unique=True, index=True)
@@ -76,6 +82,8 @@ class Counselor(Base):
     capacity: Mapped[int | None] = mapped_column(Integer, nullable=True)
     photo_path: Mapped[str | None] = mapped_column(String(255), nullable=True)
     status: Mapped[str] = mapped_column(String(30), default="active")
+    # فاز ۱۲۴d — مبدأ رکورد: official (فهرست رسمی seed) / excel (بارگذاری کاربر)
+    record_source: Mapped[str] = mapped_column(String(20), default="official", server_default="official")
     # فاز ۶۴: فیلدهای پروندهٔ مشاور مطابق فایل ورود شرکت رز (قالب اکسل)
     province_code: Mapped[str | None] = mapped_column(
         String(2), ForeignKey("provinces.code", ondelete="SET NULL"), nullable=True

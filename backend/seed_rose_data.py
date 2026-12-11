@@ -284,6 +284,7 @@ def _process_counselor_row(db, doc: dict, branch_by_code: dict, counselor_role: 
             last_name=last_name,
             national_id=nid,
             status="active",
+            record_source="official",  # فاز ۱۲۴d — رکورد رسمی seed
             user_id=u.id,
         )
         db.add(c)
@@ -327,6 +328,9 @@ def _process_counselor_row(db, doc: dict, branch_by_code: dict, counselor_role: 
     # (license_expiry_date=None یعنی بدون انقضا)؛ «ندارد»/خالی → غیرقابل رزرو
     # (روی کارت کلینیک می‌آید ولی دکمهٔ رزرو ندارد)
     c.license_verified = (doc.get("license_number") == "دارد")
+    # فاز ۱۲۴d — این رکورد از فهرست رسمی است؛ فهرست‌جایگزینی فقط official ها
+    # را مدیریت می‌کند و بارگذاری‌های اکسل کاربر دست‌نخورده می‌مانند
+    c.record_source = "official"
     c.professional_rank = doc.get("professional_rank")
     c.contract_number = doc.get("contract_number")
     c.detailed_code = doc.get("detailed_code")
@@ -380,13 +384,17 @@ def seed_counselors(db) -> dict:
             name = (doc.get("full_name") or "?").strip()
             stats["warnings"].append(f"ردیف {name} ({nid or '?'}) خطای غیرمنتظره: {exc}")
 
-    # جایگزینی فهرست: مشاوران فعالِ خارج از فهرست جدید غیرفعال می‌شوند.
-    # مقایسه در پایتون با نرمال‌سازی ارقام — کد ملی بدقالب در پایگاه باعث
-    # غیرفعال‌سازی اشتباه نمی‌شود؛ ردیف بدون کد ملی دست‌نخورده می‌ماند —
-    # به‌جز بازهٔ نمونه‌های دمو (C-10xx از seed_demo/seed_demo_rich مثل
-    # «سارا محمدی/امیر موسوی») که فاز ۶۷ آنها را غیرفعال می‌کند تا فهرست
-    # عمومی رزرو فقط مشاوران واقعی رز باشد («اسامی جدید به‌جای قبلی‌ها»).
-    others = db.scalars(select(Counselor).where(Counselor.status == "active")).all()
+    # جایگزینی فهرست (فاز ۱۲۴d): فقط مشاورانِ «official» (فهرست‌های رسمی پیشین و
+    # فعلی) خارج از فهرست جدید غیرفعال می‌شوند. بارگذاری‌های اکسل/ثبت دستی کاربر
+    # (record_source='excel') هرگز توسط seed دست‌نخورده می‌مانند — اشکال میدانی
+    # «834 غیرفعال در هر استقرار» از همین‌جا بود. مقایسه در پایتون با نرمال‌سازی
+    # ارقام — کد ملی بدقالب در پایگاه باعث غیرفعال‌سازی اشتباه نمی‌شود؛ ردیف
+    # بدون کد ملی دست‌نخورده می‌ماند — به‌جز بازهٔ نمونه‌های دمو (C-10xx از
+    # seed_demo/seed_demo_rich) که مثل قبل غیرفعال می‌شوند تا فهرست عمومی رزرو
+    # فقط مشاوران واقعی رز باشد.
+    others = db.scalars(
+        select(Counselor).where(Counselor.status == "active", Counselor.record_source == "official")
+    ).all()
     for c in others:
         cnid = _norm_nid(c.national_id)
         if cnid in listed_nids:

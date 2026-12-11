@@ -145,6 +145,8 @@ def create_counselor(payload: CounselorCreate, db: Session = Depends(get_db), ac
         sheba_number=payload.sheba_number or None,
         detailed_code=payload.detailed_code or None,
         status="active",
+        # فاز ۱۲۴d — رکوردِ ساختهٔ کاربر؛ فهرست‌جایگزینی seed آن را مدیریت نمی‌کند
+        record_source="excel",
     )
     db.add(c)
     db.flush()
@@ -528,6 +530,23 @@ def update_counselor(counselor_id: uuid.UUID, payload: CounselorUpdate, db: Sess
             raise HTTPException(status_code=422, detail="وضعیت نامعتبر است")
         c.status = data["status"]
         changed.append("status")
+        # فاز ۱۲۴d — همگامی حساب کاربر با فعال‌سازی: فعال‌سازی مشاور، حسابِ
+        # DISABLED‌شده (مثلاً توسط seed پیشین) را دوباره فعال می‌کند تا ورود
+        # مشاور ممکن شود؛ تعلیق صریح حساب را غیرفعال می‌کند؛ «غیرفعال» فقط
+        # از فهرست عمومی خارج می‌کند و حساب را دست نمی‌زند.
+        if c.user_id:
+            u = db.get(User, c.user_id)
+            if u is not None:
+                if data["status"] == "active" and u.status != UserStatus.ACTIVE:
+                    u.status = UserStatus.ACTIVE
+                    changed.append("user_status=active")
+                elif data["status"] == "suspended" and u.status != UserStatus.DISABLED:
+                    u.status = UserStatus.DISABLED
+                    changed.append("user_status=disabled")
+    # فاز ۱۲۴d — تأیید/رد مجوز پایه (B05): ورود به فهرست قابل رزرو عمومی
+    if "license_verified" in data and data["license_verified"] is not None:
+        c.license_verified = bool(data["license_verified"])
+        changed.append("license_verified")
     if data.get("province_code") is not None:
         _validate_province(db, data["province_code"])
     for f in ("professional_title", "degree", "specialty", "license_number", "work_mobile", "email", "capacity", "license_expiry_date", "service_location_id",
@@ -538,6 +557,55 @@ def update_counselor(counselor_id: uuid.UUID, payload: CounselorUpdate, db: Sess
     db.commit()
     record_audit(db, action="counselor.updated", actor_user_id=actor.id, entity_type="counselor", entity_id=str(c.id), detail={"changed": changed})
     return _out(c, db)
+
+
+# ---------------------------------------------------------------- فاز ۱۲۴d - فعال‌سازی گروهی
+
+class CounselorBulkStatus(BaseModel):
+    """فعال‌سازی/غیرفعال‌سازی گروهی مشاوران — ترمیم دسته‌ای بارگذاری اکسل."""
+    counselor_ids: list[uuid.UUID] = Field(min_length=1, max_length=5000)
+    status: str = Field(pattern="^(active|inactive)$")
+    # تأیید مجوز پایه برای ورود به فهرست قابل رزرو عمومی (B05)؛ None = دست‌نخورده
+    license_verified: bool | None = None
+
+
+@router.post("/bulk-status")
+def bulk_counselor_status(payload: CounselorBulkStatus, db: Session = Depends(get_db), actor=Depends(require_roles(*MANAGE_ROLES))) -> dict:
+    """اعمال وضعیت روی چند مشاور به‌صورت یکجا + همگامی حساب کاربر.
+
+    برای بارگذاری‌های بزرگ (مثلاً ۱۰۰۰ مشاور اکسلی) به‌جای فعال‌سازی تک‌تک
+    در پنل؛ با license_verified=true مشاوران بلافاصله در «لیست مشاوره‌ها»ی
+    قابل رزرو عمومی ظاهر می‌شوند (B05).
+    """
+    updated = 0
+    users_reenabled = 0
+    missing: list[str] = []
+    seen: set[uuid.UUID] = set()
+    for cid in payload.counselor_ids:
+        if cid in seen:
+            continue
+        seen.add(cid)
+        c = db.get(Counselor, cid)
+        if c is None:
+            missing.append(str(cid))
+            continue
+        if c.status != payload.status:
+            c.status = payload.status
+        if payload.license_verified is not None:
+            c.license_verified = bool(payload.license_verified)
+        if c.user_id:
+            u = db.get(User, c.user_id)
+            if u is not None and payload.status == "active" and u.status != UserStatus.ACTIVE:
+                u.status = UserStatus.ACTIVE
+                users_reenabled += 1
+        updated += 1
+    db.commit()
+    record_audit(db, action="counselor.bulk_status", actor_user_id=actor.id,
+                 entity_type="counselor",
+                 detail={"count": updated, "status": payload.status,
+                         "license_verified": payload.license_verified,
+                         "users_reenabled": users_reenabled, "missing": len(missing)})
+    return {"updated": updated, "users_reenabled": users_reenabled, "missing": missing}
 
 
 # ---------------- فاز ۲۸ - B05: مدارک و صلاحیت مشاور ----------------

@@ -290,7 +290,10 @@ def test_refund_gateway_entry(client, admin_headers, manager_headers):
 
 
 def test_wallet_adjustment_entry(client, admin_headers, manager_headers):
-    users = client.get("/api/v1/users", headers=admin_headers).json()
+    # جست‌وجو با نام کاربری — با رشد دادهٔ مجموعهٔ آزمون، t_appa ممکن است از
+    # صفحهٔ اول فهرست کاربران بیرون بزند (فاز ۱۲۴d)
+    users = client.get("/api/v1/users", headers=admin_headers,
+                       params={"search": "t_appa"}).json()
     target = next(u for u in users["items"] if u["username"] == "t_appa")
     r = client.post(f"/api/v1/wallets/{target['id']}/adjust", headers=admin_headers,
                     json={"amount": 25000, "note": "جبران آزمون فاز ۳۱"})

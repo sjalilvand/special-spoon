@@ -45,6 +45,8 @@ class CounselorUpdate(BaseModel):
     sheba_number: str | None = Field(default=None, max_length=34)
     detailed_code: str | None = Field(default=None, max_length=50)
     status: str | None = Field(default=None, max_length=30)
+    # فاز ۱۲۴d — تأیید مجوز پایه توسط پذیرش/مدیر (B05: ورود به فهرست قابل رزرو)
+    license_verified: bool | None = None
 
 
 class ApplicantCreate(BaseModel):

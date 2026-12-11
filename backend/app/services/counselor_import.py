@@ -383,6 +383,9 @@ def validate_and_upsert(db: Session, rows: list[dict], actor, upload_name: str |
                 province_code=province_code,
                 work_mobile=mobile,
                 status="active",
+                # فاز ۱۲۴d — رکورد بارگذاری کاربر؛ فهرست‌جایگزینی seed هرگز
+                # آن را غیرفعال نمی‌کند
+                record_source="excel",
                 user_id=u.id,
             )
             db.add(c)
