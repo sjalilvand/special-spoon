@@ -7,8 +7,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects.postgresql import UUID
 
-revision = "0067_phase120_test_sale"
-down_revision = "0066_phase119_consult_status"
+revision = "0073_phase120_test_sale"
+down_revision = "0072_phase130_appointments_menu"
 branch_labels = None
 depends_on = None
 
