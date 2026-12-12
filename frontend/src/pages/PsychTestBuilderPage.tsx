@@ -168,6 +168,7 @@ export default function PsychTestBuilderPage() {
   const [meta, setMeta] = useState({
     title: "", description: "", topic_id: "", code: "", age_range: "",
     estimated_minutes: "", accent_color: "#831843",
+    price_amount: "", discount_percent: "",
   });
   const [questions, setQuestions] = useState<DraftQ[]>([]);
   const [interps, setInterps] = useState<DraftI[]>([]);
@@ -185,6 +186,8 @@ export default function PsychTestBuilderPage() {
       age_range: test.age_range ?? "",
       estimated_minutes: test.estimated_minutes != null ? String(test.estimated_minutes) : "",
       accent_color: test.accent_color ?? "#831843",
+      price_amount: test.price_amount != null ? String(test.price_amount) : "",
+      discount_percent: test.discount_percent != null ? String(test.discount_percent) : "",
     });
     loadedRef.current = true;
   }, [tests.data, test]);
@@ -222,6 +225,9 @@ export default function PsychTestBuilderPage() {
         age_range: meta.age_range.trim() || null,
         estimated_minutes: meta.estimated_minutes ? Number(meta.estimated_minutes) : null,
         accent_color: meta.accent_color.trim() || null,
+        // فاز ۱۲۰ — قیمت/تخفیف؛ تغییر قیمت ابزار منتشرشده را پیش‌نویس نمی‌کند
+        price_amount: meta.price_amount !== "" ? Number(meta.price_amount) : 0,
+        discount_percent: meta.discount_percent !== "" ? Number(meta.discount_percent) : 0,
       });
       const qres = await putPsychQuestions(testId, questions.map((q) => ({
         id: q.id ?? null, prompt: q.prompt.trim(),
@@ -349,6 +355,23 @@ export default function PsychTestBuilderPage() {
               <TextField fullWidth label="رنگ کارت کاتالوگ" type="color" value={meta.accent_color}
                 onChange={(e) => { setMeta((p) => ({ ...p, accent_color: e.target.value })); mark(); }}
                 InputProps={{ sx: { height: 56 } }} />
+            </Stack>
+            {/* فاز ۱۲۰ — فروش در سایت عمومی */}
+            <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+              <TextField fullWidth label="قیمت (ریال — صفر = رایگان)" type="number" value={meta.price_amount}
+                onChange={(e) => { setMeta((p) => ({ ...p, price_amount: e.target.value })); mark(); }}
+                inputProps={{ min: 0 }} helperText="مبلغ واریز برای شرکت در آزمون؛ صفر یعنی رایگان" />
+              <TextField fullWidth label="تخفیف (درصد)" type="number" value={meta.discount_percent}
+                onChange={(e) => { setMeta((p) => ({ ...p, discount_percent: e.target.value })); mark(); }}
+                inputProps={{ min: 0, max: 100 }} helperText="۰ تا ۱۰۰ درصد؛ با انتشار بلافاصله در سایت اعمال می‌شود" />
+              <TextField fullWidth label="مبلغ قابل پرداخت (محاسبهٔ خودکار)" value={
+                (() => {
+                  const pr = Number(meta.price_amount) || 0;
+                  const dp = Math.min(100, Math.max(0, Number(meta.discount_percent) || 0));
+                  const pay = Math.floor((pr * (100 - dp)) / 100);
+                  return pay === 0 ? "رایگان" : `${pay.toLocaleString("fa-IR")} ریال`;
+                })()
+              } InputProps={{ readOnly: true }} sx={{ "& .MuiInputBase-input": { fontWeight: 700 } }} />
             </Stack>
             <Typography variant="caption" color="text.secondary">
               slug («{test.slug}») ثابت است و تغییر نمی‌کند؛ نشانی اجرای آزمون بر پایهٔ آن است.

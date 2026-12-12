@@ -1590,6 +1590,13 @@ function Invoke-Migration {
             if ($LASTEXITCODE -ne 0) { Write-Warn2 'درج مقیاس‌ها ناموفق بود (گزارش کلاسیک آزمون‌ها بی‌تأثیر است)' }
             else { Write-Ok 'مقیاس/تفسیر سطح‌بندی‌شدهٔ آزمون‌ها به‌روز شد' }
         }
+        # فاز ۱۲۰ — بانک ۱۴ آزمون داشبورد + عکس‌های ریون (idempotent؛ قیمت دست‌نخورده)
+        if (Test-Path "$AppDir\backend\seed_phase120_tests.py") {
+            Write-Step 'درج بانک ۱۴ آزمون فروشگاه آزمون‌ها (seed_phase120_tests.py — فاز ۱۲۰)'
+            & $VenvPy "$AppDir\backend\seed_phase120_tests.py"
+            if ($LASTEXITCODE -ne 0) { Write-Warn2 'درج بانک آزمون‌های فاز ۱۲۰ ناموفق بود' }
+            else { Write-Ok 'بانک ۱۴ آزمون (سؤال/مقیاس/تفسیر/عکس ریون) به‌روز شد' }
+        }
     } finally { Pop-Location }
     Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
 }

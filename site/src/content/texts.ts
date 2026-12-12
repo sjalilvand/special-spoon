@@ -8,6 +8,7 @@ export const texts = {
     { id: "steps", label: "مسیر دریافت نوبت" },
     { id: "counselors", label: "مشاوران" },
     { id: "academy", label: "آکادمی" },
+    { id: "tests", label: "آزمون‌ها" },
     { id: "about", label: "درباره ما" },
     { id: "faq", label: "سوالات پرتکرار" },
     { id: "contact", label: "تماس" },

@@ -486,6 +486,10 @@ def gateway_callback_redirect(
         if result.ok and order is not None and order.kind in ("course", "exam"):
             # فاز ۸۶ — سفارش آکادمی: نتیجه به صفحهٔ آکادمی می‌رود (بدون منطق رزرو)
             academy_order_id = str(order.id)
+        psych_order_id = None
+        if result.ok and order is not None and order.kind == "psych_test":
+            # فاز ۱۲۰ — خرید آزمون روان‌شناسی: نتیجه به صفحهٔ اختصاصی آزمون‌ها می‌رود
+            psych_order_id = str(order.id)
         if result.ok and order is not None and not (result.payload or {}).get("idempotent"):
             _notify_payment(db, payment, order)
         if result.ok and order is not None:
@@ -534,6 +538,11 @@ def gateway_callback_redirect(
     except pay.GatewayError:
         state = "failed"
     base = get_settings().public_base_url.rstrip("/")
+    if psych_order_id is not None:
+        return RedirectResponse(
+            url=f"{base}/tests/pay/result?{urlencode({'state': state, 'order': psych_order_id})}",
+            status_code=303,
+        )
     if academy_order_id is not None:
         # فاز ۸۶ — نتیجهٔ خرید آکادمی: صفحهٔ اختصاصی آکادمی (بدون پارامترهای رزرو)
         return RedirectResponse(

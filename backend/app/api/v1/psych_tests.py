@@ -25,6 +25,8 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, get_current_user_optional, get_db, require_roles
+from app.models.payment import OrderStatus  # noqa: F401 — در دسترس بودن ثابت
+from app.services import payments as pay_service
 from app.models.org_contract import Organization
 from app.models.org_program import OrgProgram, OrgProgramMember, OrgProgramTest
 from app.models.psych_test import (
@@ -89,6 +91,7 @@ def _test_out(db: Session, t: PsychTest, *, with_counts: bool = True) -> dict:
         out["attempt_count"] = int(
             db.scalar(select(func.count()).select_from(PsychAttempt).where(PsychAttempt.test_id == t.id)) or 0
         )
+    out.update(_pricing_out(t))  # فاز ۱۲۰ — قیمت برای فرم‌ساز
     return out
 
 
@@ -157,6 +160,14 @@ def _attempt_out(a: PsychAttempt, db: Session | None = None) -> dict:
         "case_id": str(a.case_id) if a.case_id else None,
         "created_at": a.created_at.isoformat() if a.created_at else None,
     }
+    # فاز ۱۲۰ - اسلاگ ابزار برای کارنامهٔ سایت عمومی (دسترسی سریع به ابزار)
+    if db is not None:
+        try:
+            t_row = db.get(PsychTest, a.test_id)
+            out["test_slug"] = t_row.slug if t_row else None
+            out["test_title"] = t_row.title if t_row else None
+        except Exception:  # noqa: BLE001
+            pass
     return out
 
 
@@ -166,6 +177,9 @@ class PsychTestCreate(BaseModel):
     title: str = Field(min_length=2, max_length=300)
     description: str | None = Field(default=None, max_length=20_000)
     topic_id: uuid.UUID | None = None
+    # فاز ۱۲۰ — فروش در سایت عمومی (price_amount=0 یعنی رایگان)
+    price_amount: int = Field(default=0, ge=0, le=9_999_999_999)
+    discount_percent: int = Field(default=0, ge=0, le=100)
 
 
 class PsychTestUpdate(BaseModel):
@@ -177,6 +191,9 @@ class PsychTestUpdate(BaseModel):
     age_range: str | None = Field(default=None, max_length=120)
     estimated_minutes: int | None = Field(default=None, ge=1, le=600)
     accent_color: str | None = Field(default=None, max_length=20)
+    # فاز ۱۲۰ — قیمت/تخفیف؛ تغییر قیمت محتوای علمی نیست و منتشرشده را پیش‌نویس نمی‌کند
+    price_amount: int | None = Field(default=None, ge=0, le=9_999_999_999)
+    discount_percent: int | None = Field(default=None, ge=0, le=100)
 
 
 class PsychReviewAction(BaseModel):
@@ -257,6 +274,38 @@ class ScalesReplace(BaseModel):
     items: list[ScaleNode] = Field(max_length=60)
 
 
+# ---------------------------------------------------------------- فاز ۱۲۰ — قیمت‌گذاری
+def _payable(price_amount: int, discount_percent: int | None) -> int:
+    """مبلغ قابل پرداخت با احتساب تخفیف درصدی (حداقل صفر)."""
+    price = max(0, int(price_amount or 0))
+    dp = min(100, max(0, int(discount_percent or 0)))
+    return (price * (100 - dp)) // 100
+
+
+def _pricing_out(t: PsychTest) -> dict:
+    price = int(t.price_amount or 0)
+    dp = int(t.discount_percent or 0)
+    payable = _payable(price, dp)
+    return {
+        "price_amount": price,
+        "discount_percent": dp,
+        "payable_amount": payable,
+        "is_free": payable == 0,
+    }
+
+
+def _psych_paid_order(db: Session, test_id, user_id) -> "Order | None":  # noqa: F821
+    from app.models.payment import Order
+
+    return db.scalars(
+        select(Order).where(
+            Order.psych_test_id == test_id,
+            Order.owner_user_id == user_id,
+            Order.status == "paid",
+        )
+    ).first()
+
+
 # ---------------------------------------------------------------- admin
 @router.get("/psych-tests")
 def list_tests(
@@ -288,6 +337,8 @@ def create_test(
         topic_id=payload.topic_id,
         status=PsychStatus.DRAFT,
         created_by=actor.id,
+        price_amount=payload.price_amount,
+        discount_percent=payload.discount_percent,
     )
     db.add(t)
     db.commit()
@@ -322,8 +373,18 @@ def update_test(
         t.estimated_minutes = payload.estimated_minutes
     if payload.accent_color is not None:
         t.accent_color = payload.accent_color.strip() or None
+    # فاز ۱۲۰ — قیمت/تخفیف: متادیتای فروش است، نه محتوای علمی
+    if payload.price_amount is not None:
+        t.price_amount = payload.price_amount
+    if payload.discount_percent is not None:
+        t.discount_percent = payload.discount_percent
     # ویرایش محتوای علمی منتشرشده → بازگشت به پیش‌نویس (D08: دوباره باید تأیید شود)
-    if t.status == PsychStatus.PUBLISHED:
+    # فاز ۱۲۰: تغییر متادیتای فروش (قیمت/تخفیف/کد/رنگ/…) ابزار منتشرشده را
+    # به پیش‌نویس نمی‌برد — فقط تغییر عنوان/توضیح/دسته محتوای علمی است.
+    content_changed = (
+        payload.title is not None or payload.description is not None or payload.topic_id is not None
+    )
+    if content_changed and t.status == PsychStatus.PUBLISHED:
         t.status = PsychStatus.DRAFT
         t.review_note = None
         t.reviewed_by = None
@@ -859,6 +920,7 @@ def public_tests(db: Session = Depends(get_db)) -> dict:
                 "accent_color": t.accent_color,
                 "sort_order": t.sort_order,
                 "question_count": int(qc),
+                **_pricing_out(t),
             }
         )
     return {"items": out}
@@ -875,6 +937,133 @@ def public_psych_image(file_path: str) -> FileResponse:
         raise HTTPException(status_code=404, detail="تصویر یافت نشد")
     mime = "image/png" if target.suffix.lower() == ".png" else "image/jpeg"
     return FileResponse(target, media_type=mime)
+
+
+@router.get("/public/psych-tests/{slug}/access")
+def public_test_access(
+    slug: str,
+    db: Session = Depends(get_db),
+    actor: User | None = Depends(get_current_user_optional),
+) -> dict:
+    """فاز ۱۲۰ — وضعیت دسترسی کاربر به آزمون (رایگان/خریداری‌شده/مبلغ)."""
+    t = db.scalars(
+        select(PsychTest).where(PsychTest.slug == slug, PsychTest.status == PsychStatus.PUBLISHED)
+    ).first()
+    if t is None:
+        raise HTTPException(status_code=404, detail="ابزار منتشرنشده است")
+    out = _pricing_out(t)
+    out["purchased"] = False
+    if actor is not None:
+        out["purchased"] = _psych_paid_order(db, t.id, actor.id) is not None
+        out["attempt_count"] = int(
+            db.scalar(
+                select(func.count()).select_from(PsychAttempt).where(
+                    PsychAttempt.test_id == t.id, PsychAttempt.user_id == actor.id
+                )
+            )
+            or 0
+        )
+    return out
+
+
+@router.get("/public/psych-purchase/{order_id}")
+def public_purchase_status(
+    order_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """فاز ۱۲۰ — وضعیت سفارش خرید آزمون برای صفحهٔ بازگشت از درگاه (مالک سفارش)."""
+    from app.models.payment import Order
+
+    o = db.get(Order, order_id)
+    if o is None or o.owner_user_id != actor.id or o.kind != "psych_test":
+        raise HTTPException(status_code=404, detail="سفارش یافت نشد")
+    slug = None
+    if o.psych_test_id is not None:
+        t = db.get(PsychTest, o.psych_test_id)
+        slug = t.slug if t else None
+    return {
+        "order_id": str(o.id),
+        "order_number": o.order_number,
+        "status": o.status,
+        "payable_amount": float(o.payable_amount or 0),
+        "test_slug": slug,
+        "test_title": (t.title if (o.psych_test_id is not None and (t := db.get(PsychTest, o.psych_test_id))) else None),
+    }
+
+
+@router.post("/public/psych-tests/{slug}/purchase", status_code=201)
+def public_test_purchase(
+    slug: str,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """فاز ۱۲۰ — خرید آزمون پولی سایت عمومی (الگوی exam آکادمی).
+
+    - تخفیف درصدی ابزار همان لحظه اعمال و snapshot می‌شود (B07).
+    - سفارش تکراریِ pending همان آزمون reuse می‌شود؛ پس از پرداخت موفق،
+      entitlement = سفارش PAID و کاربر می‌تواند آزمون را اجرا کند.
+    خروجی: redirect_url درگاه (زرین‌پال/سندباکس) برای هدایت مرورگر.
+    """
+    from app.models.payment import Order
+    from app.services.audit import record_audit
+
+    t = db.scalars(
+        select(PsychTest).where(PsychTest.slug == slug, PsychTest.status == PsychStatus.PUBLISHED)
+    ).first()
+    if t is None:
+        raise HTTPException(status_code=404, detail="ابزار منتشرنشده است")
+    pricing = _pricing_out(t)
+    if pricing["is_free"]:
+        raise HTTPException(status_code=422, detail="این آزمون رایگان است و نیازی به خرید ندارد")
+    if _psych_paid_order(db, t.id, actor.id) is not None:
+        raise HTTPException(status_code=409, detail="دسترسی این آزمون قبلاً خریداری شده است")
+    pending = db.scalars(
+        select(Order).where(
+            Order.psych_test_id == t.id,
+            Order.owner_user_id == actor.id,
+            Order.status == "pending",
+        )
+    ).first()
+    if pending is None:
+        order = Order(
+            order_number=pay_service.generate_order_number(db),
+            owner_user_id=actor.id,
+            title=f"خرید آزمون «{t.title}»"[:300],
+            amount=pricing["price_amount"],
+            currency="IRR",
+            discount_amount=pricing["price_amount"] - pricing["payable_amount"],
+            payable_amount=pricing["payable_amount"],
+            status="pending",
+            kind="psych_test",
+            psych_test_id=t.id,
+            created_by=actor.id,
+        )
+        db.add(order)
+        db.flush()
+    else:
+        order = pending
+    try:
+        result = pay_service.initiate_payment(db, order, None)
+    except pay_service.GatewayError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.commit()
+    record_audit(db, action="psych_test.purchase_started", actor_user_id=actor.id,
+                 entity_type="psych_test", entity_id=str(t.id),
+                 detail={"order_id": str(order.id), "payable": pricing["payable_amount"]})
+    return {
+        "order": {
+            "id": str(order.id),
+            "order_number": order.order_number,
+            "amount": float(order.amount),
+            "discount_amount": float(order.discount_amount or 0),
+            "payable_amount": float(order.payable_amount),
+            "status": order.status,
+            "kind": order.kind,
+        },
+        "redirect_url": result.redirect_url,
+        "gateway": result.payment.gateway,
+    }
 
 
 @router.get("/public/psych-tests/{slug}/paper")
@@ -983,6 +1172,13 @@ def take_test(
     ).first()
     if t is None:
         raise HTTPException(status_code=404, detail="ابزار منتشرنشده است")
+    # فاز ۱۲۰ — گیت فروش: آزمون پولی فقط برای خریدار (سفارش PAID) یا رایگان
+    pricing = _pricing_out(t)
+    if not pricing["is_free"] and _psych_paid_order(db, t.id, actor.id) is None:
+        raise HTTPException(
+            status_code=403,
+            detail="این آزمون پولی است و پرداخت آن ثبت نشده؛ لطفاً ابتدا آزمون را خریداری کنید",
+        )
     questions = db.scalars(
         select(PsychQuestion).where(PsychQuestion.test_id == t.id).order_by(PsychQuestion.sort_order)
     ).all()
@@ -1103,7 +1299,7 @@ def my_results(
     out = []
     for a in rows:
         t = db.get(PsychTest, a.test_id)
-        item = _attempt_out(a)
+        item = _attempt_out(a, db)  # فاز ۱۲۰ — با db تا test_slug هم بیاید
         item["test_title"] = t.title if t else None
         out.append(item)
     return {"items": out}

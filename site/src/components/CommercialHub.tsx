@@ -61,7 +61,7 @@ export default function CommercialHub() {
         t("امکان ارجاع به مشاور پس از آزمون"),
       ],
       ctaLabel: t("شروع آزمون‌ها و ارزیابی"),
-      to: "/panel/psych-tests",
+      to: "/tests",
       accentGradient: "linear-gradient(135deg, #6B2D5C 0%, #B83B52 100%)",
       softBg: "linear-gradient(160deg, #FFFFFF 0%, #F9F2F8 100%)",
       borderTint: "rgba(155, 77, 118, 0.28)",

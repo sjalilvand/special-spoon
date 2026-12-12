@@ -19,6 +19,11 @@ const AcademyPage = lazy(() => import("./pages/AcademyPage"));
 const AcademyCoursePage = lazy(() => import("./pages/AcademyCoursePage"));
 const AcademyCartPage = lazy(() => import("./pages/AcademyCartPage"));
 const AcademyPayResultPage = lazy(() => import("./pages/AcademyPayResultPage"));
+const TestsPage = lazy(() => import("./pages/TestsPage"));
+const TestRunPage = lazy(() => import("./pages/TestRunPage"));
+const TestResultPage = lazy(() => import("./pages/TestResultPage"));
+const TestsResultsPage = lazy(() => import("./pages/TestsResultsPage"));
+const TestsPayResultPage = lazy(() => import("./pages/TestsPayResultPage"));
 const AcademyMyPage = lazy(() => import("./pages/AcademyMyPage"));
 // فاز ۸۸ - فراخوان همکاری (لینک مستقیم عمومی برای گروه‌ها و سامانه‌های دیگر)
 const FarakhanPage = lazy(() => import("./pages/FarakhanPage"));
@@ -85,6 +90,12 @@ function SiteShell() {
           <Route path="/academy/cart" element={<AcademyCartPage />} />
           <Route path="/academy/pay/result" element={<AcademyPayResultPage />} />
           <Route path="/academy/my" element={<AcademyMyPage />} />
+          {/* فاز ۱۲۰ - فروشگاه آزمون‌های روان‌شناسی */}
+          <Route path="/tests" element={<TestsPage />} />
+          <Route path="/tests/run/:slug" element={<TestRunPage />} />
+          <Route path="/tests/result/:attemptId" element={<TestResultPage />} />
+          <Route path="/tests/results" element={<TestsResultsPage />} />
+          <Route path="/tests/pay/result" element={<TestsPayResultPage />} />
           {/* فاز ۸۸ - فراخوان همکاری: لینک مستقیم /farakhan */}
           <Route path="/farakhan" element={<FarakhanPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

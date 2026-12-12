@@ -71,6 +71,11 @@ class PsychTest(Base):
     estimated_minutes: Mapped[int | None] = mapped_column(Integer, nullable=True)
     accent_color: Mapped[str | None] = mapped_column(String(20), nullable=True)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    # فاز ۱۲۰ — فروش آزمون در سایت عمومی: صفر = رایگان؛ تخفیف درصدی ۰..۱۰۰
+    price_amount: Mapped[int] = mapped_column(Numeric(16, 2), default=0, server_default="0")
+    discount_percent: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0"
+    )
     status: Mapped[str] = mapped_column(String(20), default=PsychStatus.DRAFT)
     review_note: Mapped[str | None] = mapped_column(String(1000), nullable=True)
     reviewed_by: Mapped[uuid.UUID | None] = mapped_column(

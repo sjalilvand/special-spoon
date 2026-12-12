@@ -21,6 +21,11 @@ export interface PsychTest {
   question_count?: number;
   interpretation_count?: number;
   attempt_count?: number;
+  // فاز ۱۲۰ — فروش در سایت عمومی
+  price_amount?: number;
+  discount_percent?: number;
+  payable_amount?: number;
+  is_free?: boolean;
   created_at: string | null;
 }
 

@@ -8,11 +8,7 @@
 //    اشیاء ارجاع دارند، یک re-render کافی است تا متن‌های ویرایش‌شده دیده شوند؛
 // ۳) اگر API در دسترس نبود یا سندی منتشر نشده بود، هیچ اتفاقی نمی‌افتد —
 //    یعنی سایت همیشه حداقل با متن‌های پیش‌فرض کامل است.
-import { texts, general } from "./texts";
-import { psycho } from "./psycho";
-import { payRules } from "./payRules";
-import { clinics } from "./clinics";
-import { specialist } from "./specialist";
+import { getAllSiteDocs, type Lang } from "../i18n";
 
 type Doc = Record<string, unknown>;
 
@@ -22,14 +18,21 @@ type Doc = Record<string, unknown>;
 export const CONTENT_PAGE_KEYS = ["home", "psycho", "payment-rules", "clinics", "specialist", "general"] as const;
 export type ContentPageKey = (typeof CONTENT_PAGE_KEYS)[number];
 
-const TARGETS: Record<ContentPageKey, Doc> = {
-  home: texts as unknown as Doc,
-  psycho: psycho as unknown as Doc,
-  "payment-rules": payRules as unknown as Doc,
-  clinics: clinics as unknown as Doc,
-  specialist: specialist as unknown as Doc,
-  general: general as unknown as Doc,
-};
+const LANGS: Lang[] = ["fa", "en", "ar", "ru"];
+
+/** فاز ۱۲۰ — هدف‌های همهٔ زبان‌ها؛ سند منتشرشدهٔ ادمین باید در همهٔ زبان‌ها دیده شود
+ *  (رفع باگ بای‌پس زبان: پیش‌تر فقط پک فارسی به‌روز می‌شد و بازدیدکننده‌ای که
+ *  زبانش en/ar/ru بود هرگز ویرایش‌های ادمین — از جمله صفحهٔ روان فردی — را نمی‌دید) */
+function allTargets(key: ContentPageKey): Doc[] {
+  const docs = getAllSiteDocs();
+  const out: Doc[] = [];
+  for (const lang of LANGS) {
+    const pack = docs[lang] as unknown as Record<string, Doc>;
+    const doc = pack[key === "payment-rules" ? "payRules" : key];
+    if (doc) out.push(doc as unknown as Doc);
+  }
+  return out;
+}
 
 function isPlainObject(v: unknown): v is Doc {
   return typeof v === "object" && v !== null && !Array.isArray(v);
@@ -65,7 +68,9 @@ export async function fetchAndApplySiteContent(): Promise<boolean> {
     for (const key of CONTENT_PAGE_KEYS) {
       const doc = data?.[key];
       if (doc && typeof doc === "object" && !Array.isArray(doc)) {
-        changed = applyInPlace(TARGETS[key], doc) || changed;
+        for (const target of allTargets(key)) {
+          changed = applyInPlace(target, doc) || changed;
+        }
       }
     }
     // فاز ۱۰۵ — فیلدهای مشترک سند general باید روی texts هم بنشینند تا
@@ -73,12 +78,20 @@ export async function fetchAndApplySiteContent(): Promise<boolean> {
     const g = data?.["general"];
     if (g && typeof g === "object" && !Array.isArray(g)) {
       const doc = g as Doc;
-      if (typeof doc.brand === "string") texts.brand = doc.brand;
-      if (typeof doc.brandSub === "string") texts.brandSub = doc.brandSub;
-      if (typeof doc.topbar === "string") texts.topbar = doc.topbar;
-      if (typeof doc.phone === "string") texts.footer.phone = doc.phone;
-      if (typeof doc.address === "string") texts.footer.address = doc.address;
-      if (typeof doc.hours === "string") texts.footer.hours = doc.hours;
+      const textPacks = getAllSiteDocs() as unknown as Record<Lang, { texts: Doc }>;
+      for (const lang of LANGS) {
+        const tx = textPacks[lang]?.texts as unknown as Doc;
+        if (!tx || typeof tx !== "object") continue;
+        if (typeof doc.brand === "string") tx.brand = doc.brand;
+        if (typeof doc.brandSub === "string") tx.brandSub = doc.brandSub;
+        if (typeof doc.topbar === "string") tx.topbar = doc.topbar;
+        const footer = tx.footer as Doc | undefined;
+        if (footer && typeof footer === "object") {
+          if (typeof doc.phone === "string") footer.phone = doc.phone;
+          if (typeof doc.address === "string") footer.address = doc.address;
+          if (typeof doc.hours === "string") footer.hours = doc.hours;
+        }
+      }
     }
     appliedOnce = true;
     appliedChanged = changed;

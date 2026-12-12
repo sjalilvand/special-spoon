@@ -10,11 +10,23 @@ export function SiteContentProvider({ children }: { children: React.ReactNode })
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let alive = true;
-    fetchAndApplySiteContent().then((changed) => {
-      if (alive && changed) setVersion((v) => v + 1);
-    });
+    // فاز ۱۲۰ — پس از انتشار جدید، تبِ باز هم محتوای تازه می‌گیرد:
+    // refetch هنگام بازگشت به تب (visibility) + هر ۹۰ ثانیه در پس‌زمینه
+    const refresh = () => {
+      fetchAndApplySiteContent().then((changed) => {
+        if (alive && changed) setVersion((v) => v + 1);
+      });
+    };
+    refresh();
+    const onVis = () => {
+      if (document.visibilityState === "visible") refresh();
+    };
+    document.addEventListener("visibilitychange", onVis);
+    const timer = window.setInterval(refresh, 90_000);
     return () => {
       alive = false;
+      document.removeEventListener("visibilitychange", onVis);
+      window.clearInterval(timer);
     };
   }, []);
   return <SiteContentVersion.Provider value={version}>{children}</SiteContentVersion.Provider>;

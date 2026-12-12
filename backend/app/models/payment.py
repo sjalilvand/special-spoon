@@ -67,7 +67,7 @@ class Order(Base):
         CheckConstraint("amount >= 0", name="ck_orders_amount_nonneg"),
         CheckConstraint("discount_amount IS NULL OR discount_amount >= 0", name="ck_orders_discount_nonneg"),
         CheckConstraint("payable_amount >= 0", name="ck_orders_payable_nonneg"),
-        CheckConstraint("kind IN ('service','topup','course','exam')", name="ck_orders_kind"),
+        CheckConstraint("kind IN ('service','topup','course','exam','psych_test')", name="ck_orders_kind"),
         CheckConstraint("refunded_amount >= 0", name="ck_orders_refunded_nonneg"),
         CheckConstraint("org_share_amount IS NULL OR org_share_amount >= 0",
                         name="ck_orders_org_share_nonneg"),
@@ -115,6 +115,10 @@ class Order(Base):
     )
     exam_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("exams.id", ondelete="RESTRICT"), nullable=True
+    )
+    # فاز ۱۲۰ — سفارش خرید آزمون روان‌شناسی سایت عمومی
+    psych_test_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("psych_tests.id", ondelete="RESTRICT"), nullable=True
     )
     # فاز ۳۳ - B21: تقسیم سهم پرداخت سازمان — snapshot در لحظه ساخت سفارش
     organization_id: Mapped[uuid.UUID | None] = mapped_column(

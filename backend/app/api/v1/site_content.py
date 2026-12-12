@@ -404,6 +404,19 @@ def get_site_image(fname: str):
     headers = {"Cache-Control": "public, max-age=2592000, immutable"}
     if os.path.exists(path):
         return FileResponse(path, media_type=_EXT_MIME[ext], headers=headers)
+    # فاز ۱۲۰ — رفع باگ «عکس‌های ویرایشگر لود نمی‌شوند»: اگر فایل در upload_dir
+    # فعلی نیست (مثلاً پیش از ست‌شدن UPLOAD_DIR در backend/uploads افتاده بود)،
+    # مسیرهای میراثی کاندید را هم امتحان کن؛ نام = هش محتوا پس خطر پیمایش ندارد.
+    for _legacy in (
+        Path("uploads") / "site_content" / fname,
+        Path(__file__).resolve().parents[2] / "uploads" / "site_content" / fname,
+        Path(__file__).resolve().parents[2] / "backend" / "uploads" / "site_content" / fname,
+    ):
+        try:
+            if _legacy.is_file():
+                return FileResponse(_legacy, media_type=_EXT_MIME[ext], headers=headers)
+        except OSError:
+            continue
     # بک‌اند S3 فعال ولی فایل محلی نیست → خواندن از S3
     if (settings.storage_backend or "").lower() == "s3":
         try:

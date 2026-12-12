@@ -1423,6 +1423,11 @@ const DOCS: Record<Lang, SiteDocs> = {
   ru: { texts: textsRu, psycho: psychoRu, payRules: payRulesRu, clinics: clinicsRu, specialist: specialistRu, general: generalRu },
 };
 
+/** فاز ۱۲۰ — دسترسی لایهٔ CMS (override.ts) به اسناد هرچهار زبان برای اعمال سند منتشرشده */
+export function getAllSiteDocs(): Record<Lang, SiteDocs> {
+  return DOCS;
+}
+
 function detectInitialLang(): Lang {
   try {
     const saved = localStorage.getItem(STORAGE_KEY) as Lang | null;

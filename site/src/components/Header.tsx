@@ -60,6 +60,10 @@ export default function Header() {
         sx={{ fontWeight: 700, minWidth: 230, borderRadius: 1.5, mx: 0.5, my: 0.25 }}>
         <Box component="span" sx={{ mr: 1 }} aria-hidden>🎓</Box>
         {t("آکادمی رز — دوره‌های آموزشی")}
+      <MenuItem component="a" href="/tests" onClick={() => setCentersAnchor(null)}
+        sx={{ fontWeight: 700 }}>
+        🧠 {t("فروشگاه آزمون‌های روان‌شناسی")}
+      </MenuItem>
       </MenuItem>
       <MenuItem component="a" href="/clinics" onClick={() => setCentersAnchor(null)}
         sx={{ fontWeight: 700, minWidth: 230, borderRadius: 1.5, mx: 0.5, my: 0.25 }}>
@@ -121,7 +125,7 @@ export default function Header() {
               </Typography>
             </Box>
 
-            {tx.texts.nav.filter((n) => n.id !== "academy").map((n) => (
+            {tx.texts.nav.filter((n) => n.id !== "academy" && n.id !== "tests").map((n) => (
               <Button
                 key={n.id}
                 href={n.id === "home" ? "/" : `/#${n.id}`}
@@ -139,6 +143,20 @@ export default function Header() {
               </Button>
             ))}
 
+            <Button
+              href="/tests"
+              className="nav-link"
+              sx={{
+                color: "text.primary",
+                display: { xs: "none", lg: "inline-flex" },
+                fontWeight: 700,
+                fontSize: 14,
+                borderRadius: "12px",
+                "&:hover": { color: "#8E1F3A", bgcolor: "rgba(223,102,116,0.08)" },
+              }}
+            >
+              🧠 {t("آزمون‌ها")}
+            </Button>
             <Button
               onClick={(e) => setCentersAnchor(e.currentTarget)}
               aria-haspopup="true"
@@ -335,6 +353,10 @@ export default function Header() {
             sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, pr: 4, "&:hover": { bgcolor: "#faf0f3" } }}>
             🎓 {t("آکادمی رز — دوره‌های آموزشی")}
           </ListItem>
+          <ListItem component="a" href="/tests" onClick={() => setOpen(false)}
+            sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, pr: 4, "&:hover": { bgcolor: "#faf0f3" } }}>
+            🧠 {t("آزمون‌های روان‌شناسی")}
+          </ListItem>
           <ListItem component="a" href="/clinics" onClick={() => setOpen(false)}
             sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, pr: 4, "&:hover": { bgcolor: "#faf0f3" } }}>
             🏥 {t("کلینیک‌ها و شعب")}
@@ -343,7 +365,7 @@ export default function Header() {
             sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
             {t("قوانین پرداخت و استرداد وجه")}
           </ListItem>
-          {tx.texts.nav.filter((n) => n.id !== "academy").map((n) => (
+          {tx.texts.nav.filter((n) => n.id !== "academy" && n.id !== "tests").map((n) => (
             <ListItem key={n.id} component="a" href={`/#${n.id}`} onClick={() => setOpen(false)}
               sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
               {n.label}
