@@ -11,6 +11,7 @@ import MenuRoundedIcon from "@mui/icons-material/MenuRounded";
 import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
 import ChevronLeftRoundedIcon from "@mui/icons-material/ChevronLeftRounded";
 import ConfirmationNumberRoundedIcon from "@mui/icons-material/ConfirmationNumberRounded";
+import EventNoteRoundedIcon from "@mui/icons-material/EventNoteRounded";
 import PersonAddAltRoundedIcon from "@mui/icons-material/PersonAddAltRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import ExpandLessRoundedIcon from "@mui/icons-material/ExpandLessRounded";
@@ -124,6 +125,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "معرفی‌نامه‌های سازمانی", path: "/org-referrals", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR"], menuKey: "org-referrals", icon: <ConfirmationNumberRoundedIcon /> },
       { label: "آزمون‌های سازمانی", path: "/org-programs", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR", "APPLICANT"], menuKey: "org-programs", icon: <AssignmentTurnedInRoundedIcon /> },
       { label: "آزمون‌های برگزارشده سازمانی", path: "/org-exam-results", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR"], menuKey: "org-exam-results", icon: <ChecklistRoundedIcon /> },
+      { label: "نوبت‌ها", path: "/appointments", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR", "BRANCH_MANAGER"], menuKey: "appointments", icon: <EventNoteRoundedIcon /> },
       { label: "مشاوران", path: "/counselors", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR"], menuKey: "counselors", icon: <Diversity3 /> },
       { label: "بازبینی صلاحیت", path: "/verification-reviews", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR"], menuKey: "verification-reviews", icon: <VerifiedUserIconSafe /> },
       { label: "شعب", code: "B31", path: "/branches", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR"], menuKey: "branches", icon: <Map /> },

@@ -3,6 +3,8 @@ export interface PublicCounselor {
   name: string;
   professional_title: string | null;
   specialty: string | null;
+  /** فاز ۱۳۰ — مدرک تحصیلی (کارت‌های صفحهٔ رزرو نوبت) */
+  degree: string | null;
   photo_url: string | null;
   /** فاز ۶۷: استان/شعبهٔ مشاور برای فیلتر فهرست رزرو بر اساس استان */
   province_code: string | null;

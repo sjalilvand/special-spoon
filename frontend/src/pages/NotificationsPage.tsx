@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import {
-  Alert, Box, Chip, CircularProgress, Paper, Table, TableBody, TableCell, TableHead, TableRow,
+  Alert, Box, Chip, CircularProgress, Paper, Table, TableBody, TableCell, TableHead, TablePagination, TableRow,
   Tooltip as MuiTooltip, Typography,
 } from "@mui/material";
 import RefreshIcon from "@mui/icons-material/Refresh";
@@ -9,6 +9,7 @@ import {
   NotificationItem, fetchNotifications, markAllNotificationsRead, markNotificationRead, severityColor,
 } from "../api/notifications";
 import { formatJalaliDateTime } from "../utils/jalali";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 
 const CATEGORY_LABEL: Record<string, string> = {
   assessment: "فرم",
@@ -31,6 +32,9 @@ export default function NotificationsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const [search, setSearch] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -47,6 +51,9 @@ export default function NotificationsPage() {
   }, [unreadOnly]);
 
   useEffect(() => { load(); }, [load]);
+
+  const filteredRows = clientFilter(items, search, (r) => JSON.stringify(r));
+  const pagedRows = filteredRows.slice(cpage * rpp, (cpage + 1) * rpp);
 
   const open = async (n: NotificationItem) => {
     if (!n.read_at) {
@@ -75,6 +82,8 @@ export default function NotificationsPage() {
 
       {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
+      <TableToolbar search={search} onSearchChange={(v) => { setCpage(0); setSearch(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
+
       <Paper elevation={1}>
         {loading ? (
           <Box sx={{ p: 6, textAlign: "center" }}><CircularProgress /></Box>
@@ -83,6 +92,7 @@ export default function NotificationsPage() {
             <Typography color="text.secondary">اعلانی برای نمایش وجود ندارد</Typography>
           </Box>
         ) : (
+          <>
           <Table size="small">
             <TableHead>
               <TableRow>
@@ -95,7 +105,7 @@ export default function NotificationsPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {items.map((n) => (
+              {pagedRows.map((n) => (
                 <TableRow
                   key={n.id}
                   hover
@@ -136,6 +146,12 @@ export default function NotificationsPage() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination component="div" count={filteredRows.length} page={cpage}
+            onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+            onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
+          </>
         )}
       </Paper>
     </Box>

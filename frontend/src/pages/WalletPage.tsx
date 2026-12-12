@@ -1,12 +1,13 @@
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Paper,
-  Stack, Table, TableBody, TableCell, TableContainer, TableHead,
+  Stack, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination,
   TableRow, TextField, Typography,
 } from "@mui/material";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { errDetail } from "../api/client";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 import {
   adjustWallet, fetchMyWallet, fetchMyWalletEntries, fetchUserWalletEntries, fetchWallets,
   REASON_LABEL, walletTopup, WalletEntry, WalletInfo,
@@ -210,6 +211,9 @@ function UsersWallets() {
   const [selected, setSelected] = useState<WalletInfo | null>(null);
   const [adjustFor, setAdjustFor] = useState<WalletInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
 
   const wallets = useQuery({ queryKey: ["wallets"], queryFn: fetchWallets });
   const entries = useQuery({
@@ -217,10 +221,13 @@ function UsersWallets() {
     queryFn: () => fetchUserWalletEntries(selected!.user_id),
     enabled: !!selected,
   });
+  const walletRows = clientFilter(wallets.data ?? [], search, (r) => JSON.stringify(r));
+  const pagedWallets = walletRows.slice(cpage * rpp, (cpage + 1) * rpp);
 
   return (
     <Stack spacing={2}>
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+      <TableToolbar search={search} onSearchChange={(v) => { setCpage(0); setSearch(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
       <TableContainer component={Paper}>
         <Table size="small">
           <TableHead>
@@ -233,10 +240,10 @@ function UsersWallets() {
           </TableHead>
           <TableBody>
             {wallets.isLoading && <TableRow><TableCell colSpan={4}>در حال بارگذاری…</TableCell></TableRow>}
-            {!wallets.isLoading && (wallets.data ?? []).length === 0 && (
+            {!wallets.isLoading && walletRows.length === 0 && (
               <TableRow><TableCell colSpan={4}>کیف پولی ثبت نشده است</TableCell></TableRow>
             )}
-            {(wallets.data ?? []).map((w) => (
+            {pagedWallets.map((w) => (
               <TableRow key={w.id} hover>
                 <TableCell>{w.user_name ?? "—"}</TableCell>
                 <TableCell sx={{ direction: "ltr" }}>{w.username ?? "—"}</TableCell>
@@ -250,8 +257,13 @@ function UsersWallets() {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
-      </TableContainer>
+          </Table>
+          <TablePagination component="div" count={walletRows.length} page={cpage}
+            onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+            onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
+        </TableContainer>
 
       {selected && (
         <Paper sx={{ p: 2 }}>

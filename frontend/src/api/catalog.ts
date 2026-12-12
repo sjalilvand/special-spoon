@@ -77,8 +77,9 @@ export async function updateSpecialty(id: string, payload: Record<string, unknow
 }
 
 export async function fetchServices(params: {
-  specialty_id?: string; status?: string; search?: string; page?: number;
+  specialty_id?: string; status?: string; search?: string; page?: number; page_size?: number;
 }): Promise<Paged<Service>> {
+  // فاز ۱۳۰ — تعداد سطرها اختیاری
   // فاز ۳۹ (v2): data آرایه + total/page در meta.pagination
   const r = await apiClient.get("/services", { params });
   return { items: r.data, ...paginationOf(r) } as Paged<Service>;

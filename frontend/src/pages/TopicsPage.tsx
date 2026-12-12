@@ -3,7 +3,7 @@
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
   InputLabel, ListItemText, MenuItem, OutlinedInput, Paper, Select, Snackbar, Stack, Switch,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+  Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
@@ -12,6 +12,7 @@ import { fetchAllServices } from "../api/branches";
 import {
   Topic, createTopic, deleteTopic, fetchTopics, setTopicServices, updateTopic,
 } from "../api/topics";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 
 const fa = (n: number | null | undefined) =>
   n === null || n === undefined ? "—" : n.toLocaleString("fa-IR");
@@ -20,6 +21,9 @@ export default function TopicsPage() {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [linkTopic, setLinkTopic] = useState<Topic | null>(null);
   const [editTopic, setEditTopic] = useState<Topic | null>(null);
@@ -63,6 +67,9 @@ export default function TopicsPage() {
 
   const items = [...(topics.data ?? [])].sort((a, b) =>
     a.sort_order - b.sort_order || a.name.localeCompare(b.name, "fa"));
+  const allRows = items;
+  const filteredRows = clientFilter(allRows, search, (r) => JSON.stringify(r));
+  const pagedRows = filteredRows.slice(cpage * rpp, (cpage + 1) * rpp);
 
   return (
     <Stack spacing={2}>
@@ -77,6 +84,8 @@ export default function TopicsPage() {
         دسته غیرفعال در صفحات عمومی نشان داده نمی‌شود؛ حذف دسته دارای خدمت یا زیر‌دسته ممنوع است.
       </Alert>
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+
+      <TableToolbar search={search} onSearchChange={(v) => { setCpage(0); setSearch(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
 
       <TableContainer component={Paper} variant="outlined">
         <Table size="small">
@@ -93,7 +102,7 @@ export default function TopicsPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {items.map((t) => (
+            {pagedRows.map((t) => (
               <TableRow key={t.id} sx={{ opacity: t.is_active ? 1 : 0.55 }}>
                 <TableCell>{t.name}</TableCell>
                 <TableCell dir="ltr" sx={{ fontFamily: "monospace", fontSize: 12 }}>{t.slug}</TableCell>
@@ -123,13 +132,18 @@ export default function TopicsPage() {
                 </TableCell>
               </TableRow>
             ))}
-            {items.length === 0 && (
+            {filteredRows.length === 0 && (
               <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: "text.secondary" }}>
                 دسته‌ای ثبت نشده است.
               </TableCell></TableRow>
             )}
           </TableBody>
         </Table>
+        <TablePagination component="div" count={filteredRows.length} page={cpage}
+          onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
       </TableContainer>
 
       <CreateTopicDialog

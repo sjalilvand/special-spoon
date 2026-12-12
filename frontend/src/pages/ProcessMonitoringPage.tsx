@@ -18,6 +18,7 @@ import {
 } from "../api/processes";
 import { fetchConsultationRequests } from "../api/siteops";
 import type { ConsultationRow } from "../api/siteops";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 import { formatJalaliDateTime } from "../utils/jalali";
 
 const SUBJECT_TYPES: Record<string, string> = {
@@ -52,6 +53,10 @@ export default function ProcessMonitoringPage() {
   const subjectLabel = searchParams.get("label") ?? "";
   const [statusFilter, setStatusFilter] = useState("");
   const [page, setPage] = useState(0);
+  // فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ (پیش‌فرض ۱۰)
+  const [rpp, setRpp] = useState<number>(10);
+  // فاز ۱۳۰ — جست‌وجو (API فهرست نمونه‌ها پارامتر search ندارد → فیلتر سمت کلاینت)
+  const [search, setSearch] = useState("");
 
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(null);
   const [startOpen, setStartOpen] = useState(false);
@@ -59,13 +64,13 @@ export default function ProcessMonitoringPage() {
   const [okMsg, setOkMsg] = useState<string | null>(null);
 
   const instances = useQuery({
-    queryKey: ["process-instances", subjectType, subjectId, statusFilter, page],
+    queryKey: ["process-instances", subjectType, subjectId, statusFilter, page, rpp],
     queryFn: () => fetchProcessInstances({
       subject_type: subjectType || undefined,
       subject_id: subjectId || undefined,
       status: statusFilter || undefined,
       page: page + 1,
-      page_size: 10,
+      page_size: rpp,
     }),
   });
 
@@ -99,6 +104,9 @@ export default function ProcessMonitoringPage() {
     () => instances.data?.items.find((i) => i.id === selectedInstanceId) ?? null,
     [instances.data, selectedInstanceId],
   );
+
+  // فاز ۱۳۰ — فیلتر سمت کلاینت روی همهٔ ستون‌های متنی ردیف‌ها
+  const filteredRows = clientFilter(instances.data?.items ?? [], search, (r) => JSON.stringify(r));
 
   return (
     <Stack spacing={2}>
@@ -155,6 +163,15 @@ export default function ProcessMonitoringPage() {
         )}
       </Paper>
 
+      {/* فاز ۱۳۰ — جست‌وجو و تعداد سطرها */}
+      <TableToolbar
+        search={search}
+        onSearchChange={(v) => { setPage(0); setSearch(v); }}
+        rowsPerPage={rpp}
+        onRowsPerPageChange={(n) => { setPage(0); setRpp(n); }}
+        searchPlaceholder="فرایند، موضوع، گام فعلی…"
+      />
+
       {/* فهرست نمونه‌ها */}
       <TableContainer component={Paper}>
         <Table size="small">
@@ -177,7 +194,7 @@ export default function ProcessMonitoringPage() {
             {!instances.isLoading && (instances.data?.items.length ?? 0) === 0 && (
               <TableRow><TableCell colSpan={8} align="center">نمونه‌ای یافت نشد</TableCell></TableRow>
             )}
-            {(instances.data?.items ?? []).map((i) => {
+            {(filteredRows).map((i) => {
               const st = INSTANCE_STATUS[i.status] ?? { label: i.status_label, color: "default" as const };
               return (
                 <TableRow key={i.id} hover selected={i.id === selectedInstanceId}>
@@ -205,8 +222,10 @@ export default function ProcessMonitoringPage() {
           </TableBody>
         </Table>
         <TablePagination
-          component="div" count={instances.data?.total ?? 0} page={page}
-          onPageChange={(_, p) => setPage(p)} rowsPerPage={10} rowsPerPageOptions={[10]}
+          component="div" count={filteredRows.length} page={page}
+          onPageChange={(_, p) => setPage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setPage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
         />
       </TableContainer>

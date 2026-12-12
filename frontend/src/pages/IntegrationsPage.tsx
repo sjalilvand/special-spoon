@@ -1,7 +1,7 @@
 // فاز ۳۶ - B28 سند جامع: یکپارچه‌سازی‌های بیرونی — وضعیت سرویس‌ها + صف پیامک
 import {
   Box, Button, Chip, Paper, Snackbar, Alert, Stack, Tab, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Tabs, Typography, LinearProgress, MenuItem, TextField,
+  TableContainer, TableHead, TablePagination, TableRow, Tabs, Typography, LinearProgress, MenuItem, TextField,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -10,6 +10,7 @@ import {
   IntegrationStatus, SmsRow, fetchIntegrationsConfig, fetchSmsOutbox,
   processSmsOutbox, retrySmsRow,
 } from "../api/integrations";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 
 const statusChip = (s: string) => {
   const map: Record<string, { label: string; color: "success" | "default" | "warning" | "error" | "info" }> = {
@@ -46,11 +47,13 @@ export default function IntegrationsPage() {
   const [error, setError] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
   const [page, setPage] = useState(1);
+  const [rpp, setRpp] = useState<number>(10);
+  const [search, setSearch] = useState("");
 
   const config = useQuery({ queryKey: ["integrations-config"], queryFn: fetchIntegrationsConfig });
   const outbox = useQuery({
-    queryKey: ["sms-outbox", statusFilter, page],
-    queryFn: () => fetchSmsOutbox({ status: statusFilter || undefined, page, page_size: 30 }),
+    queryKey: ["sms-outbox", statusFilter, page, rpp],
+    queryFn: () => fetchSmsOutbox({ status: statusFilter || undefined, page, page_size: rpp }),
   });
 
   const processMut = useMutation({
@@ -72,6 +75,8 @@ export default function IntegrationsPage() {
   });
 
   const sms = config.data?.sms;
+  const allRows = outbox.data?.items ?? [];
+  const filteredRows = clientFilter(allRows, search, (r) => JSON.stringify(r));
 
   return (
     <Box p={3}>
@@ -143,6 +148,8 @@ export default function IntegrationsPage() {
             )}
           </Stack>
 
+          <TableToolbar search={search} onSearchChange={(v) => { setPage(1); setSearch(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setPage(1); setRpp(n); }} />
+
           <TableContainer component={Paper}>
             <Table size="small">
               <TableHead>
@@ -158,7 +165,7 @@ export default function IntegrationsPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {(outbox.data?.items ?? []).map((r: SmsRow) => (
+                {filteredRows.map((r: SmsRow) => (
                   <TableRow key={r.id}>
                     <TableCell>{r.recipient_mobile}</TableCell>
                     <TableCell>{r.purpose}</TableCell>
@@ -176,7 +183,7 @@ export default function IntegrationsPage() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {(outbox.data?.items ?? []).length === 0 && (
+                {filteredRows.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={8} align="center">ردیفی یافت نشد</TableCell>
                   </TableRow>
@@ -184,17 +191,16 @@ export default function IntegrationsPage() {
               </TableBody>
             </Table>
           </TableContainer>
-          <Stack direction="row" spacing={1} mt={1} alignItems="center">
-            <Button size="small" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>قبلی</Button>
-            <Typography variant="body2">صفحه {page} — مجموع {outbox.data?.total ?? 0}</Typography>
-            <Button
-              size="small"
-              disabled={outbox.data ? page * outbox.data.page_size >= outbox.data.total : true}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              بعدی
-            </Button>
-          </Stack>
+          <TablePagination
+            component="div"
+            count={outbox.data?.total ?? 0}
+            page={page - 1}
+            onPageChange={(_, p) => setPage(p + 1)}
+            rowsPerPage={rpp}
+            onRowsPerPageChange={(e) => { setPage(1); setRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+          />
         </Box>
       )}
 

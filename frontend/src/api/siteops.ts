@@ -71,9 +71,11 @@ export async function fetchConsultationRequests(params: {
   /** فاز ۹۰ — جست‌وجو (نام/موبایل/موضوع/شهر/شمارهٔ پرونده) */
   search?: string;
   page: number;
+  /** فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ */
+  page_size?: number;
 }): Promise<{ items: ConsultationRow[]; total: number }> {
   // فاز ۳۹ (v2): data آرایه + total در meta.pagination
-  const r = await apiClient.get("/consultation-requests", { params: { ...params, page_size: 20 } });
+  const r = await apiClient.get("/consultation-requests", { params: { ...params, page_size: params.page_size ?? 20 } });
   return { items: r.data, total: Number(paginationOf(r).total ?? 0) };
 }
 

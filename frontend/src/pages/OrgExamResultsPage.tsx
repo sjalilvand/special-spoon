@@ -5,11 +5,10 @@
 import { useState } from "react";
 import {
   Alert, Box, Chip, CircularProgress, Dialog, DialogContent, DialogTitle,
-  IconButton, InputAdornment, Paper, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, TextField, Tooltip, Typography,
+  IconButton, Paper, Stack, Table, TableBody, TableCell, TableContainer,
+  TableHead, TablePagination, TableRow, TextField, Tooltip, Typography,
 } from "@mui/material";
 import CloseRoundedIcon from "@mui/icons-material/CloseRounded";
-import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import TaskAltRoundedIcon from "@mui/icons-material/TaskAltRounded";
 import RadioButtonUncheckedRoundedIcon from "@mui/icons-material/RadioButtonUncheckedRounded";
@@ -20,6 +19,7 @@ import {
   type OrgExamResultSummary,
 } from "../api/orgExamResults";
 import { formatJalali } from "../utils/jalali";
+import { TableToolbar } from "../components/TableToolbar";
 
 const STATUS_META: Record<string, { label: string; color: "default" | "info" | "success" }> = {
   draft: { label: "پیش‌نویس", color: "default" },
@@ -169,6 +169,8 @@ function ResultDetailDialog({ id, onClose }: { id: string | null; onClose: () =>
 export default function OrgExamResultsPage() {
   const [status, setStatus] = useState("");
   const [q, setQ] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
   const [openId, setOpenId] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery({
@@ -176,44 +178,45 @@ export default function OrgExamResultsPage() {
     queryFn: () => fetchOrgExamResults({ status: status || undefined, q: q || undefined }),
   });
   const rows = data ?? [];
+  const pagedRows = rows.slice(cpage * rpp, (cpage + 1) * rpp);
 
   return (
     <Stack spacing={2}>
       <Box display="flex" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1}>
         <Typography variant="h6" fontWeight={700}>آزمون‌های برگزارشده سازمانی</Typography>
-        <Stack direction="row" spacing={1} alignItems="center">
-          <TextField
-            size="small" placeholder="جستجو…" value={q}
-            onChange={(e) => setQ(e.target.value)}
-            InputProps={{
-              startAdornment: (
-                <InputAdornment position="start"><SearchRoundedIcon fontSize="small" /></InputAdornment>
-              ),
-            }}
-            sx={{ width: 220 }}
-          />
-          <TextField
-            size="small" select label="وضعیت" value={status}
-            onChange={(e) => setStatus(e.target.value)}
-            SelectProps={{ native: true }} sx={{ minWidth: 150 }}
-          >
-            <option value="">همه</option>
-            <option value="active">در حال برگزاری</option>
-            <option value="closed">برگزارشده/پایان‌یافته</option>
-            <option value="draft">پیش‌نویس</option>
-          </TextField>
-        </Stack>
       </Box>
+      <TableToolbar search={q} onSearchChange={(v) => { setCpage(0); setQ(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }}>
+        <TextField
+          size="small" select label="وضعیت" value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          SelectProps={{ native: true }} sx={{ minWidth: 150 }}
+        >
+          <option value="">همه</option>
+          <option value="active">در حال برگزاری</option>
+          <option value="closed">برگزارشده/پایان‌یافته</option>
+          <option value="draft">پیش‌نویس</option>
+        </TextField>
+      </TableToolbar>
       {error && <Alert severity="error">{errDetail(error)}</Alert>}
       {isLoading && <Box display="flex" justifyContent="center" py={4}><CircularProgress /></Box>}
       {!isLoading && !error && rows.length === 0 && (
         <Alert severity="info">برنامهٔ آزمون سازمانی ثبت‌شده‌ای برای نمایش وجود ندارد.</Alert>
       )}
       <Box sx={{ display: "grid", gridTemplateColumns: { xs: "minmax(0,1fr)", md: "repeat(2, minmax(0,1fr))", lg: "repeat(3, minmax(0,1fr))" }, gap: 2 }}>
-        {rows.map((p) => (
+        {pagedRows.map((p) => (
           <ProgramCard key={p.id} p={p} onOpen={() => setOpenId(p.id)} />
         ))}
       </Box>
+      <TablePagination
+        component="div"
+        count={rows.length}
+        page={cpage}
+        onPageChange={(_, p) => setCpage(p)}
+        rowsPerPage={rpp}
+        onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+        rowsPerPageOptions={[10, 20, 50, 100, 200]}
+        labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+      />
       <ResultDetailDialog id={openId} onClose={() => setOpenId(null)} />
     </Stack>
   );

@@ -39,7 +39,7 @@ def my_counseling_file(
 def list_counseling_files(
     q: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1, le=1_000_000),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page_size: int = Query(default=20, ge=1, le=200),
     db: Session = Depends(get_db),
     _actor: User = Depends(require_roles(*FILE_VIEW_ROLES)),
 ) -> dict:

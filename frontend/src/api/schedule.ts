@@ -13,6 +13,10 @@ export interface AppointmentRow {
   session_type?: string | null;
   status: string;
   note: string | null;
+  /** فاز ۱۳۰ — خدمت و snapshot قیمت برای صفحهٔ «نوبت‌ها» */
+  service_title?: string | null;
+  price_amount?: number | null;
+  price_currency?: string | null;
 }
 
 export interface CounselorAppointmentRow {
@@ -67,7 +71,11 @@ export const SESSION_FIELD_LABELS: Record<string, string> = {
 export async function fetchAppointments(params: {
   case_id?: string;
   status?: string;
+  /** فاز ۱۳۰ — جست‌وجوی آزاد (مشاور/مراجع/شمارهٔ پرونده/یادداشت) */
+  search?: string;
   page?: number;
+  /** فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ */
+  page_size?: number;
 }): Promise<{ items: AppointmentRow[]; total: number }> {
   // فاز ۳۹ (v2): data آرایه + total در meta.pagination
   const r = await apiClient.get("/appointments", { params });

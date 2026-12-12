@@ -72,9 +72,11 @@ export async function fetchCases(params: {
   page: number;
   status?: string;
   search?: string;
+  page_size?: number;
 }): Promise<{ items: CaseRow[]; total: number }> {
+  // فاز ۱۳۰ — تعداد سطرها اختیاری
   // فاز ۳۹ (v2): data آرایه + total در meta.pagination
-  const r = await apiClient.get("/cases", { params: { ...params, page_size: 10 } });
+  const r = await apiClient.get("/cases", { params: { ...params, page_size: params.page_size ?? 10 } });
   return { items: r.data, total: Number(paginationOf(r).total ?? 0) };
 }
 

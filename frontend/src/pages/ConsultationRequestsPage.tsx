@@ -4,7 +4,7 @@ import {
   Paper, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
   TablePagination, TableRow, TextField, Typography,
 } from "@mui/material";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { errDetail } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -41,6 +41,8 @@ export default function ConsultationRequestsPage() {
   const isViewMode = !!readImpersonation();
 
   const [page, setPage] = useState(0);
+  // فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ (پیش‌فرض ۱۰)
+  const [rpp, setRpp] = useState<number>(10);
   const [status, setStatus] = useState("");
   // فاز ۹۰ — جست‌وجوی درخواست‌ها (نام/موبایل/موضوع/شهر/شمارهٔ پروندهٔ حاصل از تبدیل)
   const [search, setSearch] = useState("");
@@ -52,10 +54,18 @@ export default function ConsultationRequestsPage() {
 
   const { data, isLoading } = useQuery({
     queryKey: ["consultations", page, status, search],
-    queryFn: () => fetchConsultationRequests({ page: page + 1, status: status || undefined, search: search.trim() || undefined }),
+    queryFn: () => fetchConsultationRequests({ page: page + 1, page_size: rpp, status: status || undefined, search: search.trim() || undefined }),
   });
 
   const invalidate = () => qc.invalidateQueries({ queryKey: ["consultations"] });
+
+  // فاز ۱۳۰ — تأیید/رد سریع رزروهای سایت (بدون دیالوگ پیگیری)
+  const quickAct = useMutation({
+    mutationFn: ({ id, next }: { id: string; next: string }) =>
+      updateConsultationRequest(id, { status: next }),
+    onSuccess: () => { setError(null); invalidate(); },
+    onError: (e) => setError(errDetail(e)),
+  });
 
   return (
     <Stack spacing={2}>
@@ -186,6 +196,22 @@ export default function ConsultationRequestsPage() {
                   </TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={0.5} alignItems="center">
+                      {/* فاز ۱۳۰ — تأیید/رد سریع رزرو سایت */}
+                      {["new", "in_review", "needs_info"].includes(row.status) && canCreate && !isViewMode && (
+                        <>
+                          <Button size="small" color="success" variant="outlined"
+                            onClick={() => quickAct.mutate({ id: row.id, next: "accepted" })}>
+                            تأیید
+                          </Button>
+                          <Button size="small" color="error"
+                            onClick={() => {
+                              if (window.confirm(`رد درخواست «${row.full_name}» مطمئن هستید؟`))
+                                quickAct.mutate({ id: row.id, next: "declined" });
+                            }}>
+                            رد
+                          </Button>
+                        </>
+                      )}
                       {canConvert && (
                         <Button size="small" variant="outlined" onClick={() => setConvertRow(row)}>
                           تبدیل
@@ -220,7 +246,9 @@ export default function ConsultationRequestsPage() {
           </TableBody>
         </Table>
         <TablePagination component="div" count={data?.total ?? 0} page={page}
-          onPageChange={(_, p) => setPage(p)} rowsPerPage={20} rowsPerPageOptions={[20]}
+          onPageChange={(_, p) => setPage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setPage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
       </TableContainer>
 

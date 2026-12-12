@@ -2,13 +2,14 @@
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
   FormControlLabel, InputLabel, ListItemText, MenuItem, OutlinedInput, Paper, Select, Snackbar,
-  Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField,
-  Tooltip, Typography,
+  Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination,
+  TableRow, TextField, Tooltip, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useMemo, useRef, useState } from "react";
 import { errDetail } from "../api/client";
 import JalaliDateField from "../components/JalaliDateField";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 import { formatJalali } from "../utils/jalali";
 import { fetchAllServices } from "../api/branches";
 import { fetchPsychTests, type PsychTest } from "../api/psych";
@@ -39,6 +40,10 @@ export default function OrganizationsPage() {
   const [receivablesOrg, setReceivablesOrg] = useState<Organization | null>(null);
   // فاز ۷۵ — برندینگ آزمون سازمانی (عنوان/پیام صفحه ورودی + لوگو)
   const [brandingOrg, setBrandingOrg] = useState<Organization | null>(null);
+  // فاز ۱۳۰ — جست‌وجو و تعداد سطرها
+  const [tSearch, setTSearch] = useState("");
+  const [tRpp, setTRpp] = useState<number>(10);
+  const [tPage, setTPage] = useState(0);
 
   const orgs = useQuery({ queryKey: ["organizations"], queryFn: fetchOrganizations });
   const contracts = useQuery({
@@ -104,6 +109,11 @@ export default function OrganizationsPage() {
     onError: (e) => setError(errDetail(e)),
   });
 
+  // فاز ۱۳۰ — فیلتر/صفحه‌بندی سمت کلاینت روی جدول سازمان‌ها
+  const tAll = orgs.data ?? [];
+  const tFiltered = clientFilter(tAll, tSearch, (r) => JSON.stringify(r));
+  const tRows = tFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
+
   return (
     <Stack spacing={2}>
       <Box display="flex" alignItems="center" gap={1.5} flexWrap="wrap">
@@ -118,6 +128,12 @@ export default function OrganizationsPage() {
       </Alert>
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 
+      <TableToolbar
+        search={tSearch}
+        onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+        rowsPerPage={tRpp}
+        onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+      />
       <TableContainer component={Paper} variant="outlined">
         <Table size="small">
           <TableHead>
@@ -133,7 +149,7 @@ export default function OrganizationsPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {(orgs.data ?? []).map((o) => (
+            {tRows.map((o) => (
               <TableRow
                 key={o.id}
                 hover
@@ -182,13 +198,28 @@ export default function OrganizationsPage() {
                 </TableCell>
               </TableRow>
             ))}
-            {(orgs.data ?? []).length === 0 && (
+            {tAll.length === 0 && (
               <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: "text.secondary" }}>
                 سازمانی ثبت نشده است.
               </TableCell></TableRow>
             )}
+            {tAll.length > 0 && tRows.length === 0 && (
+              <TableRow><TableCell colSpan={8} align="center" sx={{ py: 4, color: "text.secondary" }}>
+                موردی یافت نشد.
+              </TableCell></TableRow>
+            )}
           </TableBody>
         </Table>
+        <TablePagination
+          component="div"
+          count={tFiltered.length}
+          page={tPage}
+          onPageChange={(_, p) => setTPage(p)}
+          rowsPerPage={tRpp}
+          onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+        />
       </TableContainer>
 
       {selectedOrg && (

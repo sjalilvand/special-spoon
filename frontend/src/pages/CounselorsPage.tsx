@@ -16,6 +16,7 @@ import { addCredential, fetchCredentials } from "../api/catalog";
 import type { CounselorCredential } from "../api/catalog";
 import { uploadCounselorPhoto } from "../api/siteops";
 import JalaliDateField from "../components/JalaliDateField";
+import { TableToolbar } from "../components/TableToolbar";
 import { formatJalali } from "../utils/jalali";
 
 const STATUS: Record<string, { label: string; color: "success" | "default" | "warning" }> = {
@@ -49,6 +50,8 @@ export function FormGrid({ children, cols = 2 }: { children: React.ReactNode; co
 export default function CounselorsPage() {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(0);
+  // فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ (پیش‌فرض ۱۰)
+  const [rpp, setRpp] = useState<number>(10);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -59,8 +62,8 @@ export default function CounselorsPage() {
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["counselors", page, search],
-    queryFn: () => fetchCounselors({ page: page + 1, search: search || undefined }),
+    queryKey: ["counselors", page, search, rpp],
+    queryFn: () => fetchCounselors({ page: page + 1, page_size: rpp, search: search || undefined }),
   });
 
   const doImport = useMutation({
@@ -92,8 +95,6 @@ export default function CounselorsPage() {
     <Stack spacing={2}>
       <Box display="flex" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
         <Typography variant="h6" fontWeight={700}>مشاوران</Typography>
-        <TextField size="small" label="جست‌وجو (کد یا نام)" value={search}
-          onChange={(e) => { setPage(0); setSearch(e.target.value); }} sx={{ width: 280 }} />
         <Stack direction="row" spacing={1} alignItems="center">
           <Button variant="outlined" onClick={() => downloadCounselorsTemplate().catch((e) => setError(errDetail(e)))}>
             دریافت قالب اکسل
@@ -114,6 +115,15 @@ export default function CounselorsPage() {
       </Box>
 
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+
+      {/* فاز ۱۳۰ — جست‌وجو و تعداد سطرها */}
+      <TableToolbar
+        search={search}
+        onSearchChange={(v) => { setPage(0); setSearch(v); }}
+        rowsPerPage={rpp}
+        onRowsPerPageChange={(n) => { setPage(0); setRpp(n); }}
+        searchLabel="جست‌وجو (کد یا نام)"
+      />
 
       <TableContainer component={Paper}>
         <Table size="small">
@@ -206,7 +216,9 @@ export default function CounselorsPage() {
           </TableBody>
         </Table>
         <TablePagination component="div" count={data?.total ?? 0} page={page}
-          onPageChange={(_, p) => setPage(p)} rowsPerPage={10} rowsPerPageOptions={[10]}
+          onPageChange={(_, p) => setPage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setPage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
       </TableContainer>
 

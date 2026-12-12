@@ -178,6 +178,10 @@ MENU_GROUPS: list[dict] = [
                       # فاز ۷۴: روزها/ساعت‌های مشاورهٔ خود مشاور (کارتابل خودش)
                       # از دروازهٔ ماتریس مستثنی است — هویت در خود endpoint چک می‌شود
                       public_prefixes=["/counselors/me/availability"]),
+            # فاز ۱۳۰ — مدیریت نوبت‌ها: فهرست کل نوبت‌ها با جست‌وجو + تأیید/تغییر
+            # زمان/لغو نوبت (رزروهای سایت و پنل در یک جای واحد)
+            MenuEntry(key="appointments", title="نوبت‌ها", path="/appointments",
+                      prefixes=["/appointments"]),
             MenuEntry(key="verification-reviews", title="بازبینی صلاحیت",
                       path="/verification-reviews", prefixes=["/verification-reviews"]),
             MenuEntry(key="branches", title="شعب", path="/branches",

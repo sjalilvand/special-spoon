@@ -1,7 +1,7 @@
 import {
   Alert, Box, Button, Chip, FormControl, FormControlLabel, InputLabel, MenuItem, Paper,
   Radio, RadioGroup, Select, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
-  TableRow, Typography,
+  TablePagination, TableRow, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChangeEvent, useState } from "react";
@@ -9,6 +9,7 @@ import { useAuth } from "../auth/AuthContext";
 import { errDetail } from "../api/client";
 import { commitImport, downloadTemplate, fetchImportJobs, previewImport } from "../api/imports";
 import type { ImportPreview, ImportReport, ImportType } from "../api/imports";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 
 const TYPE_LABELS: Record<ImportType, string> = {
   users: "کاربران",
@@ -32,8 +33,14 @@ export default function ImportsPage() {
   const [report, setReport] = useState<ImportReport | null>(null);
   const [strategy, setStrategy] = useState<"skip" | "update">("skip");
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
 
   const jobs = useQuery({ queryKey: ["imports"], queryFn: fetchImportJobs });
+  const allRows = jobs.data?.items ?? [];
+  const filteredRows = clientFilter(allRows, search, (r) => JSON.stringify(r));
+  const pagedRows = filteredRows.slice(cpage * rpp, (cpage + 1) * rpp);
 
   const doPreview = useMutation({
     mutationFn: () => previewImport(type, file!),
@@ -169,6 +176,7 @@ export default function ImportsPage() {
 
       <Paper sx={{ p: 2 }}>
         <Typography variant="subtitle1" fontWeight={700} mb={1}>عملیات‌های اخیر</Typography>
+        <TableToolbar search={search} onSearchChange={(v) => { setCpage(0); setSearch(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
         <Table size="small">
           <TableHead>
             <TableRow>
@@ -183,7 +191,7 @@ export default function ImportsPage() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {jobs.data?.items.map((j) => (
+            {pagedRows.map((j) => (
               <TableRow key={j.id}>
                 <TableCell>{TYPE_LABELS[j.import_type as ImportType] ?? j.import_type}</TableCell>
                 <TableCell>{j.original_filename}</TableCell>
@@ -200,6 +208,11 @@ export default function ImportsPage() {
             ))}
           </TableBody>
         </Table>
+        <TablePagination component="div" count={filteredRows.length} page={cpage}
+          onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
       </Paper>
     </Stack>
   );

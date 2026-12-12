@@ -26,7 +26,7 @@ ADMIN_ROLES = ("SYSTEM_ADMIN",)
 @router.get("")
 def list_keys(
     page: int = Query(default=1, ge=1, le=1_000_000),
-    page_size: int = Query(default=30, ge=1, le=100),
+    page_size: int = Query(default=30, ge=1, le=200),
     db: Session = Depends(get_db),
     _actor=Depends(require_roles(*ADMIN_ROLES)),
 ) -> dict:

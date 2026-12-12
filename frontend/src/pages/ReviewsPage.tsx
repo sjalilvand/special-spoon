@@ -3,13 +3,14 @@
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogContent, DialogTitle,
   Divider, Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead,
-  TableRow, Tooltip as MuiTooltip, Typography,
+  TablePagination, TableRow, Tooltip as MuiTooltip, Typography,
 } from "@mui/material";
 import HelpOutlineRoundedIcon from "@mui/icons-material/HelpOutlineRounded";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ASSESSMENT_STATUS_META, fetchSupervisorWorklist } from "../api/assessments";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 import { formatJalaliDateTime } from "../utils/jalali";
 
 /** راهنمای وضعیت‌های ارزیابی — همان برچسب‌های سراسری سامانه */
@@ -28,6 +29,14 @@ export default function ReviewsPage() {
     queryKey: ["worklist-supervisor"],
     queryFn: fetchSupervisorWorklist,
   });
+  // فاز ۱۳۰ — جست‌وجو و تعداد سطرها
+  const [tSearch, setTSearch] = useState("");
+  const [tRpp, setTRpp] = useState<number>(10);
+  const [tPage, setTPage] = useState(0);
+  // فاز ۱۳۰ — فیلتر/صفحه‌بندی سمت کلاینت
+  const tAll = data?.items ?? [];
+  const tFiltered = clientFilter(tAll, tSearch, (r) => JSON.stringify(r));
+  const tRows = tFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
 
   return (
     <Stack spacing={2}>
@@ -66,6 +75,15 @@ export default function ReviewsPage() {
 
       {error && <Alert severity="error">دریافت صف بررسی ناموفق بود؛ دوباره تلاش کنید.</Alert>}
 
+      <TableToolbar
+        search={tSearch}
+        onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+        rowsPerPage={tRpp}
+        onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+        searchLabel="جست‌وجوی صف بررسی"
+        searchPlaceholder="شماره پرونده، نام متقاضی…"
+      />
+
       <TableContainer component={Paper}>
         <Table size="small">
           <TableHead>
@@ -83,7 +101,7 @@ export default function ReviewsPage() {
             {isLoading && (
               <TableRow><TableCell colSpan={7} align="center"><CircularProgress size={24} /></TableCell></TableRow>
             )}
-            {data?.items.length === 0 && (
+            {!isLoading && tAll.length === 0 && (
               <TableRow>
                 <TableCell colSpan={7}>
                   <Typography variant="body2" color="text.secondary" py={1}>
@@ -92,7 +110,16 @@ export default function ReviewsPage() {
                 </TableCell>
               </TableRow>
             )}
-            {data?.items.map((row) => {
+            {!isLoading && tAll.length > 0 && tRows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={7}>
+                  <Typography variant="body2" color="text.secondary" py={1}>
+                    موردی یافت نشد.
+                  </Typography>
+                </TableCell>
+              </TableRow>
+            )}
+            {tRows.map((row) => {
               const st = ASSESSMENT_STATUS_META[row.status] ?? { label: row.status, color: "default" as const };
               return (
                 <TableRow key={row.id} hover>
@@ -116,6 +143,16 @@ export default function ReviewsPage() {
             })}
           </TableBody>
         </Table>
+        <TablePagination
+          component="div"
+          count={tFiltered.length}
+          page={tPage}
+          onPageChange={(_, p) => setTPage(p)}
+          rowsPerPage={tRpp}
+          onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+        />
       </TableContainer>
 
       {/* راهنمای کامل */}

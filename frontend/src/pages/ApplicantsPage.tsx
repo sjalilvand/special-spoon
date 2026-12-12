@@ -13,6 +13,7 @@ import {
 } from "../api/people";
 import { fetchOrganizations } from "../api/organizations";
 import JalaliDateField from "../components/JalaliDateField";
+import { TableToolbar } from "../components/TableToolbar";
 
 const KIND_LABELS: Record<string, string> = {
   psych_test: "آزمون",
@@ -30,6 +31,8 @@ const TYPE_LABELS: Record<string, string> = {
 
 export default function ApplicantsPage() {
   const [page, setPage] = useState(0);
+  // فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ (پیش‌فرض ۱۰)
+  const [rpp, setRpp] = useState<number>(10);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -39,21 +42,28 @@ export default function ApplicantsPage() {
   const [accountFor, setAccountFor] = useState<Applicant | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ["applicants", page, search],
-    queryFn: () => fetchApplicants({ page: page + 1, search: search || undefined }),
+    queryKey: ["applicants", page, search, rpp],
+    queryFn: () => fetchApplicants({ page: page + 1, page_size: rpp, search: search || undefined }),
   });
 
   return (
     <Stack spacing={2}>
       <Box display="flex" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
         <Typography variant="h6" fontWeight={700}>متقاضیان</Typography>
-        <TextField size="small" label="جست‌وجو (نام، کد ملی، پرسنلی، شناسه)" value={search}
-          onChange={(e) => { setPage(0); setSearch(e.target.value); }} sx={{ width: 320 }} />
         <Button variant="contained" onClick={() => setOpen(true)}>متقاضی جدید</Button>
       </Box>
 
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
       {notice && <Alert severity="success" onClose={() => setNotice(null)}>{notice}</Alert>}
+
+      {/* فاز ۱۳۰ — جست‌وجو و تعداد سطرها */}
+      <TableToolbar
+        search={search}
+        onSearchChange={(v) => { setPage(0); setSearch(v); }}
+        rowsPerPage={rpp}
+        onRowsPerPageChange={(n) => { setPage(0); setRpp(n); }}
+        searchLabel="جست‌وجو (نام، کد ملی، پرسنلی، شناسه)"
+      />
 
       <TableContainer component={Paper}>
         <Table size="small">
@@ -97,7 +107,9 @@ export default function ApplicantsPage() {
           </TableBody>
         </Table>
         <TablePagination component="div" count={data?.total ?? 0} page={page}
-          onPageChange={(_, p) => setPage(p)} rowsPerPage={10} rowsPerPageOptions={[10]}
+          onPageChange={(_, p) => setPage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setPage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
       </TableContainer>
 

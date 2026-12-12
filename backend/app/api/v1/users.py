@@ -102,7 +102,7 @@ def _validate_serial_unique(db: Session, serial: str | None, current_user_id) ->
 def list_users(
     search: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1, le=1_000_000),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page_size: int = Query(default=20, ge=1, le=200),
     db: Session = Depends(get_db),
     _actor: User = Depends(require_roles("SYSTEM_ADMIN")),
 ) -> dict:

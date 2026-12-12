@@ -1,7 +1,7 @@
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
   InputLabel, MenuItem, Paper, Select, Stack, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, TextField, Typography,
+  TableHead, TablePagination, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -17,6 +17,7 @@ import {
   payOrderFromWallet, RefundRequestRow, reviewRefundRequest, updateDiscount, validateDiscount,
 } from "../api/finance";
 import { formatJalaliDateTime } from "../utils/jalali";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 
 // فاز ۲۹/۳۰ - B10/B19/B20 سند جامع: سفارش و پرداخت، کد تخفیف و استرداد؛
 // تأیید قطعی سمت سرور، callback تکراری بی‌اثر، سقف تخفیف، اجرای تکراری ممنوع
@@ -167,8 +168,15 @@ function OrdersTable(props: {
   onOpenInvoice: (id: string) => void;
 }) {
   const [payFor, setPayFor] = useState<Order | null>(null);
+  const [search, setSearch] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
+
+  const orderRows = clientFilter(props.orders, search, (r) => JSON.stringify(r));
+  const pagedOrders = orderRows.slice(cpage * rpp, (cpage + 1) * rpp);
   return (
     <>
+      <TableToolbar search={search} onSearchChange={(v) => { setCpage(0); setSearch(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
       <TableContainer component={Paper}>
         <Table size="small">
           <TableHead>
@@ -186,10 +194,10 @@ function OrdersTable(props: {
           </TableHead>
           <TableBody>
             {props.loading && <TableRow><TableCell colSpan={9}>در حال بارگذاری…</TableCell></TableRow>}
-            {!props.loading && props.orders.length === 0 && (
+            {!props.loading && orderRows.length === 0 && (
               <TableRow><TableCell colSpan={9}>سفارشی یافت نشد</TableCell></TableRow>
             )}
-            {props.orders.map((o) => (
+            {pagedOrders.map((o) => (
               <TableRow key={o.id} hover>
                 <TableCell sx={{ direction: "ltr" }}>{o.order_number}</TableCell>
                 <TableCell sx={{ maxWidth: 200 }}>
@@ -230,8 +238,13 @@ function OrdersTable(props: {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
-      </TableContainer>
+          </Table>
+          <TablePagination component="div" count={orderRows.length} page={cpage}
+            onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+            onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
+        </TableContainer>
       <PayDialog
         order={payFor}
         onClose={() => setPayFor(null)}

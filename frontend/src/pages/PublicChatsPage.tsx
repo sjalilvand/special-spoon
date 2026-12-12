@@ -20,6 +20,7 @@ import {
   replyToPublicChatSession, updatePublicChatSession,
 } from "../api/publicChat";
 import type { PublicChatMessageRow } from "../api/publicChat";
+import { TableToolbar } from "../components/TableToolbar";
 import { formatJalaliDateTime } from "../utils/jalali";
 
 const INTENT_TITLES: Record<string, string> = {
@@ -53,6 +54,8 @@ function RatingStars({ value, size }: { value: number | null; size?: "small" | "
 export default function PublicChatsPage() {
   const qc = useQueryClient();
   const [page, setPage] = useState(0);
+  // فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ (پیش‌فرض ۱۰)
+  const [rpp, setRpp] = useState<number>(10);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [rating, setRating] = useState("");
@@ -63,8 +66,8 @@ export default function PublicChatsPage() {
   const filters = { q: q.trim() || undefined, status: status || undefined, rating: rating || undefined, days: days || undefined };
 
   const { data, isLoading } = useQuery({
-    queryKey: ["public-chat-sessions", page, filters],
-    queryFn: () => fetchPublicChatSessions({ ...filters, page: page + 1, page_size: 20 }),
+    queryKey: ["public-chat-sessions", page, filters, rpp],
+    queryFn: () => fetchPublicChatSessions({ ...filters, page: page + 1, page_size: rpp }),
     // فاز ۵۶: بازآوری خودکار هر ۱۵ ثانیه — پذیرش گفتگوهای تازه را زنده می‌بیند
     refetchInterval: 15000,
   });
@@ -113,13 +116,14 @@ export default function PublicChatsPage() {
 
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
 
-      {/* فیلترها */}
-      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-        <TextField
-          size="small" label="جست‌وجو (نام، IP، متن پرسش، نظر)" value={q}
-          onChange={(e) => { setPage(0); setQ(e.target.value); }}
-          sx={{ minWidth: 280, flexGrow: 1, maxWidth: 420 }}
-        />
+      {/* فاز ۱۳۰ — فیلترها، جست‌وجو و تعداد سطرها */}
+      <TableToolbar
+        search={q}
+        onSearchChange={(v) => { setPage(0); setQ(v); }}
+        rowsPerPage={rpp}
+        onRowsPerPageChange={(n) => { setPage(0); setRpp(n); }}
+        searchLabel="جست‌وجو (نام، IP، متن پرسش، نظر)"
+      >
         <FormControl size="small" sx={{ minWidth: 120 }}>
           <InputLabel>وضعیت</InputLabel>
           <Select value={status} label="وضعیت" onChange={(e) => { setPage(0); setStatus(e.target.value); }}>
@@ -146,7 +150,7 @@ export default function PublicChatsPage() {
             <MenuItem value={30}>۳۰ روز اخیر</MenuItem>
           </Select>
         </FormControl>
-      </Stack>
+      </TableToolbar>
 
       <TableContainer component={Paper}>
         <Table size="small">
@@ -254,7 +258,9 @@ export default function PublicChatsPage() {
         </Table>
         <TablePagination
           component="div" count={data?.total ?? 0} page={page}
-          onPageChange={(_, p) => setPage(p)} rowsPerPage={20} rowsPerPageOptions={[20]}
+          onPageChange={(_, p) => setPage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setPage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
         />
       </TableContainer>

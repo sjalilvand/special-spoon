@@ -1,7 +1,7 @@
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControl,
   InputLabel, ListItemText, MenuItem, OutlinedInput, Paper, Select, Stack, Table, TableBody,
-  TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+  TableCell, TableContainer, TableHead, TablePagination, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useEffect, useRef, useState } from "react";
@@ -13,6 +13,7 @@ import {
 } from "../api/branches";
 import { IRAN_PROVINCES, findProvince } from "../constants/provinces";
 import BranchMapPicker from "../components/BranchMapPicker";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 import { formatJalaliDateTime } from "../utils/jalali";
 
 // فاز ۲۹ - B31 سند جامع: مراکز مشاوره و شعب — slug یکتا، مختصات معتبر،
@@ -199,12 +200,26 @@ function BranchTable(props: {
   onError: (msg: string) => void;
 }) {
   const [offeringsFor, setOfferingsFor] = useState<Branch | null>(null);
+  // فاز ۱۳۰ — جست‌وجو و تعداد سطرها
+  const [tSearch, setTSearch] = useState("");
+  const [tRpp, setTRpp] = useState<number>(10);
+  const [tPage, setTPage] = useState(0);
+  // فاز ۱۳۰ — فیلتر/صفحه‌بندی سمت کلاینت روی جدول شعب
+  const tAll = props.branches ?? [];
+  const tFiltered = clientFilter(tAll, tSearch, (r) => JSON.stringify(r));
+  const tRows = tFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
   return (
     <>
       {/* فاز ۵۱: دکمهٔ ثبت شعبه همیشه دیده می‌شود؛ بدون انتخاب مرکز، راهنما نشان داده می‌شود */}
       <Box display="flex" justifyContent="flex-end">
         <Button variant="contained" onClick={props.onAddBranch}>+ شعبه جدید</Button>
       </Box>
+      <TableToolbar
+        search={tSearch}
+        onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+        rowsPerPage={tRpp}
+        onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+      />
       <TableContainer component={Paper}>
         <Table size="small">
           <TableHead>
@@ -223,7 +238,7 @@ function BranchTable(props: {
             {props.loading && (
               <TableRow><TableCell colSpan={8}>در حال بارگذاری…</TableCell></TableRow>
             )}
-            {!props.loading && props.branches.length === 0 && (
+            {!props.loading && tAll.length === 0 && (
               <TableRow>
                 <TableCell colSpan={8} align="center">
                   <Stack spacing={0.5} alignItems="center" sx={{ py: 2 }}>
@@ -241,7 +256,14 @@ function BranchTable(props: {
                 </TableCell>
               </TableRow>
             )}
-            {props.branches.map((b) => (
+            {!props.loading && tAll.length > 0 && tRows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={8} align="center" sx={{ py: 2, color: "text.secondary" }}>
+                  موردی یافت نشد.
+                </TableCell>
+              </TableRow>
+            )}
+            {tRows.map((b) => (
               <TableRow key={b.id} hover>
                 <TableCell>{b.name}</TableCell>
                 <TableCell>{b.province ?? "—"} / {b.city ?? "—"}</TableCell>
@@ -278,6 +300,16 @@ function BranchTable(props: {
             ))}
           </TableBody>
         </Table>
+        <TablePagination
+          component="div"
+          count={tFiltered.length}
+          page={tPage}
+          onPageChange={(_, p) => setTPage(p)}
+          rowsPerPage={tRpp}
+          onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+        />
       </TableContainer>
       <OfferingsDialog
         branch={offeringsFor}

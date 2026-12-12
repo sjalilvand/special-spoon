@@ -1,7 +1,7 @@
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem,
-  Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
-  TextField, Typography,
+  Paper, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TablePagination,
+  TableRow, TextField, Typography,
 } from "@mui/material";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -13,6 +13,7 @@ import {
 } from "../api/accounting";
 import { errDetail } from "../api/client";
 import JalaliDateField from "../components/JalaliDateField";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 
 // فاز ۳۱ - B22 سند جامع: کدینگ، سند حسابداری، تسویه، مغایرت و گزارش مالی
 // قواعد سند: «سند متوازن و قابل ردیابی به رویداد مالی» + «فروش گزارش با داده مالی تطبیق کند»
@@ -153,10 +154,19 @@ function EntriesTab() {
   const [err, setErr] = useState<string | null>(null);
   const [detail, setDetail] = useState<JournalEntry | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
+  // فاز ۱۳۰ — جست‌وجو و تعداد سطرها
+  const [tSearch, setTSearch] = useState("");
+  const [tRpp, setTRpp] = useState<number>(10);
+  const [tPage, setTPage] = useState(0);
   const entries = useQuery({
     queryKey: ["journal-entries", sourceType],
     queryFn: () => fetchJournalEntries({ source_type: sourceType || undefined, limit: 200 }),
   });
+
+  // فاز ۱۳۰ — فیلتر/صفحه‌بندی سمت کلاینت روی جدول اسناد
+  const tAll = entries.data ?? [];
+  const tFiltered = clientFilter(tAll, tSearch, (r) => JSON.stringify(r));
+  const tRows = tFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
 
   const doBackfill = async () => {
     setErr(null);
@@ -183,6 +193,14 @@ function EntriesTab() {
         <Button variant="contained" onClick={() => setManualOpen(true)}>سند دستی</Button>
         <Button onClick={doBackfill}>سند رویدادهای بدون سند (backfill)</Button>
       </Box>
+      <TableToolbar
+        search={tSearch}
+        onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+        rowsPerPage={tRpp}
+        onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+        searchLabel="جست‌وجوی اسناد"
+        searchPlaceholder="شماره سند، شرح…"
+      />
       <TableContainer component={Paper}>
         <Table size="small">
           <TableHead>
@@ -196,7 +214,7 @@ function EntriesTab() {
             </TableRow>
           </TableHead>
           <TableBody>
-            {(entries.data ?? []).map((e) => (
+            {tRows.map((e) => (
               <TableRow key={e.id} hover sx={{ cursor: "pointer" }} onClick={() => setDetail(e)}>
                 <TableCell sx={{ fontFamily: "monospace" }}>{e.entry_no}</TableCell>
                 <TableCell>{e.entry_date ?? "—"}</TableCell>
@@ -209,8 +227,21 @@ function EntriesTab() {
                 <TableCell>{e.is_reversal ? <Chip size="small" color="warning" label="برگشتی" /> : ""}</TableCell>
               </TableRow>
             ))}
+            {tAll.length > 0 && tRows.length === 0 && (
+              <TableRow><TableCell colSpan={6} align="center" sx={{ color: "text.secondary" }}>موردی یافت نشد.</TableCell></TableRow>
+            )}
           </TableBody>
         </Table>
+        <TablePagination
+          component="div"
+          count={tFiltered.length}
+          page={tPage}
+          onPageChange={(_, p) => setTPage(p)}
+          rowsPerPage={tRpp}
+          onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+        />
       </TableContainer>
 
       <EntryDetailDialog entry={detail} onClose={() => setDetail(null)} />

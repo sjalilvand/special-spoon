@@ -1,12 +1,11 @@
 // فاز ۷۰ - «پرونده‌های مشاوره» کاربران — فهرست + خط زمانی تاریخچهٔ آزمون‌ها و مشاوره‌ها
 import {
-  Alert, Box, Button, Chip, CircularProgress, Divider, InputAdornment, Paper, Stack,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+  Alert, Box, Button, Chip, CircularProgress, Divider, Paper, Stack,
+  Table, TableBody, TableCell, TableContainer, TableHead, TablePagination, TableRow, Typography,
 } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import ScienceRoundedIcon from "@mui/icons-material/ScienceRounded";
 import ForumRoundedIcon from "@mui/icons-material/ForumRounded";
 import EventRoundedIcon from "@mui/icons-material/EventRounded";
@@ -15,6 +14,7 @@ import {
   CounselingFileItem, CounselingFileOut, fetchCounselingFileDetail, fetchCounselingFiles,
 } from "../api/counseling";
 import { formatJalaliDateTime } from "../utils/jalali";
+import { TableToolbar } from "../components/TableToolbar";
 
 const KIND_META: Record<CounselingFileItem["kind"], { label: string; color: "primary" | "secondary" | "info" | "warning" }> = {
   psych_test: { label: "آزمون", color: "primary" },
@@ -61,12 +61,16 @@ function Timeline({ data }: { data: CounselingFileOut }) {
 export default function CounselingFilesPage() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
 
   const files = useQuery({
     queryKey: ["counseling-files", q],
     queryFn: () => fetchCounselingFiles(q.trim()),
   });
+  const allRows = files.data ?? [];
+  const pagedRows = allRows.slice(cpage * rpp, (cpage + 1) * rpp);
   const detail = useQuery({
     queryKey: ["counseling-file", selected],
     queryFn: () => fetchCounselingFileDetail(selected as string),
@@ -81,16 +85,7 @@ export default function CounselingFilesPage() {
         نوبت‌های مشاوره به همراه زمان دقیق هر رخداد. با اولین آزمون یا رزرو، پرونده خودکار ساخته می‌شود.
       </Alert>
 
-      <TextField
-        size="small" placeholder="جست‌وجو بر نام، موبایل یا شمارهٔ پرونده (UF-…)…"
-        value={q} onChange={(e) => setQ(e.target.value)}
-        InputProps={{
-          startAdornment: (
-            <InputAdornment position="start"><SearchRoundedIcon fontSize="small" /></InputAdornment>
-          ),
-        }}
-        sx={{ maxWidth: 420 }}
-      />
+      <TableToolbar search={q} onSearchChange={(v) => { setCpage(0); setQ(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
 
       {files.isLoading && <CircularProgress sx={{ alignSelf: "center", mt: 3 }} />}
       {files.error && <Alert severity="error">{errDetail(files.error)}</Alert>}
@@ -115,7 +110,7 @@ export default function CounselingFilesPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {files.data.map((f) => (
+                {pagedRows.map((f) => (
                   <TableRow key={f.user_id} hover selected={selected === f.user_id}>
                     <TableCell>
                       <Typography variant="body2" fontWeight={700}>{f.display_name}</Typography>
@@ -136,6 +131,11 @@ export default function CounselingFilesPage() {
                 ))}
               </TableBody>
             </Table>
+            <TablePagination component="div" count={allRows.length} page={cpage}
+              onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+              onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+              rowsPerPageOptions={[10, 20, 50, 100, 200]}
+              labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
           </TableContainer>
 
           {selected && (

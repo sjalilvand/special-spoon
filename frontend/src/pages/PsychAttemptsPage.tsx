@@ -2,26 +2,28 @@
 // + ایجاد پرونده برای آزمون‌دهنده + بازکردن گزارش کامل هر اجرا
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
-  DialogTitle, IconButton, InputAdornment, Paper, Snackbar, Stack, Table, TableBody,
-  TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
+  DialogTitle, Paper, Snackbar, Stack, Table, TableBody,
+  TableCell, TableContainer, TableHead, TablePagination, TableRow, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import PrintRoundedIcon from "@mui/icons-material/PrintRounded";
-import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 import { errDetail } from "../api/client";
 import {
   PsychAttempt, createCaseFromAttempt, fetchPsychAttemptsAll,
 } from "../api/psych";
 import PsychResultReport from "../components/PsychResultReport";
 import { formatJalaliDateTime } from "../utils/jalali";
+import { TableToolbar } from "../components/TableToolbar";
 
 export default function PsychAttemptsPage() {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const [q, setQ] = useState("");
   const [term, setTerm] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
   const [report, setReport] = useState<PsychAttempt | null>(null);
@@ -45,27 +47,14 @@ export default function PsychAttemptsPage() {
   });
 
   const rows = attempts.data ?? [];
+  const pagedRows = rows.slice(cpage * rpp, (cpage + 1) * rpp);
 
   return (
     <Stack spacing={2}>
       <Box display="flex" alignItems="center" gap={1.5} flexWrap="wrap">
         <Typography variant="h6" fontWeight={800} flexGrow={1}>آزمون‌های برگزارشده</Typography>
-        <TextField
-          size="small" placeholder="جست‌وجو: نام، نام کاربری، موبایل یا نام آزمون…"
-          value={q} onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => { if (e.key === "Enter") setTerm(q.trim()); }}
-          InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <IconButton size="small" onClick={() => setTerm(q.trim())}>
-                  <SearchRoundedIcon fontSize="small" />
-                </IconButton>
-              </InputAdornment>
-            ),
-          }}
-          sx={{ minWidth: 300 }}
-        />
       </Box>
+      <TableToolbar search={q} onSearchChange={(v) => { setCpage(0); setQ(v); setTerm(v.trim()); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
       <Alert severity="info" icon={false}>
         فهرست همهٔ اجراهای آزمون با هویت آزمون‌دهنده. برای هر آزمون‌دهنده می‌توانید با
         «ایجاد پرونده» پروندهٔ مشاوره بسازید — همهٔ آزمون‌های او به همان پرونده متصل می‌شود.
@@ -94,7 +83,7 @@ export default function PsychAttemptsPage() {
               {rows.length === 0 && (
                 <TableRow><TableCell colSpan={9}>هنوز آزمونی برگزار نشده است.</TableCell></TableRow>
               )}
-              {rows.map((a) => (
+              {pagedRows.map((a) => (
                 <TableRow key={a.id} hover>
                   <TableCell>
                     <Typography variant="body2" fontWeight={700}>{a.user_display_name ?? "—"}</Typography>
@@ -137,6 +126,11 @@ export default function PsychAttemptsPage() {
               ))}
             </TableBody>
           </Table>
+          <TablePagination component="div" count={rows.length} page={cpage}
+            onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+            onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
         </TableContainer>
       )}
 

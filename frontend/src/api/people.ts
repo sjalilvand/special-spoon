@@ -74,9 +74,10 @@ export async function fetchServiceLocations(): Promise<IdName[]> {
   return (await apiClient.get("/org/locations")).data.items;
 }
 
-export async function fetchCounselors(params: { search?: string; page: number }): Promise<Paged<Counselor>> {
+export async function fetchCounselors(params: { search?: string; page: number; page_size?: number }): Promise<Paged<Counselor>> {
+  // فاز ۱۳۰ — تعداد سطرها اختیاری
   // فاز ۳۹ (v2): پاسخ صفحه‌بندی‌شده → data آرایه + total/page در meta.pagination
-  const r = await apiClient.get("/counselors", { params: { ...params, page_size: 10 } });
+  const r = await apiClient.get("/counselors", { params: { ...params, page_size: params.page_size ?? 10 } });
   return { items: r.data, ...paginationOf(r) } as Paged<Counselor>;
 }
 
@@ -88,8 +89,9 @@ export async function updateCounselor(id: string, payload: Record<string, unknow
   return (await apiClient.patch(`/counselors/${id}`, payload)).data;
 }
 
-export async function fetchApplicants(params: { search?: string; page: number }): Promise<Paged<Applicant>> {
-  const r = await apiClient.get("/applicants", { params: { ...params, page_size: 10 } });
+export async function fetchApplicants(params: { search?: string; page: number; page_size?: number }): Promise<Paged<Applicant>> {
+  // فاز ۱۳۰ — تعداد سطرها اختیاری
+  const r = await apiClient.get("/applicants", { params: { ...params, page_size: params.page_size ?? 10 } });
   return { items: r.data, ...paginationOf(r) } as Paged<Applicant>;
 }
 

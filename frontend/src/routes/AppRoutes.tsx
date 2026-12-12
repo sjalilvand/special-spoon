@@ -31,6 +31,8 @@ const ChangePasswordPage = lazyRetry(() => import("../pages/ChangePasswordPage")
 const ConsultationRequestsPage = lazyRetry(() => import("../pages/ConsultationRequestsPage"));
 const CounselorWorklistPage = lazyRetry(() => import("../pages/CounselorWorklistPage"));
 const CounselorsPage = lazyRetry(() => import("../pages/CounselorsPage"));
+// فاز ۱۳۰ — صفحهٔ مدیریت نوبت‌ها (تأیید/تغییر رزرو/لغو)
+const AppointmentsPage = lazyRetry(() => import("../pages/AppointmentsPage"));
 const DashboardPage = lazyRetry(() => import("../pages/DashboardPage"));
 const DpoReportPage = lazyRetry(() => import("../pages/DpoReportPage"));
 // فاز ۱۲۵ — تحلیل و رفتارشناسی
@@ -190,6 +192,13 @@ export default function AppRoutes() {
       <Route path="/counselors" element={
         <ProtectedRoute roles={["SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR"]}>
           <Layout><CounselorsPage /></Layout>
+        </ProtectedRoute>
+      } />
+
+      {/* فاز ۱۳۰ — مدیریت نوبت‌ها: تأیید/تغییر رزرو/لغو */}
+      <Route path="/appointments" element={
+        <ProtectedRoute roles={["SYSTEM_ADMIN", "ORG_MANAGER", "RECEPTION", "TECHNICAL_SUPERVISOR", "COUNSELOR", "BRANCH_MANAGER"]}>
+          <Layout><AppointmentsPage /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/services" element={

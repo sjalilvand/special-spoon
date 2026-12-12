@@ -1,6 +1,6 @@
 import {
   Alert, Box, Button, Chip, CircularProgress, Paper, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Typography,
+  TableContainer, TableHead, TablePagination, TableRow, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -8,6 +8,7 @@ import { errDetail } from "../api/client";
 import { fetchVerificationReviews, reviewCredential } from "../api/catalog";
 import type { CounselorCredential } from "../api/catalog";
 import { formatJalali } from "../utils/jalali";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 
 // فاز ۲۸ - B05 سند جامع: صفحه /verification-reviews
 // بازبینی مدارک مشاوران؛ نتیجه تأیید مستقیماً مشاور را «قابل رزرو» می‌کند
@@ -28,11 +29,17 @@ export default function VerificationReviewsPage() {
   const queryClient = useQueryClient();
   const [statusFilter, setStatusFilter] = useState<"pending" | "approved" | "rejected" | "all">("pending");
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
 
   const { data: items, isLoading } = useQuery({
     queryKey: ["verification-reviews", statusFilter],
     queryFn: () => fetchVerificationReviews(statusFilter),
   });
+  const allRows = items ?? [];
+  const filteredRows = clientFilter(allRows, search, (r) => JSON.stringify(r));
+  const pagedRows = filteredRows.slice(cpage * rpp, (cpage + 1) * rpp);
 
   const review = useMutation({
     mutationFn: ({ id, action, note }: { id: string; action: "approve" | "reject"; note?: string }) =>
@@ -68,6 +75,7 @@ export default function VerificationReviewsPage() {
         مشاور بدون حداقل یک مدرک «تأییدشده و معتبر» در فهرست قابل رزرو عمومی نمایش داده نمی‌شود
         (قاعده B05 سند جامع).
       </Alert>
+      <TableToolbar search={search} onSearchChange={(v) => { setCpage(0); setSearch(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
       <TableContainer component={Paper}>
         <Table size="small">
           <TableHead>
@@ -86,7 +94,7 @@ export default function VerificationReviewsPage() {
             {isLoading && (
               <TableRow><TableCell colSpan={8} align="center"><CircularProgress size={24} /></TableCell></TableRow>
             )}
-            {items?.map((row) => {
+            {pagedRows.map((row) => {
               const st = STATUS[row.verification_status] ?? { label: row.verification_status, color: "default" as never };
               return (
                 <TableRow key={row.id}>
@@ -115,11 +123,16 @@ export default function VerificationReviewsPage() {
                 </TableRow>
               );
             })}
-            {!isLoading && items?.length === 0 && (
+            {!isLoading && filteredRows.length === 0 && (
               <TableRow><TableCell colSpan={8} align="center">موردی برای نمایش وجود ندارد</TableCell></TableRow>
             )}
           </TableBody>
         </Table>
+        <TablePagination component="div" count={filteredRows.length} page={cpage}
+          onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
       </TableContainer>
     </Stack>
   );

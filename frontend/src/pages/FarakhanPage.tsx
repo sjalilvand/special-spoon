@@ -19,6 +19,7 @@ import {
   setFarakhanSubmissionStatus,
 } from "../api/farakhan";
 import type { FarakhanSubmissionRow } from "../api/farakhan";
+import { TableToolbar } from "../components/TableToolbar";
 import { formatJalaliDateTime } from "../utils/jalali";
 
 const STATUS_CHIPS: Record<string, { label: string; color: "default" | "primary" | "info" | "success" | "warning" | "error" }> = {
@@ -220,9 +221,14 @@ export default function FarakhanPage() {
         </Alert>
       )}
 
-      <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mb: 2 }}>
-        <TextField size="small" label="جست‌وجو (نام، کد ملی، کد پیگیری، تلفن)" value={q}
-          onChange={(e) => { setQ(e.target.value); setPage(0); }} sx={{ minWidth: 320 }} />
+      {/* فاز ۱۳۰ — فیلتر وضعیت، جست‌وجو و تعداد سطرها در یک ردیف */}
+      <TableToolbar
+        search={q}
+        onSearchChange={(v) => { setPage(0); setQ(v); }}
+        rowsPerPage={pageSize}
+        onRowsPerPageChange={(n) => { setPage(0); setPageSize(n); }}
+        searchLabel="جست‌وجو (نام، کد ملی، کد پیگیری، تلفن)"
+      >
         <FormControl size="small" sx={{ minWidth: 180 }}>
           <InputLabel>وضعیت</InputLabel>
           <Select value={status} label="وضعیت" onChange={(e) => { setStatus(e.target.value); setPage(0); }}>
@@ -235,7 +241,7 @@ export default function FarakhanPage() {
         <Typography variant="body2" color="text.secondary" alignSelf="center">
           {isFetching || isLoading ? "…" : `${total.toLocaleString("fa-IR")} ثبت‌نام`}
         </Typography>
-      </Stack>
+      </TableToolbar>
 
       <TableContainer component={Paper} elevation={0} sx={{ border: "1px solid #eee3e8", borderRadius: 3 }}>
         <Table size="small">
@@ -289,7 +295,7 @@ export default function FarakhanPage() {
           onPageChange={(_e, p) => setPage(p)}
           rowsPerPage={pageSize}
           onRowsPerPageChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}
-          rowsPerPageOptions={[10, 20, 50, 100]}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
           labelRowsPerPage="ردیف در صفحه:"
           labelDisplayedRows={({ from, to, count }) => `${from.toLocaleString("fa-IR")}–${to.toLocaleString("fa-IR")} از ${count.toLocaleString("fa-IR")}`}
         />

@@ -53,9 +53,11 @@ export interface AuditEventRow {
 
 export async function fetchAuditEvents(params: {
   page: number;
+  page_size?: number;
 }): Promise<{ items: AuditEventRow[]; total: number; page: number; page_size: number }> {
+  // فاز ۱۳۰ — تعداد سطرها اختیاری
   // فاز ۳۹ (v2): data آرایه + total/page/page_size در meta.pagination
-  const r = await apiClient.get("/audit-events", { params: { ...params, page_size: 30 } });
+  const r = await apiClient.get("/audit-events", { params: { ...params, page_size: params.page_size ?? 30 } });
   return { items: r.data, ...paginationOf(r) } as {
     items: AuditEventRow[];
     total: number;

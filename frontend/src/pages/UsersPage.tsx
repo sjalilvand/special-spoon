@@ -57,6 +57,7 @@ import { fetchRoles } from "../api/rbac";
 import { fetchOrganizations } from "../api/organizations";
 import type { UserRow } from "../api/auth";
 import { formatJalaliDateTime } from "../utils/jalali";
+import { TableToolbar } from "../components/TableToolbar";
 import { useLocation, useNavigate } from "react-router-dom";
 
 const STATUS_META: Record<string, { label: string; color: "success" | "warning" | "default" }> = {
@@ -85,6 +86,8 @@ export default function UsersPage() {
   const location = useLocation();
   const { user: me } = useAuth();
   const [page, setPage] = useState(0);
+  // فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ (پیش‌فرض ۱۰)
+  const [rpp, setRpp] = useState<number>(10);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
@@ -100,8 +103,8 @@ export default function UsersPage() {
     id ? orgsQ.data?.find((o) => o.id === id)?.name ?? "—" : "—";
 
   const { data, isLoading } = useQuery({
-    queryKey: ["users", page, search],
-    queryFn: () => fetchUsers({ page: page + 1, page_size: 25, search: search || undefined }),
+    queryKey: ["users", page, search, rpp],
+    queryFn: () => fetchUsers({ page: page + 1, page_size: rpp, search: search || undefined }),
   });
 
   const toggleStatus = useMutation({
@@ -144,22 +147,21 @@ export default function UsersPage() {
         <Typography variant="h6" fontWeight={700}>
           مدیریت حساب‌ها و نقش‌ها
         </Typography>
-        <TextField
-          size="small"
-          label="جست‌وجو (نام کاربری یا نام نمایشی)"
-          value={search}
-          onChange={(e) => {
-            setPage(0);
-            setSearch(e.target.value);
-          }}
-          sx={{ width: 320 }}
-        />
         <Button variant="contained" onClick={() => setCreateOpen(true)}>
           حساب جدید
         </Button>
       </Box>
 
       {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+
+      {/* فاز ۱۳۰ — جست‌وجو و تعداد سطرها */}
+      <TableToolbar
+        search={search}
+        onSearchChange={(v) => { setPage(0); setSearch(v); }}
+        rowsPerPage={rpp}
+        onRowsPerPageChange={(n) => { setPage(0); setRpp(n); }}
+        searchLabel="جست‌وجو (نام کاربری یا نام نمایشی)"
+      />
 
       <TableContainer component={Paper}>
         <Table size="small">
@@ -312,8 +314,9 @@ export default function UsersPage() {
           count={data?.total ?? 0}
           page={page}
           onPageChange={(_, p) => setPage(p)}
-          rowsPerPage={10}
-          rowsPerPageOptions={[10]}
+          rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setPage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
         />
       </TableContainer>

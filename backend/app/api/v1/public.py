@@ -186,6 +186,8 @@ def public_counselors(db: Session = Depends(get_db)) -> dict:
             "name": f"{c.first_name} {c.last_name}",
             "professional_title": c.professional_title,
             "specialty": c.specialty,
+            # فاز ۱۳۰ — مدرک تحصیلی در فهرست (کارت‌های صفحهٔ رزرو نوبت)
+            "degree": c.degree,
             "photo_url": f"/api/v1/public/counselors/{c.id}/photo" if c.photo_path else None,
             "province_code": pcode,
             "province_name": pname,

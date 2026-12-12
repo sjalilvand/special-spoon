@@ -2,11 +2,12 @@
 import {
   Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, MenuItem,
   Paper, Snackbar, Stack, Tab, Table, TableBody, TableCell, TableContainer, TableHead,
-  TableRow, TextField, Typography,
+  TablePagination, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
 import { errDetail } from "../api/client";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 import {
   Complaint, Ticket, closeTicket, addTicketMessage, createComplaint, createTicket,
   fetchComplaints, fetchSurveySummary, fetchTicket, fetchTickets, reviewComplaint,
@@ -30,6 +31,9 @@ const stChip = (s: string) => {
 export default function SupportPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState(0);
+  const [search, setSearch] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [okMsg, setOkMsg] = useState<string | null>(null);
   const [surveyOpen, setSurveyOpen] = useState(false);
@@ -80,6 +84,11 @@ export default function SupportPage() {
     onError: (e) => setError(errDetail(e)),
   });
 
+  const complaintRows = clientFilter(complaints.data ?? [], search, (r) => JSON.stringify(r));
+  const pagedComplaints = complaintRows.slice(cpage * rpp, (cpage + 1) * rpp);
+  const ticketRows = clientFilter(tickets.data ?? [], search, (r) => JSON.stringify(r));
+  const pagedTickets = ticketRows.slice(cpage * rpp, (cpage + 1) * rpp);
+
   return (
     <Stack spacing={2}>
       <Box display="flex" alignItems="center" gap={1.5} flexWrap="wrap">
@@ -92,8 +101,8 @@ export default function SupportPage() {
       <Paper sx={{ p: 1.5 }}>
         <Stack direction="row" spacing={1}>
           <Tab label="نظرسنجی" onClick={() => setTab(0)} />
-          <Tab label="شکایات" onClick={() => setTab(1)} />
-          <Tab label="تیکت‌ها" onClick={() => setTab(2)} />
+          <Tab label="شکایات" onClick={() => { setTab(1); setCpage(0); }} />
+          <Tab label="تیکت‌ها" onClick={() => { setTab(2); setCpage(0); }} />
         </Stack>
       </Paper>
 
@@ -135,6 +144,8 @@ export default function SupportPage() {
 
       {/* شکایات */}
       {tab === 1 && (
+        <>
+        <TableToolbar search={search} onSearchChange={(v) => { setCpage(0); setSearch(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
         <TableContainer component={Paper}>
           <Table size="small">
             <TableHead>
@@ -143,7 +154,7 @@ export default function SupportPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {(complaints.data ?? []).map((c: Complaint) => (
+              {pagedComplaints.map((c: Complaint) => (
                 <TableRow key={c.id}>
                   <TableCell>{c.subject}</TableCell>
                   <TableCell>{stChip(c.status)}</TableCell>
@@ -169,14 +180,22 @@ export default function SupportPage() {
                   </TableCell>
                 </TableRow>
               ))}
-              {!complaints.data?.length && <TableRow><TableCell colSpan={4}>موردی نیست</TableCell></TableRow>}
+              {complaintRows.length === 0 && <TableRow><TableCell colSpan={4}>موردی نیست</TableCell></TableRow>}
             </TableBody>
           </Table>
+          <TablePagination component="div" count={complaintRows.length} page={cpage}
+            onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+            onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
         </TableContainer>
+        </>
       )}
 
       {/* تیکت‌ها */}
       {tab === 2 && (
+        <>
+        <TableToolbar search={search} onSearchChange={(v) => { setCpage(0); setSearch(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
         <TableContainer component={Paper}>
           <Table size="small">
             <TableHead>
@@ -186,7 +205,7 @@ export default function SupportPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {(tickets.data ?? []).map((t: Ticket) => (
+              {pagedTickets.map((t: Ticket) => (
                 <TableRow key={t.id}>
                   <TableCell>{t.subject}</TableCell>
                   <TableCell>{t.priority === "high" ? <Chip size="small" color="error" label="فوری" /> : "عادی"}</TableCell>
@@ -200,10 +219,16 @@ export default function SupportPage() {
                   </TableCell>
                 </TableRow>
               ))}
-              {!tickets.data?.length && <TableRow><TableCell colSpan={5}>موردی نیست</TableCell></TableRow>}
+              {ticketRows.length === 0 && <TableRow><TableCell colSpan={5}>موردی نیست</TableCell></TableRow>}
             </TableBody>
           </Table>
+          <TablePagination component="div" count={ticketRows.length} page={cpage}
+            onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+            onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
         </TableContainer>
+        </>
       )}
 
       {/* دیالوگ نظرسنجی */}

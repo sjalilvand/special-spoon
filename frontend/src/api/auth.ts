@@ -138,13 +138,14 @@ export async function activate(token: string, newPassword: string): Promise<void
   await apiClient.post("/auth/activate", { token, new_password: newPassword });
 }
 
-export async function fetchUsers(params: { search?: string; page: number; page_size: number }): Promise<{
+export async function fetchUsers(params: { search?: string; page: number; page_size?: number }): Promise<{
   items: UserRow[];
   total: number;
   page: number;
   page_size: number;
 }> {
-  const res = await apiClient.get("/users", { params });
+  // فاز ۱۳۰ — تعداد سطرها اختیاری
+  const res = await apiClient.get("/users", { params: { ...params, page_size: params.page_size ?? 25 } });
   // فاز ۳۹ (v2): data آرایه + total/page/page_size در meta.pagination
   return { items: res.data, ...paginationOf(res) } as {
     items: UserRow[];

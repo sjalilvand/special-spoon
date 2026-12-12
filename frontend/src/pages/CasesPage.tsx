@@ -14,6 +14,7 @@ import {
 import type { OptionRow } from "../api/cases";
 import { fetchOrganizations } from "../api/organizations";
 import { fetchServiceLocations } from "../api/people";
+import { TableToolbar } from "../components/TableToolbar";
 import { formatJalali } from "../utils/jalali";
 
 /** فاز ۸۹ - گزینهٔ «همهٔ سازمان‌ها»: جست‌وجوی سراسری متقاضیان (حداقل ۲ حرف) */
@@ -22,31 +23,22 @@ const ALL_ORGS = "__all__";
 export default function CasesPage() {
   const navigate = useNavigate();
   const [page, setPage] = useState(0);
+  // فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ (پیش‌فرض ۱۰)
+  const [rpp, setRpp] = useState<number>(10);
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("");
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const { data, isLoading, error: listError } = useQuery({
-    queryKey: ["cases", page, search, status],
-    queryFn: () => fetchCases({ page: page + 1, search: search || undefined, status: status || undefined }),
+    queryKey: ["cases", page, search, status, rpp],
+    queryFn: () => fetchCases({ page: page + 1, page_size: rpp, search: search || undefined, status: status || undefined }),
   });
 
   return (
     <Stack spacing={2}>
       <Box display="flex" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
         <Typography variant="h6" fontWeight={700}>پرونده‌ها</Typography>
-        <TextField size="small" label="جست‌وجو (شماره پرونده یا نام متقاضی)" value={search}
-          onChange={(e) => { setPage(0); setSearch(e.target.value); }} sx={{ width: 300 }} />
-        <FormControl size="small" sx={{ minWidth: 170 }}>
-          <InputLabel>وضعیت</InputLabel>
-          <Select value={status} label="وضعیت" onChange={(e) => { setPage(0); setStatus(e.target.value); }}>
-            <MenuItem value="">همه</MenuItem>
-            {Object.entries(CASE_STATUS_META).map(([k, v]) => (
-              <MenuItem key={k} value={k}>{v.label}</MenuItem>
-            ))}
-          </Select>
-        </FormControl>
         <Button variant="contained" onClick={() => setOpen(true)}>پرونده جدید</Button>
       </Box>
 
@@ -57,6 +49,25 @@ export default function CasesPage() {
           دریافت فهرست پرونده‌ها ناموفق بود: {errDetail(listError)}
         </Alert>
       )}
+
+      {/* فاز ۱۳۰ — جست‌وجو، وضعیت و تعداد سطرها */}
+      <TableToolbar
+        search={search}
+        onSearchChange={(v) => { setPage(0); setSearch(v); }}
+        rowsPerPage={rpp}
+        onRowsPerPageChange={(n) => { setPage(0); setRpp(n); }}
+        searchLabel="جست‌وجو (شماره پرونده یا نام متقاضی)"
+      >
+        <FormControl size="small" sx={{ minWidth: 170 }}>
+          <InputLabel>وضعیت</InputLabel>
+          <Select value={status} label="وضعیت" onChange={(e) => { setPage(0); setStatus(e.target.value); }}>
+            <MenuItem value="">همه</MenuItem>
+            {Object.entries(CASE_STATUS_META).map(([k, v]) => (
+              <MenuItem key={k} value={k}>{v.label}</MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+      </TableToolbar>
 
       <TableContainer component={Paper}>
         <Table size="small">
@@ -94,7 +105,9 @@ export default function CasesPage() {
           </TableBody>
         </Table>
         <TablePagination component="div" count={data?.total ?? 0} page={page}
-          onPageChange={(_, p) => setPage(p)} rowsPerPage={10} rowsPerPageOptions={[10]}
+          onPageChange={(_, p) => setPage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setPage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
           labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
       </TableContainer>
 

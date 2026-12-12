@@ -150,7 +150,7 @@ def list_consultation_requests(
     # فاز ۹۰ — جست‌وجو در درخواست‌ها (نام/موبایل/موضوع/شهر/شمارهٔ پروندهٔ حاصل)
     search: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1, le=1_000_000),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page_size: int = Query(default=20, ge=1, le=200),
     db: Session = Depends(get_db),
     _actor=Depends(require_roles("ORG_MANAGER", "RECEPTION", "SYSTEM_ADMIN", "COUNSELOR")),
 ) -> dict:

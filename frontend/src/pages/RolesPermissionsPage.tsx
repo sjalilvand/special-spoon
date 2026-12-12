@@ -22,6 +22,7 @@ import {
   TableCell,
   TableContainer,
   TableHead,
+  TablePagination,
   TableRow,
   Tabs,
   TextField,
@@ -46,6 +47,7 @@ import {
   type MenuLevel,
   type RoleMenus,
 } from "../api/rbac";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 
 /**
  * فاز ۵۲ + ۷۱ - صفحهٔ «نقش‌ها و دسترسی‌ها»:
@@ -250,6 +252,10 @@ function MenuMatrix({
   // فاز ۷۱: مقدار null صریح = «هیچ» (حذف ردیف سمت سرور) — کلیدِ غایب یعنی
   // دست‌نخورده از مقدار فعلی؛ تا مدیر بتواند سطح هر منو را واقعاً پس بگیرد.
   const [levels, setLevels] = useState<Record<string, MenuLevel | null> | null>(null);
+  // فاز ۱۳۰ — جست‌وجو و تعداد سطرها برای جدول ماتریس منوها
+  const [tSearch, setTSearch] = useState("");
+  const [tRpp, setTRpp] = useState<number>(10);
+  const [tPage, setTPage] = useState(0);
   const menus: Record<string, MenuLevel | null> = levels ?? current.data?.menus ?? {};
   const locked = current.data?.locked ?? role.code === "SYSTEM_ADMIN";
 
@@ -277,6 +283,11 @@ function MenuMatrix({
 
   const groups = catalog.data?.groups ?? [];
   const grantedCount = Object.values(menus).filter((lv) => !!lv).length;
+
+  // فاز ۱۳۰ — فیلتر/صفحه‌بندی سمت کلاینت روی گروه‌های منو
+  const tAll = groups ?? [];
+  const tFiltered = clientFilter(tAll, tSearch, (r) => JSON.stringify(r));
+  const tRows = tFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
 
   return (
     <Paper variant="outlined" sx={{ flex: 1, minWidth: 0 }}>
@@ -311,6 +322,14 @@ function MenuMatrix({
         </Alert>
       )}
 
+      <TableToolbar
+        search={tSearch}
+        onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+        rowsPerPage={tRpp}
+        onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+        searchLabel="جست‌وجوی منو"
+        searchPlaceholder="عنوان منو، مسیر…"
+      />
       <TableContainer sx={{ maxHeight: "58vh" }}>
         <Table size="small" stickyHeader>
           <TableHead>
@@ -322,7 +341,7 @@ function MenuMatrix({
             </TableRow>
           </TableHead>
           <TableBody>
-            {groups.map((g) => {
+            {tRows.map((g) => {
               const keys = g.items.map((it) => it.key);
               const allSame = keys.every((k) => menus[k] === menus[keys[0]]);
               return (
@@ -345,8 +364,25 @@ function MenuMatrix({
                 />
               );
             })}
+            {tAll.length > 0 && tRows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={2} align="center" sx={{ py: 3, color: "text.secondary" }}>
+                  موردی یافت نشد
+                </TableCell>
+              </TableRow>
+            )}
           </TableBody>
         </Table>
+        <TablePagination
+          component="div"
+          count={tFiltered.length}
+          page={tPage}
+          onPageChange={(_, p) => setTPage(p)}
+          rowsPerPage={tRpp}
+          onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+        />
       </TableContainer>
       <Box sx={{ p: 1.5 }}>
         <Typography variant="caption" color="text.secondary">

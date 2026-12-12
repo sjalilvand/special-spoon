@@ -136,6 +136,8 @@ export default function BookingPage() {
                 avatarLetter={c.name.charAt(0)}
                 subtitle={c.professional_title || undefined}
                 chips={[
+                  // فاز ۱۳۰ — مدرک تحصیلی مشاور در کارت صفحهٔ رزرو نوبت
+                  ...(c.degree ? [c.degree] : []),
                   ...(c.specialty ? [c.specialty] : []),
                   ...(c.province_name ? [`${t("رز")} — ${c.province_name}`] : []),
                 ]}

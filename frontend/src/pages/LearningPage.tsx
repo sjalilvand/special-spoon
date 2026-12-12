@@ -2,12 +2,13 @@
 import {
   Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, LinearProgress,
   MenuItem, Paper, Snackbar, Alert, Stack, Tab, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, TextField, Typography,
+  TableHead, TablePagination, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useRef, useState } from "react";
 import { errDetail } from "../api/client";
 import { fetchTopics, Topic } from "../api/topics";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 import {
   deleteSessionFile, fetchSessionFiles, uploadSessionFiles,
   type SessionFileInfo,
@@ -57,6 +58,10 @@ export default function LearningPage() {
   const [issueOpen, setIssueOpen] = useState(false);
   const [verifyNumber, setVerifyNumber] = useState("");
   const [verifyResult, setVerifyResult] = useState<string | null>(null);
+  // فاز ۱۳۰ — جست‌وجو و تعداد سطرها (مشترک بین تب‌ها؛ هر بار فقط یک جدول نمایان است)
+  const [tSearch, setTSearch] = useState("");
+  const [tRpp, setTRpp] = useState<number>(10);
+  const [tPage, setTPage] = useState(0);
 
   const topics = useQuery({ queryKey: ["topics"], queryFn: () => fetchTopics(true) });
   const contents = useQuery({ queryKey: ["contents"], queryFn: () => fetchContents(true), enabled: tab === 0 });
@@ -162,6 +167,23 @@ export default function LearningPage() {
 
   const topicsList = topics.data ?? [];
 
+  // فاز ۱۳۰ — فیلتر/صفحه‌بندی سمت کلاینت برای جدول هر تب
+  const cntAll = contents.data ?? [];
+  const cntFiltered = clientFilter(cntAll, tSearch, (r) => JSON.stringify(r));
+  const cntRows = cntFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
+  const crsAll = courses.data ?? [];
+  const crsFiltered = clientFilter(crsAll, tSearch, (r) => JSON.stringify(r));
+  const crsRows = crsFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
+  const exmAll = exams.data ?? [];
+  const exmFiltered = clientFilter(exmAll, tSearch, (r) => JSON.stringify(r));
+  const exmRows = exmFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
+  const crtAll = certificates.data ?? [];
+  const crtFiltered = clientFilter(crtAll, tSearch, (r) => JSON.stringify(r));
+  const crtRows = crtFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
+  const salAll = sales.data?.items ?? [];
+  const salFiltered = clientFilter(salAll, tSearch, (r) => JSON.stringify(r));
+  const salRows = salFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
+
   return (
     <Stack spacing={2}>
       <Box display="flex" alignItems="center" gap={1.5} flexWrap="wrap">
@@ -176,16 +198,23 @@ export default function LearningPage() {
 
       <Paper sx={{ p: 1.5 }}>
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
-          <Tab label="محتوا (B33)" onClick={() => setTab(0)} />
-          <Tab label="دوره‌ها (B34)" onClick={() => setTab(1)} />
-          <Tab label="آزمون‌ها (B35)" onClick={() => setTab(2)} />
-          <Tab label="گواهی‌ها (B36)" onClick={() => setTab(3)} />
-          <Tab label="فروش آکادمی" onClick={() => setTab(4)} />
+          <Tab label="محتوا (B33)" onClick={() => { setTab(0); setTPage(0); }} />
+          <Tab label="دوره‌ها (B34)" onClick={() => { setTab(1); setTPage(0); }} />
+          <Tab label="آزمون‌ها (B35)" onClick={() => { setTab(2); setTPage(0); }} />
+          <Tab label="گواهی‌ها (B36)" onClick={() => { setTab(3); setTPage(0); }} />
+          <Tab label="فروش آکادمی" onClick={() => { setTab(4); setTPage(0); }} />
         </Stack>
       </Paper>
 
       {/* ---------------- B33 محتوا ---------------- */}
       {tab === 0 && (
+        <>
+        <TableToolbar
+          search={tSearch}
+          onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+          rowsPerPage={tRpp}
+          onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+        />
         <TableContainer component={Paper}>
           <Table size="small">
             <TableHead>
@@ -195,7 +224,7 @@ export default function LearningPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {(contents.data ?? []).map((c: ContentItem) => (
+              {cntRows.map((c: ContentItem) => (
                 <TableRow key={c.id}>
                   <TableCell>{c.title}</TableCell>
                   <TableCell><code>{c.slug}</code></TableCell>
@@ -217,14 +246,33 @@ export default function LearningPage() {
                   </TableCell>
                 </TableRow>
               ))}
-              {!contents.data?.length && <TableRow><TableCell colSpan={6}>موردی نیست</TableCell></TableRow>}
+              {cntAll.length === 0 && <TableRow><TableCell colSpan={6}>موردی نیست</TableCell></TableRow>}
+              {cntAll.length > 0 && cntRows.length === 0 && <TableRow><TableCell colSpan={6}>موردی یافت نشد</TableCell></TableRow>}
             </TableBody>
           </Table>
+          <TablePagination
+            component="div"
+            count={cntFiltered.length}
+            page={tPage}
+            onPageChange={(_, p) => setTPage(p)}
+            rowsPerPage={tRpp}
+            onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+          />
         </TableContainer>
+        </>
       )}
 
       {/* ---------------- B34 دوره‌ها ---------------- */}
       {tab === 1 && (
+        <>
+        <TableToolbar
+          search={tSearch}
+          onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+          rowsPerPage={tRpp}
+          onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+        />
         <TableContainer component={Paper}>
           <Table size="small">
             <TableHead>
@@ -234,7 +282,7 @@ export default function LearningPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {(courses.data ?? []).map((c: Course) => (
+              {crsRows.map((c: Course) => (
                 <TableRow key={c.id}>
                   <TableCell>{c.title}</TableCell>
                   <TableCell>{c.topic_name ?? "—"}</TableCell>
@@ -258,14 +306,33 @@ export default function LearningPage() {
                   </TableCell>
                 </TableRow>
               ))}
-              {!courses.data?.length && <TableRow><TableCell colSpan={7}>موردی نیست</TableCell></TableRow>}
+              {crsAll.length === 0 && <TableRow><TableCell colSpan={7}>موردی نیست</TableCell></TableRow>}
+              {crsAll.length > 0 && crsRows.length === 0 && <TableRow><TableCell colSpan={7}>موردی یافت نشد</TableCell></TableRow>}
             </TableBody>
           </Table>
+          <TablePagination
+            component="div"
+            count={crsFiltered.length}
+            page={tPage}
+            onPageChange={(_, p) => setTPage(p)}
+            rowsPerPage={tRpp}
+            onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+          />
         </TableContainer>
+        </>
       )}
 
       {/* ---------------- B35 آزمون‌ها ---------------- */}
       {tab === 2 && (
+        <>
+        <TableToolbar
+          search={tSearch}
+          onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+          rowsPerPage={tRpp}
+          onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+        />
         <TableContainer component={Paper}>
           <Table size="small">
             <TableHead>
@@ -275,7 +342,7 @@ export default function LearningPage() {
               </TableRow>
             </TableHead>
             <TableBody>
-              {(exams.data ?? []).map((e: Exam) => (
+              {exmRows.map((e: Exam) => (
                 <TableRow key={e.id}>
                   <TableCell>{e.title}</TableCell>
                   <TableCell>{e.course_title ?? "مستقل"}</TableCell>
@@ -297,10 +364,22 @@ export default function LearningPage() {
                   </TableCell>
                 </TableRow>
               ))}
-              {!exams.data?.length && <TableRow><TableCell colSpan={7}>موردی نیست</TableCell></TableRow>}
+              {exmAll.length === 0 && <TableRow><TableCell colSpan={7}>موردی نیست</TableCell></TableRow>}
+              {exmAll.length > 0 && exmRows.length === 0 && <TableRow><TableCell colSpan={7}>موردی یافت نشد</TableCell></TableRow>}
             </TableBody>
           </Table>
+          <TablePagination
+            component="div"
+            count={exmFiltered.length}
+            page={tPage}
+            onPageChange={(_, p) => setTPage(p)}
+            rowsPerPage={tRpp}
+            onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+            rowsPerPageOptions={[10, 20, 50, 100, 200]}
+            labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+          />
         </TableContainer>
+        </>
       )}
 
       {/* ---------------- B36 گواهی‌ها ---------------- */}
@@ -317,6 +396,12 @@ export default function LearningPage() {
             </Stack>
             {verifyResult && <Alert severity={verifyResult.startsWith("معتبر") ? "success" : "warning"} sx={{ mt: 1 }}>{verifyResult}</Alert>}
           </Paper>
+          <TableToolbar
+            search={tSearch}
+            onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+            rowsPerPage={tRpp}
+            onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+          />
           <TableContainer component={Paper}>
             <Table size="small">
               <TableHead>
@@ -326,7 +411,7 @@ export default function LearningPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {(certificates.data ?? []).map((c: Certificate) => (
+                {crtRows.map((c: Certificate) => (
                   <TableRow key={c.id}>
                     <TableCell><code>{c.certificate_number}</code></TableCell>
                     <TableCell>{c.title}</TableCell>
@@ -342,9 +427,20 @@ export default function LearningPage() {
                     </TableCell>
                   </TableRow>
                 ))}
-                {!certificates.data?.length && <TableRow><TableCell colSpan={5}>موردی نیست</TableCell></TableRow>}
+                {crtAll.length === 0 && <TableRow><TableCell colSpan={5}>موردی نیست</TableCell></TableRow>}
+                {crtAll.length > 0 && crtRows.length === 0 && <TableRow><TableCell colSpan={5}>موردی یافت نشد</TableCell></TableRow>}
               </TableBody>
             </Table>
+            <TablePagination
+              component="div"
+              count={crtFiltered.length}
+              page={tPage}
+              onPageChange={(_, p) => setTPage(p)}
+              rowsPerPage={tRpp}
+              onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+              rowsPerPageOptions={[10, 20, 50, 100, 200]}
+              labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+            />
           </TableContainer>
         </Stack>
       )}
@@ -365,6 +461,12 @@ export default function LearningPage() {
               </Paper>
             ))}
           </Box>
+          <TableToolbar
+            search={tSearch}
+            onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+            rowsPerPage={tRpp}
+            onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+          />
           <TableContainer component={Paper}>
             <Table size="small">
               <TableHead>
@@ -375,7 +477,7 @@ export default function LearningPage() {
                 </TableRow>
               </TableHead>
               <TableBody>
-                {(sales.data?.items ?? []).map((o: AcademySaleOrder) => (
+                {salRows.map((o: AcademySaleOrder) => (
                   <TableRow key={o.id}>
                     <TableCell><code>{o.order_number}</code></TableCell>
                     <TableCell>{o.kind === "course" ? "دوره" : "آزمون"}</TableCell>
@@ -394,9 +496,20 @@ export default function LearningPage() {
                     <TableCell>{o.created_at ? o.created_at.slice(0, 10) : "—"}</TableCell>
                   </TableRow>
                 ))}
-                {!sales.data?.items?.length && <TableRow><TableCell colSpan={9}>فروشی ثبت نشده است</TableCell></TableRow>}
+                {salAll.length === 0 && <TableRow><TableCell colSpan={9}>فروشی ثبت نشده است</TableCell></TableRow>}
+                {salAll.length > 0 && salRows.length === 0 && <TableRow><TableCell colSpan={9}>موردی یافت نشد</TableCell></TableRow>}
               </TableBody>
             </Table>
+            <TablePagination
+              component="div"
+              count={salFiltered.length}
+              page={tPage}
+              onPageChange={(_, p) => setTPage(p)}
+              rowsPerPage={tRpp}
+              onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+              rowsPerPageOptions={[10, 20, 50, 100, 200]}
+              labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+            />
           </TableContainer>
         </Stack>
       )}

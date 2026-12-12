@@ -1,11 +1,13 @@
 import {
   Alert, Chip, CircularProgress, Divider, Paper, Stack, Table, TableBody, TableCell,
-  TableContainer, TableHead, TableRow, Typography,
+  TableContainer, TableHead, TablePagination, TableRow, Typography,
 } from "@mui/material";
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@mui/material";
 import { fetchLevel3Cartable } from "../api/assessments";
+import { TableToolbar, clientFilter } from "../components/TableToolbar";
 import { formatJalaliDateTime } from "../utils/jalali";
 
 /**
@@ -23,6 +25,14 @@ export default function Level3AlertsPage() {
   });
 
   const items = data?.items ?? [];
+  // فاز ۱۳۰ — جست‌وجو و تعداد سطرها
+  const [tSearch, setTSearch] = useState("");
+  const [tRpp, setTRpp] = useState<number>(10);
+  const [tPage, setTPage] = useState(0);
+  // فاز ۱۳۰ — فیلتر/صفحه‌بندی سمت کلاینت
+  const tAll = items ?? [];
+  const tFiltered = clientFilter(tAll, tSearch, (r) => JSON.stringify(r));
+  const tRows = tFiltered.slice(tPage * tRpp, (tPage + 1) * tRpp);
 
   return (
     <Stack spacing={2}>
@@ -40,6 +50,15 @@ export default function Level3AlertsPage() {
       </Alert>
 
       {isError && <Alert severity="error">بارگذاری کارتابل هشدار سطح ۳ ناموفق بود.</Alert>}
+
+      <TableToolbar
+        search={tSearch}
+        onSearchChange={(v) => { setTPage(0); setTSearch(v); }}
+        rowsPerPage={tRpp}
+        onRowsPerPageChange={(n) => { setTPage(0); setTRpp(n); }}
+        searchLabel="جست‌وجوی هشدارها"
+        searchPlaceholder="پرونده، نام، نوع خطر…"
+      />
 
       <TableContainer component={Paper} sx={{ border: items.length ? 1 : 0, borderColor: "error.light" }}>
         <Table size="small">
@@ -73,7 +92,14 @@ export default function Level3AlertsPage() {
                 </TableCell>
               </TableRow>
             )}
-            {items.map((row) => (
+            {!isLoading && tAll.length > 0 && tRows.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={8} align="center" sx={{ py: 3, color: "text.secondary" }}>
+                  موردی یافت نشد.
+                </TableCell>
+              </TableRow>
+            )}
+            {tRows.map((row) => (
               <TableRow key={row.id} hover>
                 <TableCell>
                   <Stack spacing={0.5}>
@@ -126,6 +152,16 @@ export default function Level3AlertsPage() {
             ))}
           </TableBody>
         </Table>
+        <TablePagination
+          component="div"
+          count={tFiltered.length}
+          page={tPage}
+          onPageChange={(_, p) => setTPage(p)}
+          rowsPerPage={tRpp}
+          onRowsPerPageChange={(e) => { setTPage(0); setTRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`}
+        />
       </TableContainer>
     </Stack>
   );

@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime, time, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
@@ -109,8 +109,11 @@ def _appt_out(db: Session, a: Appointment) -> dict:
 def list_appointments(
     case_id: uuid.UUID | None = Query(default=None),
     status: str = Query(default="", max_length=20),
+    # فاز ۱۳۰ — جست‌وجوی آزاد (مشاور/مراجع/شمارهٔ پرونده/یادداشت) و انتخاب
+    # تعداد سطرهای صفحه تا ۲۰۰ (گزینه‌های پنل: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰)
+    search: str = Query(default="", max_length=100),
     page: int = Query(default=1, ge=1, le=1_000_000),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page_size: int = Query(default=20, ge=1, le=200),
     db: Session = Depends(get_db),
     actor=Depends(get_current_user),
 ) -> dict:
@@ -128,6 +131,23 @@ def list_appointments(
         q = q.where(Appointment.case_id == case_id)
     if status in ("scheduled", "done", "cancelled", "no_show"):
         q = q.where(Appointment.status == status)
+    if search.strip():
+        _s = f"%{search.strip()}%"
+        q = (
+            q.join(Case, Case.id == Appointment.case_id)
+            .join(Counselor, Counselor.id == Appointment.counselor_id)
+            .outerjoin(Applicant, Applicant.id == Case.applicant_id)
+            .where(
+                or_(
+                    Case.case_number.ilike(_s),
+                    Counselor.first_name.ilike(_s),
+                    Counselor.last_name.ilike(_s),
+                    Applicant.first_name.ilike(_s),
+                    Applicant.last_name.ilike(_s),
+                    Appointment.note.ilike(_s),
+                )
+            )
+        )
     total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
     items = db.scalars(
         q.order_by(Appointment.scheduled_at.desc()).offset((page - 1) * page_size).limit(page_size)

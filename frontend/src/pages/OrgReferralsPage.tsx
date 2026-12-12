@@ -1,12 +1,13 @@
 import {
   Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent,
   DialogTitle, MenuItem, Paper, Stack, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, TextField, Typography,
+  TableHead, TablePagination, TableRow, TextField, Typography,
 } from "@mui/material";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { errDetail, apiClient } from "../api/client";
+import { TableToolbar } from "../components/TableToolbar";
 import { fetchCounselorOptions } from "../api/cases";
 import {
   createOrgVoucher, fetchOrgVouchers, OrgVoucher, verifyAndBookVoucher, VOUCHER_STATUS_META,
@@ -23,6 +24,8 @@ export default function OrgReferralsPage() {
   const navigate = useNavigate();
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
+  const [rpp, setRpp] = useState<number>(10);
+  const [cpage, setCpage] = useState(0);
   const [createOpen, setCreateOpen] = useState(false);
   const [bookVoucher, setBookVoucher] = useState<OrgVoucher | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -63,6 +66,8 @@ export default function OrgReferralsPage() {
     queryKey: ["org-vouchers", q, status],
     queryFn: () => fetchOrgVouchers({ q: q || undefined, status: status || undefined }),
   });
+  const allRows = vouchersQ.data?.items ?? [];
+  const pagedRows = allRows.slice(cpage * rpp, (cpage + 1) * rpp);
 
   const orgsQ = useQuery({
     queryKey: ["organizations-list"],
@@ -126,8 +131,6 @@ export default function OrgReferralsPage() {
       <Box display="flex" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
         <Typography variant="h6" fontWeight={700}>کارتابل معرفی‌نامه‌های سازمانی</Typography>
         <Stack direction="row" spacing={1} flexWrap="wrap">
-          <TextField size="small" label="جست‌وجو (شماره معرفی‌نامه، کد ملی، نام، موبایل)"
-            value={q} onChange={(e) => setQ(e.target.value)} sx={{ width: 280 }} />
           <TextField size="small" select label="وضعیت" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ minWidth: 150 }}>
             <MenuItem value="">همه</MenuItem>
             {Object.entries(VOUCHER_STATUS_META).map(([k, v]) => (
@@ -139,6 +142,8 @@ export default function OrgReferralsPage() {
       </Box>
 
       {err && <Alert severity="error">{err}</Alert>}
+
+      <TableToolbar search={q} onSearchChange={(v) => { setCpage(0); setQ(v); }} rowsPerPage={rpp} onRowsPerPageChange={(n) => { setCpage(0); setRpp(n); }} />
 
       <TableContainer component={Paper} sx={{ borderRadius: 3 }}>
         <Table size="small">
@@ -158,7 +163,7 @@ export default function OrgReferralsPage() {
             {vouchersQ.isLoading && (
               <TableRow><TableCell colSpan={8} align="center"><CircularProgress size={24} /></TableCell></TableRow>
             )}
-            {(vouchersQ.data?.items ?? []).map((v) => {
+            {pagedRows.map((v) => {
               const st = VOUCHER_STATUS_META[v.status] ?? { label: v.status, color: "default" as const };
               const expanded = expandedId === v.id;
               return (
@@ -212,6 +217,11 @@ export default function OrgReferralsPage() {
             ))}
           </TableBody>
         </Table>
+        <TablePagination component="div" count={allRows.length} page={cpage}
+          onPageChange={(_, p) => setCpage(p)} rowsPerPage={rpp}
+          onRowsPerPageChange={(e) => { setCpage(0); setRpp(Number(e.target.value)); }}
+          rowsPerPageOptions={[10, 20, 50, 100, 200]}
+          labelDisplayedRows={({ from, to, count }) => `${from}–${to} از ${count}`} />
       </TableContainer>
 
       <Dialog open={createOpen} onClose={() => setCreateOpen(false)} maxWidth="sm" fullWidth>

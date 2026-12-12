@@ -30,7 +30,7 @@ def applicants_behavior(
     search: str | None = Query(default=None, max_length=100),
     segment: str | None = Query(default=None, max_length=20),
     page: int = Query(default=1, ge=1),
-    page_size: int = Query(default=20, ge=1, le=100),
+    page_size: int = Query(default=20, ge=1, le=200),
     db: Session = Depends(get_db),
     _actor=Depends(require_roles(*STAFF_ROLES)),
 ) -> dict:
