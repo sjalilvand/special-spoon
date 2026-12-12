@@ -8,7 +8,14 @@ r"""فاز ۱۳۲ — پُرکردن اولیهٔ کارتابل رزپرو از
 پیش‌نیاز: سرویس کارتابل رزپرو فعال باشد (پورت 8086) و ROSEPRO_SYNC_TOKEN
 در دو سامانه یکسان باشد. اجرای مکرر امن است — مدارک تکراری بروزرسانی می‌شوند.
 """
+import os
 import sys
+from pathlib import Path
+
+# قابل اجرا از هر مسیری: import پکیج app + مبنای .env و پوشهٔ uploads همیشه backend/
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
+os.chdir(BACKEND_DIR)
 
 from sqlalchemy import select
 
