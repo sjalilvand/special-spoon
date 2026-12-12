@@ -16,6 +16,7 @@ from app.api.deps import require_roles
 from app.db.session import get_db
 from app.models.catalog import CounselorCredential, CredentialVerificationStatus
 from app.models.people import Counselor
+from app.services import rosepro_sync
 from app.services.audit import record_audit
 
 router = APIRouter(prefix="/verification-reviews", tags=["verification-reviews"])
@@ -86,4 +87,13 @@ def review_credential(
     record_audit(db, action="credential.reviewed", actor_user_id=actor.id,
                  entity_type="counselor_credential", entity_id=str(c.id),
                  detail={"decision": c.verification_status})
+    # فاز ۱۳۲ — همگام‌سازی وضعیت بازبینی مدرک با کارتابل رزپرو (fail-soft)
+    cs = db.get(Counselor, c.counselor_id)
+    if cs is not None:
+        rosepro_sync.fire_credential(
+            cs, c,
+            rosepro_sync.STATUS_APPROVED
+            if c.verification_status == CredentialVerificationStatus.APPROVED
+            else rosepro_sync.STATUS_REJECTED,
+        )
     return _cred_out(db, c)

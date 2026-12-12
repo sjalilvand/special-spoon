@@ -21,6 +21,7 @@ from app.models.user import Role, User, UserStatus
 from app.schemas.people import CounselorCreate, CounselorUpdate
 from app.services import counselor_import as ci
 from app.services.audit import record_audit
+from app.services import rosepro_sync
 from app.services.qualification import has_valid_credential, is_counselor_bookable
 
 router = APIRouter(prefix="/counselors", tags=["counselors"])
@@ -692,6 +693,8 @@ def add_credential(counselor_id: uuid.UUID, payload: CredentialCreate, db: Sessi
     record_audit(db, action="credential.created", actor_user_id=actor.id,
                  entity_type="counselor_credential", entity_id=str(cred.id),
                  detail={"counselor_id": str(counselor_id), "kind": cred.kind})
+    # فاز ۱۳۲ — همگام‌سازی خودکار مدرک با کارتابل رزپرو (fail-soft)
+    rosepro_sync.fire_credential(c, cred, rosepro_sync.STATUS_PENDING)
     return _cred_out(cred)
 
 # ---------------------------------------------------------------------------

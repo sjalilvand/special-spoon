@@ -58,6 +58,14 @@ class Settings(BaseSettings):
     s3_secret_key: str = ""
     s3_connect_timeout_seconds: float = 3.0
 
+    # فاز ۱۳۲ — پل همگام‌سازی مدارک/عکس مشاوران با کارتابل رزپرو (rosepro)
+    # مقصد پیش‌فرض: سرویس وب کارتابل روی همان سرور (پورت 8086)؛ توکن مشترک باید
+    # با ROSEPRO_SYNC_TOKEN سمت کارتابل یکسان باشد (اینجا هم با env بازنویسی‌شدنی است).
+    rosepro_sync_enabled: bool = True
+    rosepro_sync_url: str = "http://127.0.0.1:8086/api/sync/counselor-docs"
+    rosepro_sync_token: str = "rosepro-sync-token-change-me"
+    rosepro_sync_timeout_seconds: float = 8.0
+
     # فاز ۴۱ - ADR-03 گام ۴: انقضای اعلام‌شده v1
     # warn (پیش‌فرض): فقط هدرهای Deprecation/Sunset/Warning روی پاسخ‌های /api/v1
     # readonly: کلید اضطراری چرخه حذف — متدهای نوشتاری v1 با 410 رد می‌شوند؛

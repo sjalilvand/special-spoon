@@ -16,6 +16,7 @@ from app.models.people import Counselor
 from app.models.user import User, UserStatus
 from app.models.org_contract import Organization  # فاز ۱۱۳ — نام سازمان مبدأ
 from app.services.audit import record_audit
+from app.services import rosepro_sync
 from app.services.consult_status import (
     ALL_STATUSES as CONSULT_LIST_STATUSES,
     CONVERTIBLE,
@@ -90,6 +91,8 @@ async def upload_counselor_photo(
     db.commit()
     record_audit(db, action="counselor.photo_uploaded", actor_user_id=actor.id,
                  entity_type="counselor", entity_id=str(c.id))
+    # فاز ۱۳۲ — همگام‌سازی خودکار عکس مشاور با کارتابل رزپرو (fail-soft)
+    rosepro_sync.fire_photo(c)
     return {"photo_url": f"/api/v1/public/counselors/{c.id}/photo"}
 
 
