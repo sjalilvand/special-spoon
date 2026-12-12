@@ -8,7 +8,6 @@ import { fetchPublicCounselors } from "../api";
 import type { PublicCounselor } from "../api";
 import { useI18n, useSiteTexts } from "../i18n";
 import CounselorProfileCard, { counselorPhoto } from "./CounselorProfileCard";
-import Reveal from "./Reveal";
 import SectionTitle from "./SectionTitle";
 import {
   IRAN_PROVINCE_CENTER, IRAN_PROVINCE_META, IRAN_PROVINCE_PATHS, IRAN_SEA_PATHS, IRAN_VIEWBOX,
@@ -215,7 +214,7 @@ export default function Counselors() {
       <Box className="decor-blob" sx={{ width: 380, height: 380, background: "rgba(208,107,128,.10)", top: 80, left: -140 }} />
 
       <Container id="counselors" maxWidth="xl" sx={{ px: { xs: 1.5, sm: 2.5, md: 4 } }}>
-        <Reveal><SectionTitle label={t("تیم ما")} title={tx.texts.counselorsTitle} sub={tx.texts.counselorsSub} /></Reveal>
+        <SectionTitle label={t("تیم ما")} title={tx.texts.counselorsTitle} sub={tx.texts.counselorsSub} />
 
         {items === null && (
           <Stack alignItems="center" py={6}>
@@ -232,8 +231,7 @@ export default function Counselors() {
         {items !== null && items.length > 0 && (
           <>
             {/* ---------------- باکس بالایی: نقشه ایران در چپ + عنوان و استان‌ها در راست ---------------- */}
-            <Reveal>
-              <Paper
+            <Paper
                 elevation={0}
                 className="grad-border"
                 sx={{
@@ -437,7 +435,6 @@ export default function Counselors() {
                   </Box>
                 </Box>
               </Paper>
-            </Reveal>
 
             {/* ---------------- ردیف ۵ ستونه کارت‌های مشاور (واکنش‌گرا در موبایل و تبلت) ---------------- */}
             {pageItems.length === 0 ? (
@@ -479,4 +476,6 @@ export default function Counselors() {
     </Box>
   );
 }
+
+
 

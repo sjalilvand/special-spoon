@@ -1,10 +1,11 @@
-import { Box } from "@mui/material";
+﻿import { Box } from "@mui/material";
 import { useI18n } from "../i18n";
 import About from "../components/About";
 import AppDownload from "../components/AppDownload";
 import Academy from "../components/Academy";
 import Articles from "../components/Articles";
 import BookingSteps from "../components/BookingSteps";
+import CommercialHub from "../components/CommercialHub";
 import ConsultForm from "../components/ConsultForm";
 import Counselors from "../components/Counselors";
 import CtaBand from "../components/CtaBand";
@@ -23,9 +24,9 @@ export default function HomePage() {
   const { t } = useI18n();
   useEffect(() => {
     applySeo({
-      title: t("رز دکتر | کلینیک مشاوره و روان‌درمانی؛ نوبت‌دهی آنلاین"),
+      title: t("رز دکتر | نوبت‌دهی مشاوره، دوره‌های آموزشی و آزمون‌های روان‌شناسی"),
       description:
-        t("رزرو نوبت آنلاین روان‌درمانی و مشاوره در کلینیک رز دکتر با تیمی از مشاوران متخصص در شعب سراسر کشور؛ محیطی امن و محرمانه."),
+        t("پلتفرم جامع رز دکتر برای رزرو نوبت مشاوره و روان‌درمانی، خرید محصولات و دوره‌های آموزشی و برگزاری تست‌ها و آزمون‌های روان‌شناسی."),
       path: "/",
     });
   }, []);
@@ -33,6 +34,7 @@ export default function HomePage() {
     <Box>
       <Header />
       <Hero />
+      <CommercialHub />
       <Services />
       <Features />
       <Stats />

@@ -1,4 +1,4 @@
-import {
+﻿import {
   AppBar, Box, Button, Container, Drawer, IconButton, List, ListItem, Menu,
   MenuItem, Stack, Toolbar, Typography, useScrollTrigger,
 } from "@mui/material";
@@ -8,7 +8,6 @@ import AccessibilityPanel from "./AccessibilityPanel";
 import { LANGS, useI18n, useSiteTexts } from "../i18n";
 import { useA11y } from "../accessibility";
 
-// فاز ۱۲۷ — آیکن‌های inline (سایت وابستگی @mui/icons-material ندارد)
 function LanguageIcon({ size = 20 }: { size?: number }) {
   return (
     <Box component="svg" viewBox="0 0 24 24" width={size} height={size} fill="none"
@@ -31,7 +30,6 @@ function A11yIcon({ size = 20 }: { size?: number }) {
   );
 }
 
-/** نوار پیشرفت اسکرول بالای صفحه */
 function ScrollProgress() {
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -49,9 +47,7 @@ function ScrollProgress() {
 
 export default function Header() {
   const [open, setOpen] = useState(false);
-  // فاز ۱۰۴ — منوی کشویی «مراکز مشاوره رز»
   const [centersAnchor, setCentersAnchor] = useState<null | HTMLElement>(null);
-  // فاز ۱۲۷ — منوی انتخاب زبان
   const [langAnchor, setLangAnchor] = useState<null | HTMLElement>(null);
   const raised = useScrollTrigger({ disableHysteresis: true, threshold: 8 });
   const { t, lang, setLang } = useI18n();
@@ -61,12 +57,12 @@ export default function Header() {
   const centersMenu = (
     <>
       <MenuItem component="a" href="/academy" onClick={() => setCentersAnchor(null)}
-        sx={{ fontWeight: 600, minWidth: 220 }}>
+        sx={{ fontWeight: 700, minWidth: 230, borderRadius: 1.5, mx: 0.5, my: 0.25 }}>
         <Box component="span" sx={{ mr: 1 }} aria-hidden>🎓</Box>
         {t("آکادمی رز — دوره‌های آموزشی")}
       </MenuItem>
       <MenuItem component="a" href="/clinics" onClick={() => setCentersAnchor(null)}
-        sx={{ fontWeight: 600, minWidth: 220 }}>
+        sx={{ fontWeight: 700, minWidth: 230, borderRadius: 1.5, mx: 0.5, my: 0.25 }}>
         <Box component="span" sx={{ mr: 1 }} aria-hidden>🏥</Box>
         {t("کلینیک‌ها و شعب")}
       </MenuItem>
@@ -76,9 +72,8 @@ export default function Header() {
   return (
     <>
       <ScrollProgress />
-      {/* نوار اطلاع‌رسانی بالای سایت */}
-      <Box sx={{ background: "linear-gradient(90deg,#831843,#BE185D 55%,#1E40AF)", color: "#fff", py: 0.7, textAlign: "center" }}>
-        <Typography variant="caption" sx={{ fontWeight: 600, letterSpacing: 0.2 }}>
+      <Box sx={{ background: "linear-gradient(90deg,#831843,#BE185D 55%,#7C2D12)", color: "#fff", py: 0.75, textAlign: "center" }}>
+        <Typography variant="caption" sx={{ fontWeight: 700, letterSpacing: 0.2 }}>
           ✦ {tx.texts.topbar}
         </Typography>
       </Box>
@@ -87,49 +82,63 @@ export default function Header() {
         position="sticky"
         elevation={0}
         sx={{
-          bgcolor: raised ? "rgba(255,255,255,0.97)" : "rgba(255,255,255,0.88)",
-          backdropFilter: "blur(12px)",
-          borderBottom: "1px solid #f3dce2",
-          boxShadow: raised ? "0 10px 30px rgba(124,39,64,.08)" : "none",
+          bgcolor: raised ? "rgba(255,255,255,0.97)" : "rgba(255,255,255,0.90)",
+          backdropFilter: "blur(14px)",
+          borderBottom: "1px solid rgba(223,102,116,0.22)",
+          boxShadow: raised ? "0 12px 32px -8px rgba(142,31,58,0.14)" : "0 4px 18px -10px rgba(142,31,58,0.08)",
           transition: "background .25s ease, box-shadow .25s ease",
         }}
       >
         <Container maxWidth="lg">
-          <Toolbar disableGutters sx={{ gap: 1, minHeight: { xs: 64, md: 72 } }}>
-            <Stack direction="row" alignItems="center" spacing={1.2} sx={{ flexGrow: 1 }}>
+          <Toolbar disableGutters sx={{ gap: 1, minHeight: { xs: 66, md: 74 } }}>
+            <Box
+              component="a"
+              href="/"
+              aria-label={t("بازگشت به صفحه اصلی")}
+              sx={{
+                display: "flex",
+                alignItems: "center",
+                gap: 1.2,
+                flexGrow: 1,
+                textDecoration: "none",
+                color: "inherit",
+                borderRadius: "14px",
+                px: 0.6,
+                py: 0.3,
+                transition: "transform .2s ease",
+                "&:hover": { transform: "translateY(-1px)" },
+              }}
+            >
               {SUGGESTED.logo ? (
                 <Box component="img" src={SUGGESTED.logo} alt={tx.texts.brand} sx={{ height: 44 }} />
               ) : (
-                <Typography variant="h6" fontWeight={800} color="primary">
+                <Typography variant="h6" fontWeight={900} sx={{ color: "#8E1F3A" }}>
                   {tx.texts.brand}
                 </Typography>
               )}
-              <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", lg: "block" } }}>
+              <Typography variant="caption" color="text.secondary" sx={{ display: { xs: "none", lg: "block" }, fontWeight: 600 }}>
                 {tx.texts.brandSub}
               </Typography>
-            </Stack>
+            </Box>
 
-            {/* فاز ۱۰۴ — مدخل anchor «آکادمی» در متن‌های منتشرشده هم می‌تواند
-                بماند؛ در رندر حذف می‌شود تا با منوی تجمیعی تکراری نشود */}
             {tx.texts.nav.filter((n) => n.id !== "academy").map((n) => (
               <Button
                 key={n.id}
-                href={`#${n.id}`}
+                href={n.id === "home" ? "/" : `/#${n.id}`}
                 className="nav-link"
                 sx={{
                   color: "text.primary",
                   display: { xs: "none", lg: "inline-flex" },
-                  fontWeight: 600,
-                  fontSize: 14.5,
-                  "&:hover": { color: "primary.main", bgcolor: "transparent" },
+                  fontWeight: 700,
+                  fontSize: 14,
+                  borderRadius: "12px",
+                  "&:hover": { color: "#8E1F3A", bgcolor: "rgba(223,102,116,0.08)" },
                 }}
               >
                 {n.label}
               </Button>
             ))}
 
-            {/* فاز ۱۰۴ — الزام کارفرما: دو مدخل تکراری «آکادمی» و «کلینیک‌ها»
-                زیر یک منوی «مراکز مشاوره رز» تجمیع شدند */}
             <Button
               onClick={(e) => setCentersAnchor(e.currentTarget)}
               aria-haspopup="true"
@@ -138,10 +147,11 @@ export default function Header() {
               sx={{
                 color: "text.primary",
                 display: { xs: "none", lg: "inline-flex" },
-                fontWeight: 600,
-                fontSize: 14.5,
+                fontWeight: 700,
+                fontSize: 14,
                 gap: 0.4,
-                "&:hover": { color: "primary.main", bgcolor: "transparent" },
+                borderRadius: "12px",
+                "&:hover": { color: "#8E1F3A", bgcolor: "rgba(223,102,116,0.08)" },
               }}
             >
               {t("مراکز مشاوره رز")}
@@ -153,18 +163,31 @@ export default function Header() {
               onClose={() => setCentersAnchor(null)}
               anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
               transformOrigin={{ vertical: "top", horizontal: "right" }}
-              sx={{ mt: 1 }}
+              PaperProps={{
+                sx: {
+                  mt: 1,
+                  borderRadius: "18px",
+                  border: "1px solid rgba(223,102,116,0.22)",
+                  boxShadow: "0 16px 36px -10px rgba(142,31,58,0.18)",
+                },
+              }}
             >
               {centersMenu}
             </Menu>
 
-            {/* فاز ۱۲۷ — انتخاب زبان به‌صورت آیکن در بالای منو */}
             <IconButton
               onClick={(e) => setLangAnchor(e.currentTarget)}
               aria-label={t("زبان رابط کاربری")}
               aria-haspopup="true"
               size="small"
-              sx={{ color: "text.primary", border: "1px solid #e8d5dc", borderRadius: "12px", p: 0.9 }}
+              sx={{
+                color: "#8E1F3A",
+                bgcolor: "#FFF5F7",
+                border: "1px solid rgba(223,102,116,0.28)",
+                borderRadius: "12px",
+                p: 0.9,
+                "&:hover": { bgcolor: "#FDECEF" },
+              }}
             >
               <LanguageIcon />
             </IconButton>
@@ -185,12 +208,18 @@ export default function Header() {
               ))}
             </Menu>
 
-            {/* فاز ۱۲۷ — پنل شخصی‌سازی و توان‌خواهی */}
             <IconButton
               onClick={openA11yPanel}
               aria-label={t("تنظیمات توان‌خواهی و شخصی‌سازی")}
               size="small"
-              sx={{ color: "text.primary", border: "1px solid #e8d5dc", borderRadius: "12px", p: 0.9 }}
+              sx={{
+                color: "#8E1F3A",
+                bgcolor: "#FFF5F7",
+                border: "1px solid rgba(223,102,116,0.28)",
+                borderRadius: "12px",
+                p: 0.9,
+                "&:hover": { bgcolor: "#FDECEF" },
+              }}
             >
               <A11yIcon />
             </IconButton>
@@ -201,23 +230,38 @@ export default function Header() {
               size="small"
               sx={{
                 display: { xs: "none", md: "inline-flex" },
-                borderColor: "#d9c9e2",
-                color: "secondary.main",
-                fontWeight: 700,
-                "&:hover": { borderColor: "secondary.main", bgcolor: "rgba(92,74,110,.06)", transform: "translateY(-1px)" },
+                borderColor: "rgba(142,31,58,0.35)",
+                color: "#8E1F3A",
+                fontWeight: 800,
+                borderRadius: "12px",
+                px: 1.8,
+                "&:hover": { borderColor: "#8E1F3A", bgcolor: "rgba(142,31,58,.06)", transform: "translateY(-1px)" },
                 transition: "all .2s ease",
               }}
             >
               {t("ورود به سامانه")}
             </Button>
-            <Button href="/booking" variant="contained" size="small" className="shine-btn" sx={{ display: { xs: "none", sm: "inline-flex" }, px: 2.2 }}>
+            <Button
+              href="/booking"
+              variant="contained"
+              size="small"
+              className="shine-btn"
+              sx={{
+                display: { xs: "none", sm: "inline-flex" },
+                px: 2.4,
+                py: 0.85,
+                borderRadius: "12px",
+                fontWeight: 800,
+                background: "linear-gradient(135deg,#8E1F3A 0%,#C8445B 100%)",
+                boxShadow: "0 8px 18px -6px rgba(142,31,58,0.45)",
+              }}
+            >
               {t("رزرو نوبت")}
             </Button>
 
-            {/* دکمه همبرگری — بدون وابستگی به @mui/icons-material */}
             <IconButton
               onClick={() => setOpen(true)}
-              sx={{ display: { lg: "none" }, color: "primary.main" }}
+              sx={{ display: { lg: "none" }, color: "#8E1F3A" }}
               aria-label={t("باز کردن منو")}
             >
               <Box sx={{ display: "flex", flexDirection: "column", gap: "4px" }}>
@@ -230,15 +274,26 @@ export default function Header() {
         </Container>
       </AppBar>
 
-      {/* فاز ۱۰۲ — سند UI/UX: منوی کشویی در چیدمان راست‌به‌چپ از لبهٔ راست باز می‌شود */}
-      <Drawer anchor="right" open={open} onClose={() => setOpen(false)} PaperProps={{ sx: { width: 300, p: 2 } }}>
+      <Drawer
+        anchor="right"
+        open={open}
+        onClose={() => setOpen(false)}
+        PaperProps={{
+          sx: {
+            width: 300,
+            p: 2,
+            background: "linear-gradient(180deg,#FFFFFF 0%,#FFF7F9 100%)",
+          },
+        }}
+      >
         <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
-          <Typography variant="h6" fontWeight={800} color="primary">{tx.texts.brand}</Typography>
+          <Box component="a" href="/" onClick={() => setOpen(false)} sx={{ textDecoration: "none" }}>
+            <Typography variant="h6" fontWeight={900} sx={{ color: "#8E1F3A" }}>{tx.texts.brand}</Typography>
+          </Box>
           <IconButton onClick={() => setOpen(false)} aria-label={t("بستن منو")}>
             <Box component="span" sx={{ fontSize: 20, lineHeight: 1 }}>✕</Box>
           </IconButton>
         </Stack>
-        {/* فاز ۱۲۷ — زبان و توان‌خواهی داخل منوی موبایل */}
         <Stack direction="row" spacing={1} mb={2}>
           <Button size="small" variant="outlined" startIcon={<LanguageIcon size={16} />}
             onClick={(e) => setLangAnchor(e.currentTarget)}
@@ -269,8 +324,11 @@ export default function Header() {
           ))}
         </Menu>
         <List sx={{ mb: 2 }}>
-          {/* فاز ۱۰۴ — تجمیع دو مدخل تکراری «آکادمی» و «کلینیک‌ها» زیر «مراکز مشاوره رز» */}
-          <ListItem sx={{ borderRadius: 2, fontWeight: 800, color: "primary.main", mb: 0.5 }}>
+          <ListItem component="a" href="/" onClick={() => setOpen(false)}
+            sx={{ borderRadius: 2, color: "#8E1F3A", fontWeight: 800, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
+            🏠 {t("صفحه اصلی")}
+          </ListItem>
+          <ListItem sx={{ borderRadius: 2, fontWeight: 800, color: "#8E1F3A", mb: 0.5 }}>
             {t("مراکز مشاوره رز")}
           </ListItem>
           <ListItem component="a" href="/academy" onClick={() => setOpen(false)}
@@ -286,15 +344,15 @@ export default function Header() {
             {t("قوانین پرداخت و استرداد وجه")}
           </ListItem>
           {tx.texts.nav.filter((n) => n.id !== "academy").map((n) => (
-            <ListItem key={n.id} component="a" href={`#${n.id}`} onClick={() => setOpen(false)}
+            <ListItem key={n.id} component="a" href={`/#${n.id}`} onClick={() => setOpen(false)}
               sx={{ borderRadius: 2, color: "text.primary", fontWeight: 600, mb: 0.5, "&:hover": { bgcolor: "#faf0f3" } }}>
               {n.label}
             </ListItem>
           ))}
         </List>
         <Stack spacing={1.2}>
-          <Button href="/booking" variant="contained" fullWidth>{t("رزرو نوبت")}</Button>
-          <Button href="/panel/" variant="outlined" fullWidth sx={{ borderColor: "secondary.main", color: "secondary.main" }}>
+          <Button href="/booking" variant="contained" fullWidth sx={{ borderRadius: "12px", fontWeight: 800 }}>{t("رزرو نوبت")}</Button>
+          <Button href="/panel/" variant="outlined" fullWidth sx={{ borderRadius: "12px", borderColor: "secondary.main", color: "secondary.main", fontWeight: 800 }}>
             {t("ورود به سامانه")}
           </Button>
         </Stack>
