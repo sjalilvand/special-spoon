@@ -469,6 +469,11 @@ function CredentialsDialog({ counselor, onClose }: {
     license: "مجوز حرفه‌ای",
     degree: "مدرک تحصیلی",
     certificate: "گواهی‌نامه",
+    // فاز ۱۳۳ — kindهای رسیده از کارتابل رزپرو (همگام‌سازی مدارک مشاوران)
+    permit_photo: "پروانه کار",
+    deed_photo: "سند",
+    personal_photo: "عکس پرسنلی",
+    other: "سایر مدارک",
   };
   const CRED_STATUS: Record<string, { label: string; color: "warning" | "success" | "error" }> = {
     pending: { label: "در انتظار بررسی", color: "warning" },

@@ -72,6 +72,9 @@ class CounselorCredential(Base):
     verification_status: Mapped[str] = mapped_column(
         String(20), default=CredentialVerificationStatus.PENDING
     )
+    # فاز ۱۳۳ — کلید یکتای مدرکِ همگام‌شده از رزپرو (idempotency اسکریپت sync)؛
+    # برای مدارک ثبت‌شده در پنل همیشه NULL است
+    external_key: Mapped[str | None] = mapped_column(String(120), nullable=True, index=True)
     reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

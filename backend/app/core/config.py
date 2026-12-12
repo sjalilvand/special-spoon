@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     rosepro_sync_url: str = "http://127.0.0.1:8086/api/sync/counselor-docs"
     rosepro_sync_token: str = "rosepro-sync-token-change-me"
     rosepro_sync_timeout_seconds: float = 8.0
+    # فاز ۱۳۳ — جهت درست انتقال (رزپرو → رزسی): مسیر خروجی کارتابل که اسکریپت
+    # sync_rosepro_counselors.py هر ۵ دقیقه با همان توکن مشترک می‌خواند
+    rosepro_export_url: str = "http://127.0.0.1:8086/api/sync/counselors-export"
 
     # فاز ۴۱ - ADR-03 گام ۴: انقضای اعلام‌شده v1
     # warn (پیش‌فرض): فقط هدرهای Deprecation/Sunset/Warning روی پاسخ‌های /api/v1

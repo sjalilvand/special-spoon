@@ -1655,6 +1655,22 @@ function Install-JobsTask {
     Write-Ok 'وظیفهٔ زمان‌بندی‌شدهٔ «Rosepsy Appointment Jobs» ثبت شد (هر ۱۵ دقیقه)'
 }
 
+# ---------- فاز ۱۳۳ — تسک ورود مشاوران/مدارک از کارتابل رزپرو (رزپرو → رزسی) ----------
+function Install-RoseProSyncTask {
+    Write-Step 'گام ۱۲-۳: ورود مشاوران و مدارک از کارتابل رزپرو (هر ۵ دقیقه، idempotent)'
+    $syncDir = "$BaseDir\logs\rosepro-sync"
+    New-Item -ItemType Directory -Force -Path $syncDir | Out-Null
+    $sy = @"
+`$ErrorActionPreference = 'Continue'
+& '$VenvPy' '$AppDir\backend\sync_rosepro_counselors.py' *>> '$syncDir\run.log'
+"@
+    # BOM‌دار: سازگاری powershell.exe 5.1 با متن فارسی (همان درس فاز ۱۰۲)
+    [System.IO.File]::WriteAllText("$BaseDir\scripts\rosepro-sync.ps1", $sy, (New-Object System.Text.UTF8Encoding($true)))
+    schtasks /Create /TN 'Rosepsy RosePro Sync' /TR "powershell.exe -NoProfile -ExecutionPolicy Bypass -File C:\rosepsy\scripts\rosepro-sync.ps1" /SC MINUTE /MO 5 /RU SYSTEM /F | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw ("ثبت schtasks همگام‌سازی رزپرو ناموفق بود (کد {0})" -f $LASTEXITCODE) }
+    Write-Ok 'وظیفهٔ زمان‌بندی‌شدهٔ «Rosepsy RosePro Sync» ثبت شد (هر ۵ دقیقه — گزارش: C:\rosepsy\logs\rosepro-sync\run.log)'
+}
+
 # ---------- بررسی سلامت نهایی + جمع‌بندی ----------
 function Invoke-HealthAndSummary {
     Write-Step 'بررسی سلامت نهایی'
@@ -1753,6 +1769,7 @@ function Invoke-Setup {
     Install-Caddy
     Install-BackupTask
     Install-JobsTask
+    Install-RoseProSyncTask
     Invoke-HealthAndSummary
     try { Stop-Transcript | Out-Null } catch {}
 }
