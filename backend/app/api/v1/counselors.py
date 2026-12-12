@@ -21,7 +21,7 @@ from app.models.user import Role, User, UserStatus
 from app.schemas.people import CounselorCreate, CounselorUpdate
 from app.services import counselor_import as ci
 from app.services.audit import record_audit
-from app.services.qualification import is_counselor_bookable
+from app.services.qualification import has_valid_credential, is_counselor_bookable
 
 router = APIRouter(prefix="/counselors", tags=["counselors"])
 
@@ -58,6 +58,20 @@ def _out(c: Counselor, db: Session) -> dict:
             CounselorCredential.verification_status == CredentialVerificationStatus.PENDING,
         )
     ) or 0
+    # فاز ۱۳۱ — شفافیت B05: علت دقیق غیرقابل‌رزرو بودن (قاعدهٔ services/qualification)
+    reasons: list[str] = []
+    if not bookable:
+        if c.status != "active":
+            reasons.append("وضعیت مشاور فعال نیست")
+        if not has_valid_credential(db, c.id):
+            reasons.append(
+                "هیچ مدرک تأییدشدهٔ معتبری ندارد"
+                + (f" — {pending_count} مدرک در انتظار تأیید" if pending_count else " (مدرکی ثبت یا تأیید نشده است)")
+            )
+        if not c.license_verified:
+            reasons.append("مجوز پایه تأیید نشده است")
+        elif c.license_expiry_date and c.license_expiry_date < date.today():
+            reasons.append("مجوز پایه منقضی شده است")
     return {
         "id": str(c.id),
         "counselor_code": c.counselor_code,
@@ -86,6 +100,8 @@ def _out(c: Counselor, db: Session) -> dict:
         "status": c.status,
         "has_account": c.user_id is not None,
         "bookable": bookable,
+        # فاز ۱۳۱ — شفافیت B05: علت دقیق غیرقابل‌رزرو بودن برای نمایش در پنل
+        "bookable_reasons": reasons,
         "approved_credentials": approved_count,
         "pending_credentials": pending_count,
     }
@@ -554,6 +570,10 @@ def update_counselor(counselor_id: uuid.UUID, payload: CounselorUpdate, db: Sess
         if f in data and data[f] is not None:
             setattr(c, f, data[f])
             changed.append(f)
+    # فاز ۱۳۱ — تأیید/رد مجوز پایه (B05): اهرم مستقیم فعال‌سازی رزرو در پنل
+    if "license_verified" in data and data["license_verified"] is not None:
+        c.license_verified = bool(data["license_verified"])
+        changed.append("license_verified")
     db.commit()
     record_audit(db, action="counselor.updated", actor_user_id=actor.id, entity_type="counselor", entity_id=str(c.id), detail={"changed": changed})
     return _out(c, db)

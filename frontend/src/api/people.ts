@@ -33,6 +33,8 @@ export interface Counselor {
   has_account: boolean;
   // فاز ۲۸ - B05: وضعیت صلاحیت برای فهرست قابل رزرو
   bookable?: boolean;
+  /** فاز ۱۳۱ — علت‌های غیرقابل‌رزرو بودن (B05) */
+  bookable_reasons?: string[];
   approved_credentials?: number;
   pending_credentials?: number;
   // فاز ۱۰۶ - COUN-04: روز باقی‌مانده تا انقضای مجوز پایه (null = بدون تاریخ)

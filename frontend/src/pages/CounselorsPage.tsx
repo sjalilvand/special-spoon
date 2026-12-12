@@ -17,6 +17,8 @@ import type { CounselorCredential } from "../api/catalog";
 import { uploadCounselorPhoto } from "../api/siteops";
 import JalaliDateField from "../components/JalaliDateField";
 import { TableToolbar } from "../components/TableToolbar";
+import { Tooltip } from "@mui/material";
+import { useNavigate } from "react-router-dom";
 import { formatJalali } from "../utils/jalali";
 
 const STATUS: Record<string, { label: string; color: "success" | "default" | "warning" }> = {
@@ -52,6 +54,8 @@ export default function CounselorsPage() {
   const [page, setPage] = useState(0);
   // فاز ۱۳۰ — تعداد سطرها: ۱۰/۲۰/۵۰/۱۰۰/۲۰۰ (پیش‌فرض ۱۰)
   const [rpp, setRpp] = useState<number>(10);
+  // فاز ۱۳۱ — مشاور هدف دیالوگ «فعال‌سازی رزرو»
+  const [bookableFor, setBookableFor] = useState<Counselor | null>(null);
   const [search, setSearch] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
@@ -187,9 +191,16 @@ export default function CounselorsPage() {
                   <TableCell><Chip label={st.label} color={st.color} size="small" /></TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={0.5} alignItems="center">
-                      <Chip size="small" variant="outlined"
-                        color={row.bookable ? "success" : "warning"}
-                        label={row.bookable ? "قابل رزرو" : "غیرقابل رزرو"} />
+                      {/* فاز ۱۳۱ — علت غیرقابل‌رزرو بودن در tooltip */}
+                      <Tooltip title={row.bookable
+                        ? "مشاور صلاحیت معتبر برای رزرو دارد"
+                        : `${(row.bookable_reasons ?? []).join("؛ ") || "صلاحیت معتبر برای رزرو ندارد"} — برای فعال‌سازی از دکمهٔ «فعال‌سازی رزرو» استفاده کنید`}>
+                        <span>
+                          <Chip size="small" variant="outlined"
+                            color={row.bookable ? "success" : "warning"}
+                            label={row.bookable ? "قابل رزرو" : "غیرقابل رزرو"} />
+                        </span>
+                      </Tooltip>
                       {(row.pending_credentials ?? 0) > 0 && (
                         <Chip size="small" color="info" label={`${row.pending_credentials} در انتظار`} />
                       )}
@@ -200,6 +211,12 @@ export default function CounselorsPage() {
                   </TableCell>
                   <TableCell>
                     <Stack direction="row" spacing={0.5}>
+                      {/* فاز ۱۳۱ — فعال‌سازی رزرو مشاور غیرقابل‌رزرو */}
+                      {!row.bookable && (
+                        <Button size="small" color="success" onClick={() => setBookableFor(row)}>
+                          فعال‌سازی رزرو
+                        </Button>
+                      )}
                       <Button size="small" onClick={() => setCredentialsFor(row)}>مدارک</Button>
                       <Button size="small" onClick={() => setContractsFor(row)}>قرارداد</Button>
                       <Button size="small" onClick={() => setPhotoFor(row)}>عکس</Button>
@@ -232,6 +249,10 @@ export default function CounselorsPage() {
       )}
       {photoFor && (
         <PhotoDialog counselor={photoFor} onClose={() => setPhotoFor(null)} onError={setError} />
+      )}
+      {/* فاز ۱۳۱ — فعال‌سازی رزرو (تأیید مجوز پایه B05) */}
+      {bookableFor && (
+        <BookableDialog counselor={bookableFor} onClose={() => setBookableFor(null)} onError={setError} />
       )}
     </Stack>
   );
@@ -707,6 +728,77 @@ function ContractsDialog({ counselor, onClose, onError }: {
         <Button onClick={onClose}>بستن</Button>
         <Button variant="contained" disabled={busy} onClick={submit}>
           {busy ? "در حال ثبت…" : "ثبت نسخهٔ جدید"}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
+/** فاز ۱۳۱ — فعال‌سازی رزرو مشاور غیرقابل‌رزرو (B05): تأیید مستقیم مجوز پایه
+ * یا ارجاع به «بازبینی صلاحیت» برای تأیید مدرک؛ علت‌ها از bookable_reasons. */
+function BookableDialog({ counselor, onClose, onError }: {
+  counselor: Counselor;
+  onClose: () => void;
+  onError: (m: string) => void;
+}) {
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const [expiry, setExpiry] = useState<string | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const reasons = counselor.bookable_reasons ?? [];
+
+  const submit = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await updateCounselor(counselor.id, {
+        license_verified: true,
+        ...(expiry ? { license_expiry_date: expiry } : {}),
+      });
+      await queryClient.invalidateQueries({ queryKey: ["counselors"] });
+      onClose();
+    } catch (e) {
+      const m = errDetail(e);
+      setError(m);
+      onError(m);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
+      <DialogTitle>فعال‌سازی رزرو — {counselor.first_name} {counselor.last_name}</DialogTitle>
+      <DialogContent>
+        {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>{error}</Alert>}
+        {reasons.length > 0 && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
+            <Typography variant="body2" fontWeight={700}>علت غیرقابل‌رزرو بودن:</Typography>
+            <ul style={{ margin: "6px 0 0", paddingRight: 18 }}>
+              {reasons.map((r) => <li key={r}><Typography variant="body2">{r}</Typography></li>)}
+            </ul>
+          </Alert>
+        )}
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+          با تأیید «مجوز پایه»، مشاور بلافاصله قابل رزرو می‌شود (اگر تاریخ انقضا خالی بماند،
+          مجوز بدون انقضا در نظر گرفته می‌شود). راه دیگر: تأیید حداقل یک مدرک معتبر در
+          «بازبینی صلاحیت» که مشاور را خودکار قابل رزرو می‌کند.
+        </Typography>
+        <Stack spacing={1.5}>
+          <JalaliDateField label="تاریخ انقضای مجوز پایه (اختیاری)" value={expiry} onChange={setExpiry} />
+          <Stack direction="row" spacing={1}>
+            <Button size="small" variant="outlined"
+              onClick={() => navigate("/verification-reviews")}>
+              بازبینی صلاحیت (تأیید مدرک)
+            </Button>
+          </Stack>
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose}>انصراف</Button>
+        <Button variant="contained" color="success" disabled={busy} onClick={submit}>
+          {busy ? "در حال ثبت…" : "تأیید مجوز پایه و فعال‌سازی رزرو"}
         </Button>
       </DialogActions>
     </Dialog>

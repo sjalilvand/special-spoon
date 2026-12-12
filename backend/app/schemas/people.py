@@ -14,6 +14,8 @@ class CounselorCreate(BaseModel):
     specialty: str | None = Field(default=None, max_length=100)
     license_number: str | None = Field(default=None, max_length=100)
     license_expiry_date: date | None = None
+    # فاز ۱۳۱ — تأیید/رد مجوز پایه (B05): اهرم فعال‌سازی رزرو در پنل
+    license_verified: bool | None = None
     work_mobile: str | None = Field(default=None, max_length=20)
     email: str | None = Field(default=None, max_length=255)
     service_location_id: uuid.UUID | None = None
