@@ -1,34 +1,50 @@
 // فاز ۱۲۰ - نتیجهٔ بازگشت از درگاه پرداخت آزمون‌ها
 // callback درگاه به /tests/pay/result?state=...&order=<uuid> برمی‌گردد
+// فاز ۱۲۰ سبد — سفارش چندآزمونی: فهرست آزمون‌ها + حذف خودکار از سبد پس از موفقیت
 import { Alert, Button, Container, Paper, Stack, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import { applySeo } from "../seo";
-import { getToken } from "../academy";
+import { getToken, removeTestItems } from "../academy";
 import { fetchPurchaseStatus } from "../tests";
 
 const fa = (n: number) => n.toLocaleString("fa-IR");
+
+interface PayOrder {
+  status: string;
+  payable_amount: number;
+  test_slug: string | null;
+  test_title: string | null;
+  tests: { id: string; slug: string; title: string }[];
+}
 
 export default function TestsPayResultPage() {
   const [params] = useSearchParams();
   const state = params.get("state") ?? "";
   const orderId = params.get("order") ?? "";
-  const [order, setOrder] = useState<{ status: string; payable_amount: number; test_slug: string | null; test_title: string | null } | null>(null);
+  const [order, setOrder] = useState<PayOrder | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     window.scrollTo(0, 0);
     applySeo({ title: "نتیجهٔ پرداخت | آزمون‌های رز دکتر", path: "/tests/pay/result", noindex: true });
     if (orderId && getToken()) {
-      fetchPurchaseStatus(orderId).then(setOrder).catch(() => setError("دریافت وضعیت سفارش ناموفق بود؛ وارد همان حسابی شوید که خرید را انجام داده است."));
+      fetchPurchaseStatus(orderId)
+        .then((o) => {
+          setOrder(o);
+          // آزمون‌های پرداخت‌شده از سبد خرید حذف می‌شوند
+          if (o.status === "paid" && o.tests?.length) removeTestItems(o.tests.map((t) => t.id));
+        })
+        .catch(() => setError("دریافت وضعیت سفارش ناموفق بود؛ وارد همان حسابی شوید که خرید را انجام داده است."));
     } else if (!getToken()) {
       setError("برای مشاهدهٔ وضعیت خرید، با همان حساب وارد شوید که پرداخت را انجام داده است.");
     }
   }, [orderId]);
 
   const ok = state === "success" && order?.status === "paid";
+  const tests = order?.tests ?? [];
 
   return (
     <>
@@ -41,7 +57,8 @@ export default function TestsPayResultPage() {
           </Typography>
           {order && (
             <Typography color="text.secondary" sx={{ mb: 1 }}>
-              {order.test_title ? `آزمون «${order.test_title}» — ` : ""}
+              {tests.length === 1 && tests[0].title ? `آزمون «${tests[0].title}» — ` : ""}
+              {tests.length > 1 ? `${fa(tests.length)} آزمون — ` : ""}
               مبلغ: {fa(order.payable_amount)} ریال — وضعیت: {order.status === "paid" ? "پرداخت‌شده" : order.status === "pending" ? "در انتظار پرداخت" : order.status}
             </Typography>
           )}
@@ -51,10 +68,25 @@ export default function TestsPayResultPage() {
               اگر مبلغ از حساب شما کسر شده اما سفارش پرداخت‌شده ثبت نشده، معمولاً تا ۷۲ ساعت به‌صورت خودکار به کارت شما بازمی‌گردد. در صورت نیاز با پشتیبانی تماس بگیرید.
             </Typography>
           )}
+          {ok && tests.length > 1 && (
+            <Paper variant="outlined" sx={{ mt: 2, p: 1.5, textAlign: "right" }}>
+              <Typography variant="caption" color="text.secondary" display="block" mb={0.5}>
+                آزمون‌های فعال‌شده در این خرید:
+              </Typography>
+              {tests.map((t) => (
+                <Typography key={t.id} variant="body2" fontWeight={700}>• {t.title}</Typography>
+              ))}
+            </Paper>
+          )}
           <Stack direction={{ xs: "column", sm: "row" }} spacing={1.5} sx={{ mt: 3, justifyContent: "center" }}>
-            {ok && order?.test_slug && (
-              <Button variant="contained" size="large" href={`/tests/run/${order.test_slug}`}>
+            {ok && tests.length === 1 && (
+              <Button variant="contained" size="large" href={`/tests/run/${tests[0].slug}`}>
                 شروع آزمون
+              </Button>
+            )}
+            {ok && tests.length > 1 && (
+              <Button variant="contained" size="large" href="/tests/results">
+                کارنامه‌های من / شروع آزمون‌ها
               </Button>
             )}
             <Button variant="outlined" href="/tests">فروشگاه آزمون‌ها</Button>

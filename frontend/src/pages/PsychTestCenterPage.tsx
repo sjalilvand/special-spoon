@@ -374,6 +374,13 @@ function AdminTestsTab({ tests, canManage, canReview }: {
         چرخه ابزار: پیش‌نویس → ارسال برای بازبینی → تأیید/رد ناظر علمی (D08). ویرایش ابزار منتشرشده
         آن را به پیش‌نویس برمی‌گرداند و باید دوباره تأیید شود.
       </Alert>
+      {/* فاز ۱۲۰ — راهنمای قیمت‌گذاری فروش در سایت عمومی */}
+      <Alert severity="warning" variant="outlined">
+        تعیین/تغییر مبلغ فروش هر آزمون در سایت عمومی: دکمهٔ <b>«فرم‌ساز گرافیکی»</b> روی همان ردیف → کارت
+        <b> «💰 قیمت‌گذاری فروش این آزمون در سایت عمومی»</b> (واحد ریال، صفر = رایگان، تخفیف درصدی).
+        آزمون‌های رایگان مستقیم اجرا می‌شوند؛ آزمون‌های پولی فقط پس از پرداخت زرین‌پال، و فهرست خریدها در
+        سفارش‌ها (kind=psych_test) ثبت می‌شود.
+      </Alert>
       <Box display="flex" justifyContent="flex-end">
         <Button variant="contained" onClick={() => setCreateOpen(true)}>ابزار جدید</Button>
       </Box>
@@ -392,6 +399,16 @@ function AdminTestsTab({ tests, canManage, canReview }: {
             {stChip(t.status)}
             <Chip size="small" variant="outlined" label={`${(t.question_count ?? 0).toLocaleString("fa-IR")} سؤال`} />
             <Chip size="small" variant="outlined" label={`${(t.attempt_count ?? 0).toLocaleString("fa-IR")} اجرا`} />
+            {/* فاز ۱۲۰ — وضعیت فروش در سایت عمومی: قیمت نهایی با احتساب تخفیف */}
+            {(() => {
+              const pr = t.price_amount ?? 0;
+              const dp = Math.min(100, Math.max(0, t.discount_percent ?? 0));
+              const pay = Math.floor((pr * (100 - dp)) / 100);
+              return pay === 0
+                ? <Chip size="small" color="success" variant="outlined" label="فروش در سایت: رایگان" />
+                : <Chip size="small" color="warning" variant="outlined"
+                    label={`فروش در سایت: ${pay.toLocaleString("fa-IR")} ریال${dp > 0 ? ` (${dp.toLocaleString("fa-IR")}٪ تخفیف)` : ""}`} />;
+            })()}
             {t.review_note && (
               <Typography variant="caption" color="text.secondary">یادداشت ناظر: {t.review_note}</Typography>
             )}

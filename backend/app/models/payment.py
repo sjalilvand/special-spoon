@@ -145,6 +145,37 @@ class Order(Base):
     )
 
 
+class PsychOrderItem(Base):
+    """فاز ۱۲۰ — ردیف سفارش سبد آزمون: یک سفارش kind='psych_test' می‌تواند
+    چند آزمون داشته باشد (پرداخت واحد درگاه، الگوی AcademyOrderItem).
+    قیمت snapshot لحظه checkout است (B07: قیمت گذشته تغییر نمی‌کند).
+    entitlement آزمون: سفارش PAID با psych_test_id تکی، یا ردیف این جدول
+    متصل به سفارش PAID."""
+
+    __tablename__ = "psych_order_items"
+    __table_args__ = (
+        CheckConstraint("price_amount >= 0", name="ck_psych_order_items_price_nonneg"),
+        CheckConstraint("payable_amount >= 0", name="ck_psych_order_items_payable_nonneg"),
+        Index("ix_psych_order_items_order", "order_id"),
+        Index("ix_psych_order_items_test", "psych_test_id"),
+        UniqueConstraint("order_id", "psych_test_id", name="uq_psych_order_item"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    order_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("orders.id", ondelete="RESTRICT"), nullable=False
+    )
+    psych_test_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("psych_tests.id", ondelete="RESTRICT"), nullable=False
+    )
+    title: Mapped[str] = mapped_column(String(300))
+    price_amount: Mapped[int] = mapped_column(Numeric(16, 2))
+    discount_amount: Mapped[int] = mapped_column(Numeric(16, 2), default=0)
+    payable_amount: Mapped[int] = mapped_column(Numeric(16, 2))
+    currency: Mapped[str] = mapped_column(String(3), default="IRR")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Payment(Base):
     """B10 - تلاش پرداخت در درگاه؛ تأیید قطعی سمت سرور و callback تکراری بی‌اثر.
 

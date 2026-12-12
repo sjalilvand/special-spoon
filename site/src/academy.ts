@@ -156,27 +156,67 @@ export async function fetchAcademyCourse(slug: string): Promise<AcademyCourseDet
 }
 
 // ---------------------------------------------------------------- سبد خرید
-export function getCart(): string[] {
+// فاز ۱۲۰ — آیتم سبد دو نوع دارد: دورهٔ آکادمی و آزمون روان‌شناسی سایت عمومی.
+// قالب قدیمی (string[] از id دوره) هم پذیرفته می‌شود (سازگاری سبد قبلی کاربر).
+export interface CartItem {
+  kind: "course" | "psych_test";
+  id: string;
+  slug?: string;
+  title?: string;
+  payable?: number;
+}
+
+export function getCart(): CartItem[] {
   try {
     const raw = localStorage.getItem(CART_KEY);
-    const arr = raw ? (JSON.parse(raw) as string[]) : [];
-    return Array.isArray(arr) ? arr.filter((x) => typeof x === "string") : [];
+    const arr = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(arr)) return [];
+    return arr
+      .map((x): CartItem | null => {
+        if (typeof x === "string") return { kind: "course", id: x }; // سبد قدیمی
+        if (x && typeof x === "object" && typeof x.id === "string") {
+          return { kind: x.kind === "psych_test" ? "psych_test" : "course", id: x.id,
+                   slug: typeof x.slug === "string" ? x.slug : undefined,
+                   title: typeof x.title === "string" ? x.title : undefined,
+                   payable: typeof x.payable === "number" ? x.payable : undefined };
+        }
+        return null;
+      })
+      .filter((x): x is CartItem => x !== null);
   } catch {
     return [];
   }
 }
 
+const setCartItems = (items: CartItem[]): void => {
+  localStorage.setItem(CART_KEY, JSON.stringify(items));
+  window.dispatchEvent(new CustomEvent(CART_EVENT));
+};
+
 export function addToCart(courseId: string): void {
   const cur = getCart();
-  if (!cur.includes(courseId)) {
-    localStorage.setItem(CART_KEY, JSON.stringify([...cur, courseId]));
-    window.dispatchEvent(new CustomEvent(CART_EVENT));
+  if (!cur.some((x) => x.kind === "course" && x.id === courseId)) {
+    setCartItems([...cur, { kind: "course", id: courseId }]);
   }
 }
 
-export function removeFromCart(courseId: string): void {
-  localStorage.setItem(CART_KEY, JSON.stringify(getCart().filter((id) => id !== courseId)));
-  window.dispatchEvent(new CustomEvent(CART_EVENT));
+/** فاز ۱۲۰ — افزودن آزمون پولی به سبد (snapshot قیمت لحظهٔ افزودن فقط برای نمایش) */
+export function addTestToCart(test: { id: string; slug: string; title: string; payable_amount: number }): void {
+  const cur = getCart();
+  if (!cur.some((x) => x.kind === "psych_test" && x.id === test.id)) {
+    setCartItems([...cur, { kind: "psych_test", id: test.id, slug: test.slug,
+                            title: test.title, payable: test.payable_amount }]);
+  }
+}
+
+export function removeFromCart(itemId: string): void {
+  setCartItems(getCart().filter((x) => x.id !== itemId));
+}
+
+/** فاز ۱۲۰ — حذف آزمون‌های پرداخت‌شده از سبد (در صفحهٔ نتیجهٔ درگاه) */
+export function removeTestItems(ids: string[]): void {
+  const idsSet = new Set(ids);
+  setCartItems(getCart().filter((x) => !(x.kind === "psych_test" && idsSet.has(x.id))));
 }
 
 export function clearCart(): void {
@@ -186,6 +226,24 @@ export function clearCart(): void {
 
 export function cartCount(): number {
   return getCart().length;
+}
+
+/** فاز ۱۲۰ — checkout سبد آزمون‌ها: چند آزمون پولی، یک سفارش، یک پرداخت */
+export interface PsychCheckoutResult {
+  order: { id: string; order_number: string; payable_amount: number } | null;
+  skippable: { id: string; slug: string; title: string; reason: "free" | "owned" }[];
+  redirect_url: string | null;
+  gateway: string;
+}
+
+export async function checkoutPsychTests(testIds: string[]): Promise<PsychCheckoutResult> {
+  const r = await fetch("/api/v1/public/psych-tests/checkout", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", ...authHeaders() },
+    body: JSON.stringify({ test_ids: testIds }),
+  });
+  if (!r.ok) await detail(r, "خطا در ثبت سفارش آزمون‌ها");
+  return r.json();
 }
 
 // ---------------------------------------------------------------- پرداخت

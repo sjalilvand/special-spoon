@@ -294,16 +294,28 @@ def _pricing_out(t: PsychTest) -> dict:
     }
 
 
-def _psych_paid_order(db: Session, test_id, user_id) -> "Order | None":  # noqa: F821
-    from app.models.payment import Order
+def _psych_owned(db: Session, test_id, user_id) -> bool:
+    """فاز ۱۲۰ — entitlement آزمون: سفارش تکی PAID (psych_test_id) یا
+    ردیف سبد چندآزمونی (psych_order_items) متصل به سفارش PAID همان کاربر."""
+    from app.models.payment import Order, PsychOrderItem
 
-    return db.scalars(
+    if db.scalars(
         select(Order).where(
             Order.psych_test_id == test_id,
             Order.owner_user_id == user_id,
             Order.status == "paid",
         )
-    ).first()
+    ).first() is not None:
+        return True
+    return db.scalars(
+        select(PsychOrderItem.id)
+        .join(Order, Order.id == PsychOrderItem.order_id)
+        .where(
+            PsychOrderItem.psych_test_id == test_id,
+            Order.owner_user_id == user_id,
+            Order.status == "paid",
+        )
+    ).first() is not None
 
 
 # ---------------------------------------------------------------- admin
@@ -954,7 +966,7 @@ def public_test_access(
     out = _pricing_out(t)
     out["purchased"] = False
     if actor is not None:
-        out["purchased"] = _psych_paid_order(db, t.id, actor.id) is not None
+        out["purchased"] = _psych_owned(db, t.id, actor.id)
         out["attempt_count"] = int(
             db.scalar(
                 select(func.count()).select_from(PsychAttempt).where(
@@ -972,23 +984,33 @@ def public_purchase_status(
     db: Session = Depends(get_db),
     actor: User = Depends(get_current_user),
 ) -> dict:
-    """فاز ۱۲۰ — وضعیت سفارش خرید آزمون برای صفحهٔ بازگشت از درگاه (مالک سفارش)."""
-    from app.models.payment import Order
+    """فاز ۱۲۰ — وضعیت سفارش خرید آزمون برای صفحهٔ بازگشت از درگاه (مالک سفارش).
+    سبد چندآزمونی: فهرست آزمون‌ها از ردیف‌های psych_order_items."""
+    from app.models.payment import Order, PsychOrderItem
 
     o = db.get(Order, order_id)
     if o is None or o.owner_user_id != actor.id or o.kind != "psych_test":
         raise HTTPException(status_code=404, detail="سفارش یافت نشد")
     slug = None
+    items: list[dict] = []
     if o.psych_test_id is not None:
         t = db.get(PsychTest, o.psych_test_id)
-        slug = t.slug if t else None
+        if t is not None:
+            slug = t.slug
+            items.append({"id": str(t.id), "slug": t.slug, "title": t.title})
+    else:
+        for it in db.scalars(select(PsychOrderItem).where(PsychOrderItem.order_id == o.id)).all():
+            t = db.get(PsychTest, it.psych_test_id)
+            if t is not None:
+                items.append({"id": str(t.id), "slug": t.slug, "title": t.title})
     return {
         "order_id": str(o.id),
         "order_number": o.order_number,
         "status": o.status,
         "payable_amount": float(o.payable_amount or 0),
         "test_slug": slug,
-        "test_title": (t.title if (o.psych_test_id is not None and (t := db.get(PsychTest, o.psych_test_id))) else None),
+        "test_title": (items[0]["title"] if items else None),
+        "tests": items,
     }
 
 
@@ -1016,7 +1038,7 @@ def public_test_purchase(
     pricing = _pricing_out(t)
     if pricing["is_free"]:
         raise HTTPException(status_code=422, detail="این آزمون رایگان است و نیازی به خرید ندارد")
-    if _psych_paid_order(db, t.id, actor.id) is not None:
+    if _psych_owned(db, t.id, actor.id):
         raise HTTPException(status_code=409, detail="دسترسی این آزمون قبلاً خریداری شده است")
     pending = db.scalars(
         select(Order).where(
@@ -1061,6 +1083,132 @@ def public_test_purchase(
             "status": order.status,
             "kind": order.kind,
         },
+        "redirect_url": result.redirect_url,
+        "gateway": result.payment.gateway,
+    }
+
+
+class PsychCheckoutCreate(BaseModel):
+    test_ids: list[uuid.UUID] = Field(default_factory=list)
+
+
+@router.post("/public/psych-tests/checkout", status_code=201)
+def public_tests_checkout(
+    payload: PsychCheckoutCreate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    """فاز ۱۲۰ — checkout سبد آزمون‌ها: چند آزمون پولی، یک سفارش، یک پرداخت.
+
+    - آزمون رایگان یا قبلاً خریداری‌شده کنار گذاشته می‌شود (skippable).
+    - تک‌آزمونی → سفارش با psych_test_id (سازگار با جریان مستقیم قبلی)؛
+      چندآزمونی → سفارش psych_test با psych_test_id خالی + ردیف‌های
+      psych_order_items (snapshot قیمت لحظه checkout — B07).
+    خروجی: redirect_url درگاه (زرین‌پال/سندباکس) + فهرست کنارگذاشته‌ها.
+    """
+    from app.models.payment import Order, PsychOrderItem
+    from app.services.audit import record_audit
+
+    seen: set = set()
+    ids = [i for i in payload.test_ids if not (i in seen or seen.add(i))]
+    if not ids:
+        raise HTTPException(status_code=422, detail="سبد خالی است")
+
+    payable_tests: list[tuple[PsychTest, dict]] = []
+    skippable: list[dict] = []
+    for tid in ids:
+        t = db.get(PsychTest, tid)
+        if t is None or t.status != PsychStatus.PUBLISHED:
+            raise HTTPException(status_code=404, detail="یکی از آزمون‌ها یافت نشد یا منتشر نشده است")
+        pricing = _pricing_out(t)
+        if pricing["is_free"]:
+            skippable.append({"id": str(t.id), "slug": t.slug, "title": t.title, "reason": "free"})
+            continue
+        if _psych_owned(db, t.id, actor.id):
+            skippable.append({"id": str(t.id), "slug": t.slug, "title": t.title, "reason": "owned"})
+            continue
+        payable_tests.append((t, pricing))
+
+    if not payable_tests:
+        return {"order": None, "skippable": skippable, "redirect_url": None}
+
+    total_price = sum(pr["price_amount"] for _t, pr in payable_tests)
+    total_payable = sum(pr["payable_amount"] for _t, pr in payable_tests)
+    if len(payable_tests) == 1:
+        # تک‌آزمونی — همان الگوی purchase مستقیم؛ سفارش pending همان آزمون reuse می‌شود
+        t, pr = payable_tests[0]
+        pending = db.scalars(
+            select(Order).where(
+                Order.psych_test_id == t.id,
+                Order.owner_user_id == actor.id,
+                Order.status == "pending",
+            )
+        ).first()
+        if pending is None:
+            order = Order(
+                order_number=pay_service.generate_order_number(db),
+                owner_user_id=actor.id,
+                title=f"خرید آزمون «{t.title}»"[:300],
+                amount=pr["price_amount"],
+                currency="IRR",
+                discount_amount=pr["price_amount"] - pr["payable_amount"],
+                payable_amount=pr["payable_amount"],
+                status="pending",
+                kind="psych_test",
+                psych_test_id=t.id,
+                created_by=actor.id,
+            )
+            db.add(order)
+            db.flush()
+        else:
+            order = pending
+    else:
+        order = Order(
+            order_number=pay_service.generate_order_number(db),
+            owner_user_id=actor.id,
+            title=f"خرید {len(payable_tests)} آزمون روان‌شناسی"[:300],
+            amount=total_price,
+            currency="IRR",
+            discount_amount=total_price - total_payable,
+            payable_amount=total_payable,
+            status="pending",
+            kind="psych_test",
+            psych_test_id=None,
+            created_by=actor.id,
+        )
+        db.add(order)
+        db.flush()
+        for t, pr in payable_tests:
+            db.add(PsychOrderItem(
+                order_id=order.id,
+                psych_test_id=t.id,
+                title=t.title[:300],
+                price_amount=pr["price_amount"],
+                discount_amount=pr["price_amount"] - pr["payable_amount"],
+                payable_amount=pr["payable_amount"],
+                currency="IRR",
+            ))
+    try:
+        result = pay_service.initiate_payment(db, order, None)
+    except pay_service.GatewayError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    db.commit()
+    record_audit(db, action="psych_test.checkout_started", actor_user_id=actor.id,
+                 entity_type="psych_test", entity_id=str(payable_tests[0][0].id),
+                 detail={"order_id": str(order.id),
+                         "tests": [str(t.id) for t, _ in payable_tests],
+                         "payable": total_payable})
+    return {
+        "order": {
+            "id": str(order.id),
+            "order_number": order.order_number,
+            "amount": float(order.amount),
+            "discount_amount": float(order.discount_amount or 0),
+            "payable_amount": float(order.payable_amount),
+            "status": order.status,
+            "kind": order.kind,
+        },
+        "skippable": skippable,
         "redirect_url": result.redirect_url,
         "gateway": result.payment.gateway,
     }
@@ -1174,7 +1322,7 @@ def take_test(
         raise HTTPException(status_code=404, detail="ابزار منتشرنشده است")
     # فاز ۱۲۰ — گیت فروش: آزمون پولی فقط برای خریدار (سفارش PAID) یا رایگان
     pricing = _pricing_out(t)
-    if not pricing["is_free"] and _psych_paid_order(db, t.id, actor.id) is None:
+    if not pricing["is_free"] and not _psych_owned(db, t.id, actor.id):
         raise HTTPException(
             status_code=403,
             detail="این آزمون پولی است و پرداخت آن ثبت نشده؛ لطفاً ابتدا آزمون را خریداری کنید",

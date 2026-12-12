@@ -1,12 +1,13 @@
 // فاز ۱۲۰ - فروشگاه آزمون‌های روان‌شناسی رز دکتر (سایت عمومی)
-import { Box, Button, Chip, Container, Paper, Stack, Typography, CircularProgress, Alert } from "@mui/material";
+// فاز ۱۲۰ سبد — آزمون پولی: «افزودن به سبد خرید» (پرداخت گروهی) + «خرید مستقیم»
+import { Box, Button, Chip, Container, Paper, Snackbar, Stack, Typography, CircularProgress, Alert } from "@mui/material";
 import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate } from "react-router-dom";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
 import AcademyAuthDialog from "../components/AcademyAuthDialog";
 import { applySeo } from "../seo";
-import { getStoredUser, getToken } from "../academy";
+import { CART_EVENT, addTestToCart, cartCount, getStoredUser, getToken } from "../academy";
 import { fetchPublicTests, purchaseTest, type PublicTest } from "../tests";
 
 const fa = (n: number) => n.toLocaleString("fa-IR");
@@ -38,11 +39,16 @@ export default function TestsPage() {
   const [authOpen, setAuthOpen] = useState(false);
   const [pendingSlug, setPendingSlug] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [cart, setCart] = useState(cartCount());
+  const [snack, setSnack] = useState(false);
 
   useEffect(() => {
     window.scrollTo(0, 0);
     applySeo({ title: "آزمون‌های روان‌شناسی | رز دکتر", path: "/tests" });
     fetchPublicTests().then(setTests).catch(() => setError("دریافت فهرست آزمون‌ها ناموفق بود؛ بعداً تلاش کنید."));
+    const onCart = () => setCart(cartCount());
+    window.addEventListener(CART_EVENT, onCart);
+    return () => window.removeEventListener(CART_EVENT, onCart);
   }, []);
 
   const shown = useMemo(() => (tests ?? []).filter((t) => cat === "all" || CAT_OF[t.slug] === cat), [tests, cat]);
@@ -89,8 +95,21 @@ export default function TestsPage() {
           🧠 آزمون‌های استاندارد روان‌شناسی
         </Typography>
         <Typography color="text.secondary" sx={{ mb: 3 }}>
-          ۱۴ ابزار استاندارد سنجش افسردگی، اضطراب، شخصیت، هوش و رابطه زناشویی — با کارنامه تحلیلی و تفسیر کامل. برای آزمون‌های پولی، پس از پرداخت آنلاین از طریق درگاه امن، بلافاصله می‌توانید آزمون را بدهید و نتیجه را ببینید.
+          ۱۴ ابزار استاندارد سنجش افسردگی، اضطراب، شخصیت، هوش و رابطه زناشویی — با کارنامه تحلیلی و تفسیر کامل. آزمون‌های پولی را می‌توانید به سبد خرید اضافه کنید و همه را با «یک» پرداخت فعال کنید؛ یا همان‌جا مستقیم بخرید.
         </Typography>
+
+        {cart > 0 && (
+          <Paper elevation={0} sx={{ mb: 2, px: 2.5, py: 1.5, borderRadius: 2, bgcolor: "secondary.main", color: "#fff",
+            display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 1 }}>
+            <Typography variant="body2" fontWeight={700}>
+              🛒 {fa(cart)} مورد در سبد خرید شما
+            </Typography>
+            <Button size="small" component={RouterLink} to="/academy/cart" variant="contained"
+              sx={{ bgcolor: "#fff", color: "secondary.main", fontWeight: 700 }}>
+              مشاهده سبد و پرداخت
+            </Button>
+          </Paper>
+        )}
 
         <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mb: 3 }}>
           {CATS.map((c) => (
@@ -126,14 +145,34 @@ export default function TestsPage() {
                 {t.estimated_minutes ? <Chip size="small" variant="outlined" label={`~${fa(t.estimated_minutes)} دقیقه`} /> : null}
                 {priceChip(t)}
               </Stack>
-              <Button
-                fullWidth variant="contained" size="large"
-                disabled={busy === t.slug}
-                onClick={() => start(t)}
-                sx={{ borderRadius: 2, fontWeight: 700 }}
-              >
-                {t.is_free ? "شروع آزمون" : busy === t.slug ? "در حال اتصال به درگاه…" : "خرید و شروع آزمون"}
-              </Button>
+              <Stack spacing={0.75}>
+                {t.is_free ? (
+                  <Button
+                    fullWidth variant="contained" size="large"
+                    onClick={() => start(t)}
+                    sx={{ borderRadius: 2, fontWeight: 700 }}
+                  >
+                    شروع آزمون
+                  </Button>
+                ) : (
+                  <>
+                    <Button
+                      fullWidth variant="contained" size="large" color="secondary"
+                      onClick={() => { addTestToCart(t); setSnack(true); }}
+                      sx={{ borderRadius: 2, fontWeight: 700 }}
+                    >
+                      🛒 افزودن به سبد خرید
+                    </Button>
+                    <Button
+                      fullWidth size="small" disabled={busy === t.slug}
+                      onClick={() => start(t)}
+                      sx={{ borderRadius: 2 }}
+                    >
+                      {busy === t.slug ? "در حال اتصال به درگاه…" : "خرید مستقیم و شروع فوری"}
+                    </Button>
+                  </>
+                )}
+              </Stack>
             </Paper>
           ))}
         </Box>
@@ -151,6 +190,17 @@ export default function TestsPage() {
         </Paper>
       </Container>
 
+      <Snackbar
+        open={snack}
+        autoHideDuration={6000}
+        onClose={() => setSnack(false)}
+        message="آزمون به سبد خرید اضافه شد ✓"
+        action={
+          <Button color="inherit" size="small" component={RouterLink} to="/academy/cart" onClick={() => setSnack(false)}>
+            مشاهده سبد
+          </Button>
+        }
+      />
       <AcademyAuthDialog
         open={authOpen}
         onClose={() => setAuthOpen(false)}

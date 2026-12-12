@@ -109,6 +109,7 @@ export async function purchaseTest(slug: string): Promise<{ order: { id: string;
 
 export async function fetchPurchaseStatus(orderId: string): Promise<{
   order_id: string; status: string; payable_amount: number; test_slug: string | null; test_title: string | null;
+  tests: { id: string; slug: string; title: string }[];
 }> {
   const r = await fetch(`/api/v1/public/psych-purchase/${orderId}`, {
     cache: "no-store", headers: { ...authHeaders() },
