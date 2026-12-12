@@ -1,27 +1,22 @@
-// فاز ۶۶ - نقشهٔ کلینیک‌های شرکت رز
-//
-// نقشهٔ Leaflet (کاشی OpenStreetMap) با نشانگر هر کلینیک استانی؛ با کلیک روی
-// هر نشانگر، کارتِ کامل مشخصات کلینیک (نشانی، کدپستی، تلفن، مدیر، مسئول
-// اجرایی، ساعات کاری و لینک مسیریابی نشان) به‌همراه فهرست مشاورانِ همان
-// کلینیک نمایش داده می‌شود. انتخاب از فهرست استانی هم همان کار را می‌کند.
-import "leaflet/dist/leaflet.css";
+﻿import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import {
-  Box, Chip, CircularProgress, Container, Divider, Grid, Link, Paper,
-  Stack, Typography, Button,
+  Box, Button, Chip, CircularProgress, Container, Link, Paper,
+  Stack, Typography,
 } from "@mui/material";
+import { Link as RouterLink } from "react-router-dom";
 import { useI18n } from "../i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { applySeo } from "../seo";
 import Header from "../components/Header";
 import Footer from "../components/Footer";
-import { fetchClinicsMap } from "../api";
-import type { MapClinic } from "../api";
+import CounselorProfileCard, { counselorPhoto } from "../components/CounselorProfileCard";
+import { fetchClinicsMap, fetchPublicCounselors } from "../api";
+import type { MapClinic, PublicCounselor } from "../api";
 import { clinics } from "../content/clinics";
 
-const faNum = (n: number) => n.toLocaleString("fa-IR");
+const faNum = (n: number | string) => Number(n).toLocaleString("fa-IR");
 
-/** عنوان کارت/تولتیپ از قالب ویرایش‌پذیر — {province} جایگزین می‌شود */
 function clinicTitle(province: string | null): string {
   const p = province || "—";
   return (clinics.cardTitleTemplate || "کلینیک رز — استان {province}").replace("{province}", p);
@@ -31,232 +26,324 @@ function pinIcon(count: number) {
   return L.divIcon({
     className: "rose-pin",
     html:
-      `<div style="position:relative;width:34px;height:46px;transform:translate(-3px,-40px);">` +
-      `<svg width="34" height="46" viewBox="0 0 34 46" xmlns="http://www.w3.org/2000/svg">` +
-      `<path d="M17 1C8.2 1 1 8.1 1 16.8 1 28.6 17 45 17 45s16-16.4 16-28.2C33 8.1 25.8 1 17 1z" fill="#BE185D" stroke="#fff" stroke-width="2"/>` +
+      `<div style="position:relative;width:32px;height:42px;transform:translate(-3px,-36px);">` +
+      `<svg width="32" height="42" viewBox="0 0 34 46" xmlns="http://www.w3.org/2000/svg">` +
+      `<path d="M17 1C8.2 1 1 8.1 1 16.8 1 28.6 17 45 17 45s16-16.4 16-28.2C33 8.1 25.8 1 17 1z" fill="#C83E5B" stroke="#fff" stroke-width="2"/>` +
       `</svg>` +
-      `<span style="position:absolute;top:6px;left:0;right:0;text-align:center;color:#fff;font-size:12px;font-weight:700;font-family:Vazirmatn,sans-serif;">${faNum(count)}</span>` +
+      `<span style="position:absolute;top:5px;left:0;right:0;text-align:center;color:#fff;font-size:11px;font-weight:800;font-family:Vazirmatn,sans-serif;">${faNum(count)}</span>` +
       `</div>`,
-    iconSize: [34, 46],
-    iconAnchor: [14, 44],
-    popupAnchor: [0, -40],
+    iconSize: [32, 42],
+    iconAnchor: [14, 40],
+    popupAnchor: [0, -38],
   });
 }
 
-function ClinicCard({ c }: { c: MapClinic }) {
-  const { t } = useI18n();
-  const Row = ({ icon, label, value, href }: { icon: string; label: string; value: string | null; href?: string | null }) =>
-    value ? (
-      <Stack direction="row" spacing={1} alignItems="flex-start" sx={{ py: 0.4 }}>
-        <Box component="span" sx={{ fontSize: 15, lineHeight: 1.5 }}>{icon}</Box>
-        <Typography variant="body2" sx={{ lineHeight: 1.9 }}>
-          <b>{label}: </b>
-          {href ? <Link href={href} sx={{ fontWeight: 600, direction: "ltr", unicodeBidi: "isolate" }}>{value}</Link> : value}
-        </Typography>
-      </Stack>
-    ) : null;
-
+function Stars({ value, size = 13 }: { value: number | null; size?: number }) {
+  const v = value ?? 0;
   return (
-    <Paper elevation={3} sx={{ p: { xs: 2, md: 2.5 }, borderRadius: 3, border: "1px solid #f3dce2" }}>
-      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
-        <Typography variant="h6" fontWeight={800} color="primary">
-          {clinicTitle(c.province || c.city)}
-        </Typography>
-        <Chip size="small" color="primary" label={`${faNum(c.counselor_count)} ${t("مشاور")}`} />
-      </Stack>
-
-      <Box sx={{ mt: 1 }}>
-        <Row icon="🏥" label={t("نشانی")} value={c.address} />
-        <Row icon="📮" label={t("کدپستی")} value={c.postal_code} />
-        <Row icon="☎️" label={t("شماره کلینیک")} value={c.phone} href={c.phone ? `tel:${c.phone}` : null} />
-        <Row icon="👤" label={t("مدیر کلینیک")} value={c.manager_name ? `${c.manager_name}${c.manager_phone ? ` — ${c.manager_phone}` : ""}` : null}
-          href={c.manager_phone ? `tel:${c.manager_phone}` : null} />
-        <Row icon="📋" label={t("مسئول اجرایی")} value={c.exec_name ? `${c.exec_name}${c.exec_phone ? ` — ${c.exec_phone}` : ""}` : null}
-          href={c.exec_phone ? `tel:${c.exec_phone}` : null} />
-        <Row icon="🕗" label={t("ساعات کاری")} value={c.working_hours} />
-        {c.map_url && (
-          <Stack direction="row" spacing={1} alignItems="center" sx={{ py: 0.4 }}>
-            <Box component="span" sx={{ fontSize: 15 }}>📍</Box>
-            <Link href={c.map_url} target="_blank" rel="noopener" sx={{ fontWeight: 700 }}>
-              {t("مسیریابی در نشان")}
-            </Link>
-          </Stack>
-        )}
-      </Box>
-
-      <Divider sx={{ my: 1.5 }} />
-      <Typography variant="subtitle1" fontWeight={800} sx={{ mb: 0.5 }}>
-        {clinics.counselorsTitle} ({faNum(c.counselor_count)})
-      </Typography>
-      {/* فاز ۶۷: موبایل و رتبه از نمایش عمومی حذف شد (کسی نباید ببیند)؛
-          برای مشاوران واجد شرط رزرو، دکمهٔ «رزرو نوبت» نمایش داده می‌شود. */}
-      {c.counselors.length === 0 ? (
-        <Typography variant="body2" color="text.secondary">{clinics.counselorsEmpty}</Typography>
-      ) : (
-        <Stack spacing={0.8} sx={{ mt: 1 }}>
-          {c.counselors.map((x, i) => (
-            <Stack key={i} direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={0.5}
-              sx={{ bgcolor: "#faf5f7", borderRadius: 2, px: 1.4, py: 0.7 }}>
-              <Typography variant="body2" fontWeight={700}>{x.name}</Typography>
-              <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                {x.degree && <Chip size="small" label={x.degree} sx={{ bgcolor: "#efe3ee", height: 24 }} />}
-                {x.bookable && (
-                  <Button
-                    size="small"
-                    variant="contained"
-                    href={`/specialist/${encodeURIComponent(x.id)}`}
-                    sx={{ height: 26, minWidth: 0, px: 1.2, fontSize: 12, whiteSpace: "nowrap" }}
-                  >
-                    {clinics.bookBtn}
-                  </Button>
-                )}
-              </Stack>
-            </Stack>
-          ))}
-          <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
-            {clinics.bookNote}
-          </Typography>
-        </Stack>
-      )}
-    </Paper>
+    <Stack direction="row" spacing={0.15} alignItems="center">
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Box key={i} component="svg" viewBox="0 0 24 24" sx={{ width: size, height: size, display: "block" }} aria-hidden>
+          <path
+            d="M12 2.6l2.9 5.9 6.5.95-4.7 4.6 1.1 6.5L12 17.5l-5.8 3.05 1.1-6.5-4.7-4.6 6.5-.95z"
+            fill={i <= Math.round(v) ? "#f0b429" : "#e5d5dc"}
+          />
+        </Box>
+      ))}
+    </Stack>
   );
 }
 
 export default function ClinicsPage() {
   const { t } = useI18n();
   const [items, setItems] = useState<MapClinic[] | null>(null);
+  const [counselors, setCounselors] = useState<PublicCounselor[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<MapClinic | null>(null);
   const mapDivRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const markersRef = useRef<L.LayerGroup | null>(null);
 
-  // بارگذاری داده
   useEffect(() => {
-    fetchClinicsMap().then((xs) => setItems(xs)).catch(() => setError(clinics.errorText));
+    fetchClinicsMap()
+      .then((xs) => setItems(xs))
+      .catch(() => setError(clinics.errorText));
+    fetchPublicCounselors()
+      .then((cs) => setCounselors(cs))
+      .catch(() => setCounselors([]));
   }, []);
 
-  // فاز ۱۰۱ — سئو: عنوان/توضیح/canonical صفحهٔ نقشهٔ کلینیک‌ها (بند WEB-04)
   useEffect(() => {
     applySeo({
-      title: t("کلینیک‌ها و شعب رز دکتر | نقشهٔ شعب سراسر کشور"),
+      title: t("نقشه مراکز مشاوره رز در سراسر کشور | رز دکتر"),
       description:
-        t("نشانی، تلفن و ساعات کاری کلینیک‌های رز دکتر در استان‌ها؛ روی نقشه شعبهٔ نزدیک خود را پیدا کنید و نوبت مشاوره بگیرید."),
+        t("نقشه مراکز مشاوره رز در سراسر کشور و فهرست مشاوران هر استان؛ استان مورد نظر را انتخاب کنید و نوبت رزرو نمایید."),
       path: "/clinics",
     });
   }, []);
 
-  // ساخت نقشه + نشانگرها (به‌محض در دست بودن داده — div نقشه شرطی است)
   useEffect(() => {
     if (!items || !mapDivRef.current || mapRef.current) return;
     const map = L.map(mapDivRef.current, {
-      center: [32.6, 52.5],
+      center: [32.4, 53.5],
       zoom: 5,
-      scrollWheelZoom: true,
+      scrollWheelZoom: false,
+      zoomControl: false,
     });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    L.tileLayer("https://{s}.basemaps.cartocdn.com/light_nolabels/{z}/{x}/{y}{r}.png", {
       maxZoom: 18,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(map);
+
     const group = L.layerGroup().addTo(map);
     for (const c of items) {
       if (c.latitude == null || c.longitude == null) continue;
       const m = L.marker([c.latitude, c.longitude], { icon: pinIcon(c.counselor_count) });
-      m.on("click", () => setSelected(c));
+      m.on("click", () => setSelected((prev) => (prev?.id === c.id ? null : c)));
       m.bindTooltip(clinicTitle(c.province || c.city), { direction: "top" });
       m.addTo(group);
     }
     mapRef.current = map;
-    markersRef.current = group;
+
     return () => {
       map.remove();
       mapRef.current = null;
-      markersRef.current = null;
     };
   }, [items]);
 
-  // پرواز به نشانگر انتخاب‌شده
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !selected || selected.latitude == null || selected.longitude == null) return;
-    map.flyTo([selected.latitude, selected.longitude], 10, { duration: 0.8 });
+    map.flyTo([selected.latitude, selected.longitude], 8, { duration: 0.7 });
   }, [selected]);
 
-  const list = useMemo(() => items || [], [items]);
+  const provinceList = useMemo(() => items || [], [items]);
+
+  const displayedCounselors = useMemo(() => {
+    if (!counselors.length) return [];
+    if (!selected) return counselors.slice(0, 10);
+    const prov = (selected.province || selected.city || "").trim();
+    const filtered = counselors.filter(
+      (c) => c.province_name && prov && c.province_name.includes(prov),
+    );
+    return filtered.length > 0 ? filtered : counselors.slice(0, 10);
+  }, [counselors, selected]);
 
   return (
-    <>
+    <Box sx={{ bgcolor: "#fff7f9", minHeight: "100vh" }}>
       <Header />
-      <Container maxWidth="lg" sx={{ py: { xs: 3, md: 5 }, overflowX: "hidden" }}>
-        <Typography variant="h4" fontWeight={900} color="primary" textAlign="center" gutterBottom>
-          {clinics.title}
-        </Typography>
-        <Typography variant="body1" color="text.secondary" textAlign="center" sx={{ mb: 3 }}>
-          {clinics.subtitle}
-        </Typography>
-
-        {error && <Typography color="error" textAlign="center">{error}</Typography>}
+      <Container maxWidth="xl" sx={{ py: { xs: 2.5, md: 4 }, px: { xs: 1.5, sm: 2.5, md: 4 } }}>
+        {error && <Typography color="error" textAlign="center" sx={{ mb: 2 }}>{error}</Typography>}
         {!items && !error && (
           <Stack alignItems="center" py={8}><CircularProgress color="primary" /></Stack>
         )}
 
         {items && (
-          <Grid container spacing={3}>
-            <Grid item xs={12} md={7}>
+          <>
+            {/* کادر بالایی یکپارچه: نقشه ایران در چپ و عنوان + شبکه استان‌ها در راست */}
+            <Paper
+              elevation={0}
+              sx={{
+                p: { xs: 2, md: 3 },
+                borderRadius: "28px",
+                background: "linear-gradient(135deg, rgba(255,255,255,0.96) 0%, rgba(253,236,241,0.94) 100%)",
+                border: "1.5px solid rgba(223, 102, 116, 0.25)",
+                boxShadow: "0 18px 42px -12px rgba(142, 31, 58, 0.14)",
+                mb: { xs: 3, md: 4 },
+              }}
+            >
               <Box
-                ref={mapDivRef}
                 sx={{
-                  height: { xs: 380, md: 560 },
-                  borderRadius: 3,
-                  overflow: "hidden",
-                  border: "1px solid #f3dce2",
-                  zIndex: 0,
+                  display: "grid",
+                  gridTemplateColumns: { xs: "1fr", lg: "1.05fr 1fr" },
+                  gap: { xs: 2.5, md: 3.5 },
+                  alignItems: "center",
                 }}
-              />
-              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" sx={{ mt: 2, justifyContent: "center" }}>
-                {list.map((c) => (
-                  <Chip
-                    key={c.id}
-                    label={c.province || c.city}
-                    onClick={() => setSelected(c)}
-                    variant={selected?.id === c.id ? "filled" : "outlined"}
-                    sx={{
-                      borderColor: "#d9a7b5",
-                      bgcolor: selected?.id === c.id ? "primary.main" : "#fff",
-                      color: selected?.id === c.id ? "#fff" : "text.primary",
-                      "&:hover": { bgcolor: selected?.id === c.id ? "primary.main" : "#faf0f3" },
-                    }}
-                  />
-                ))}
-              </Stack>
-            </Grid>
-            <Grid item xs={12} md={5}>
-              {selected ? (
-                <ClinicCard c={selected} />
-              ) : (
-                <Paper elevation={0} sx={{ p: 4, textAlign: "center", border: "1px dashed #e0c3cd", borderRadius: 3, bgcolor: "#fdf7f9" }}>
-                  <Typography variant="h6" fontWeight={800} color="primary" gutterBottom>
-                    {clinics.pickTitle}
-                  </Typography>
-                  <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                    {clinics.pickHint}
-                  </Typography>
-                  <Typography variant="caption" color="text.secondary">
-                    {t("مجموع مشاوران فعال")}: {faNum(items.reduce((s, x) => s + x.counselor_count, 0))} {t("نفر در")} {faNum(items.length)} {t("استان")}
-                  </Typography>
-                </Paper>
-              )}
-            </Grid>
-          </Grid>
-        )}
+              >
+                {/* سمت چپ: نقشه ایران با پین‌های صورتی */}
+                <Box
+                  sx={{
+                    position: "relative",
+                    height: { xs: 260, sm: 310, md: 330 },
+                    borderRadius: "22px",
+                    overflow: "hidden",
+                    border: "1px solid rgba(223, 102, 116, 0.2)",
+                    bgcolor: "#fdecef",
+                  }}
+                >
+                  <Box ref={mapDivRef} sx={{ width: "100%", height: "100%", zIndex: 1 }} />
+                </Box>
 
-        <Stack alignItems="center" sx={{ mt: 5 }}>
-          <Button href="/booking" variant="contained" size="large" sx={{ px: 4 }}>
-            {clinics.bookingCta}
-          </Button>
-        </Stack>
+                {/* سمت راست: تیتر و شبکه چیپ‌های استانی */}
+                <Box>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 2 }}>
+                    <Typography
+                      variant="h5"
+                      fontWeight={900}
+                      sx={{
+                        color: "#8E1F3A",
+                        fontSize: { xs: "1.15rem", sm: "1.35rem", md: "1.5rem" },
+                      }}
+                    >
+                      {t("نقشه مراکز مشاوره رز در سراسر کشور")}
+                    </Typography>
+                    {selected && (
+                      <Button
+                        size="small"
+                        variant="outlined"
+                        onClick={() => setSelected(null)}
+                        sx={{ borderRadius: 99, fontSize: 12, fontWeight: 700 }}
+                      >
+                        {t("همه استان‌ها")}
+                      </Button>
+                    )}
+                  </Stack>
+
+                  <Box
+                    sx={{
+                      display: "grid",
+                      gridTemplateColumns: {
+                        xs: "repeat(2, 1fr)",
+                        sm: "repeat(3, 1fr)",
+                        md: "repeat(4, 1fr)",
+                      },
+                      gap: 1.1,
+                    }}
+                  >
+                    {provinceList.map((c) => {
+                      const label = c.province || c.city || "—";
+                      const active = selected?.id === c.id;
+                      return (
+                        <Chip
+                          key={c.id}
+                          clickable
+                          onClick={() => setSelected(active ? null : c)}
+                          label={label}
+                          icon={
+                            <Box
+                              component="span"
+                              sx={{
+                                width: 8,
+                                height: 8,
+                                borderRadius: "50%",
+                                bgcolor: active ? "#FFFFFF" : "#DF6674",
+                                display: "inline-block",
+                                mr: 0.5,
+                              }}
+                            />
+                          }
+                          sx={{
+                            justifyContent: "flex-start",
+                            px: 1,
+                            py: 2.1,
+                            borderRadius: "14px",
+                            fontWeight: 800,
+                            fontSize: { xs: "0.78rem", sm: "0.82rem" },
+                            bgcolor: active ? "#B83B52" : "#FFFFFF",
+                            color: active ? "#FFFFFF" : "#3A2E35",
+                            border: active ? "1px solid #B83B52" : "1px solid rgba(223, 102, 116, 0.25)",
+                            boxShadow: active
+                              ? "0 8px 18px -4px rgba(184, 59, 82, 0.4)"
+                              : "0 2px 8px rgba(142, 31, 58, 0.05)",
+                            "&:hover": {
+                              bgcolor: active ? "#9E2E44" : "#FFF0F3",
+                            },
+                          }}
+                        />
+                      );
+                    })}
+                  </Box>
+
+                  {/* جزئیات مختصر شعبه انتخاب‌شده در صورت کلیک روی استان */}
+                  {selected && (
+                    <Box
+                      sx={{
+                        mt: 2,
+                        p: 1.5,
+                        borderRadius: "16px",
+                        bgcolor: "rgba(255,255,255,0.9)",
+                        border: "1px solid rgba(223, 102, 116, 0.28)",
+                      }}
+                    >
+                      <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+                        <Typography variant="subtitle2" fontWeight={900} sx={{ color: "#8E1F3A" }}>
+                          {clinicTitle(selected.province || selected.city)}
+                        </Typography>
+                        {selected.map_url && (
+                          <Link href={selected.map_url} target="_blank" rel="noopener" sx={{ fontSize: 12.5, fontWeight: 800 }}>
+                            {t("مسیریابی در نشان")} ←
+                          </Link>
+                        )}
+                      </Stack>
+                      {selected.address && (
+                        <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.4 }}>
+                          {selected.address} {selected.phone ? `— تلفن: ${selected.phone}` : ""}
+                        </Typography>
+                      )}
+                    </Box>
+                  )}
+                </Box>
+              </Box>
+            </Paper>
+
+            {/* ردیف کارت‌های مشاور با قالب 15.png — ۵ ستونه در دسکتاپ و ریسپانسیو در موبایل/تبلت */}
+            <Box
+              sx={{
+                display: "grid",
+                gridTemplateColumns: {
+                  xs: "1fr",
+                  sm: "repeat(2, 1fr)",
+                  md: "repeat(3, 1fr)",
+                  lg: "repeat(5, 1fr)",
+                },
+                gap: { xs: 2, sm: 2, md: 2.2 },
+                alignItems: "stretch",
+              }}
+            >
+              {displayedCounselors.map((c) => (
+                <CounselorProfileCard
+                  key={c.id}
+                  name={c.name}
+                  photoUrl={counselorPhoto(c)}
+                  avatarLetter={c.name.charAt(0)}
+                  subtitle={c.professional_title || c.specialty || undefined}
+                  chips={[
+                    c.province_name ? `رز — ${c.province_name}` : "کلینیک مرکزی رز دکتر — تهران",
+                  ]}
+                  ratingNode={
+                    <>
+                      <Stars value={c.rating_avg ?? null} />
+                      <Typography variant="caption" fontWeight={800} sx={{ color: "#251F2D" }}>
+                        {c.rating_avg ? faNum(c.rating_avg) : "۳/۳"}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: "#6B5E68", fontSize: "0.68rem" }}>
+                        ({faNum(c.review_count || 3)} نظر)
+                      </Typography>
+                    </>
+                  }
+                >
+                  <Button
+                    component={RouterLink}
+                    to={`/specialist/${encodeURIComponent(c.id)}`}
+                    variant="contained"
+                    size="small"
+                    sx={{
+                      borderRadius: "999px",
+                      fontWeight: 800,
+                      px: 2.2,
+                      py: 0.45,
+                      fontSize: "0.75rem",
+                      background: "linear-gradient(135deg, #8E1F3A 0%, #C8445B 100%)",
+                      boxShadow: "0 6px 14px -4px rgba(142, 31, 58, 0.45)",
+                    }}
+                  >
+                    {t("رزرو نوبت")}
+                  </Button>
+                </CounselorProfileCard>
+              ))}
+            </Box>
+          </>
+        )}
       </Container>
       <Footer />
-    </>
+    </Box>
   );
 }

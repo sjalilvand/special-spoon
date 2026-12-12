@@ -1,4 +1,4 @@
-import {
+﻿import {
   Box, Button, Chip, CircularProgress, Container, IconButton, Paper,
   Stack, Tooltip, Typography,
 } from "@mui/material";
@@ -18,16 +18,16 @@ import {
 /* کمکی‌ها                                                             */
 /* ------------------------------------------------------------------ */
 
-const PAGE_SIZE = 6;
+const PAGE_SIZE = 5;
 
 function faNum(n: number | string): string {
   return Number(n).toLocaleString("fa-IR");
 }
 
-function Stars({ value, size = 15 }: { value: number | null; size?: number }) {
+function Stars({ value, size = 14 }: { value: number | null; size?: number }) {
   const v = value ?? 0;
   return (
-    <Stack direction="row" spacing={0.25} alignItems="center">
+    <Stack direction="row" spacing={0.2} alignItems="center">
       {[1, 2, 3, 4, 5].map((i) => (
         <Box key={i} component="svg" viewBox="0 0 24 24" sx={{ width: size, height: size, display: "block" }} aria-hidden>
           <path
@@ -42,8 +42,7 @@ function Stars({ value, size = 15 }: { value: number | null; size?: number }) {
 
 /** رنگ استان بر اساس تعداد مشاور (طیف رز) */
 function mixRose(t: number): string {
-  // از #f0c9d3 (کم‌رنگ) تا #BE185D (اشباع)
-  const a = [240, 201, 211];
+  const a = [245, 206, 218];
   const b = [190, 24, 93];
   const c = a.map((v, i) => Math.round(v + (b[i] - v) * t));
   return `rgb(${c[0]},${c[1]},${c[2]})`;
@@ -63,16 +62,15 @@ function CounselorCard({ c }: { c: PublicCounselor }) {
       avatarLetter={c.name.charAt(0)}
       subtitle={c.professional_title || undefined}
       chips={[
-        ...(c.specialty ? [c.specialty] : []),
-        ...(c.branch_name ? [`📍 ${c.branch_name}`] : []),
+        ...(c.branch_name ? [`📍 ${c.branch_name}`] : c.province_name ? [`📍 کلینیک رز — ${c.province_name}`] : []),
       ]}
       ratingNode={
         <>
           <Stars value={c.rating_avg ?? null} />
-          <Typography variant="body2" fontWeight={700}>
+          <Typography variant="caption" fontWeight={800}>
             {c.rating_avg ? faNum(c.rating_avg) : t("جدید")}
           </Typography>
-          <Typography variant="caption" color="text.secondary">
+          <Typography variant="caption" color="text.secondary" sx={{ fontSize: "0.68rem" }}>
             ({faNum(c.review_count)} {t("نظر")})
           </Typography>
         </>
@@ -84,7 +82,7 @@ function CounselorCard({ c }: { c: PublicCounselor }) {
         variant="contained"
         size="small"
         className="shine-btn"
-        sx={{ borderRadius: 99, fontWeight: 800, px: 3, width: "fit-content", mx: "auto" }}
+        sx={{ borderRadius: 99, fontWeight: 800, px: 2.2, py: 0.45, fontSize: "0.75rem", width: "fit-content", mx: "auto" }}
       >
         {t("رزرو نوبت")}
       </Button>
@@ -150,7 +148,7 @@ function FaPagination({ page, pages, onChange }: { page: number; pages: number; 
 }
 
 /* ------------------------------------------------------------------ */
-/* بخش مشاوران — نقشهٔ تعاملی ایران + کارت به تفکیک استان              */
+/* بخش مشاوران — نقشهٔ تعاملی ایران + فهرست استان‌ها + ردیف ۵ ستونه کارت‌ها */
 /* ------------------------------------------------------------------ */
 
 const ALL = "all";
@@ -159,8 +157,8 @@ export default function Counselors() {
   const { t } = useI18n();
   const tx = useSiteTexts();
   const [items, setItems] = useState<PublicCounselor[] | null>(null);
-  const [selected, setSelected] = useState<string>(ALL); // ALL | کد استان | "none"
-  const [hover, setHover] = useState<string | null>(null); // slug نقشه
+  const [selected, setSelected] = useState<string>(ALL);
+  const [hover, setHover] = useState<string | null>(null);
   const [page, setPage] = useState(1);
 
   useEffect(() => {
@@ -169,7 +167,6 @@ export default function Counselors() {
       .catch(() => setItems([]));
   }, []);
 
-  // گروه‌بندی بر اساس کد استان
   const byProvince = useMemo(() => {
     const m = new Map<string, PublicCounselor[]>();
     for (const c of items ?? []) {
@@ -177,7 +174,6 @@ export default function Counselors() {
       if (!m.has(key)) m.set(key, []);
       m.get(key)!.push(c);
     }
-    // مرتب‌سازی داخل هر گروه: امتیاز بیشتر اول، سپس تعداد نظر
     for (const list of m.values()) {
       list.sort((a, b) => (b.rating_avg ?? -1) - (a.rating_avg ?? -1) || b.review_count - a.review_count);
     }
@@ -189,14 +185,12 @@ export default function Counselors() {
     [byProvince],
   );
 
-  // فهرست نمایشی فعلی + صفحه‌بندی
   const filtered = useMemo(() => {
     if (!items) return [];
     if (selected === ALL) {
-      const sorted = [...items].sort(
+      return [...items].sort(
         (a, b) => (b.rating_avg ?? -1) - (a.rating_avg ?? -1) || b.review_count - a.review_count,
       );
-      return sorted;
     }
     return byProvince.get(selected) ?? [];
   }, [items, selected, byProvince]);
@@ -214,16 +208,13 @@ export default function Counselors() {
           || Object.values(IRAN_PROVINCE_META).find((m) => m.code === selected)?.fa
           || t("استان انتخابی");
 
-  // فهرست نمایشی فعلی + صفحه‌بندی
-
   const handleSelect = (code: string) => setSelected((s) => (s === code ? ALL : code));
 
   return (
-    <Box sx={{ py: { xs: 6, md: 9 }, position: "relative", overflow: "hidden" }}>
-      {/* تزئین پس‌زمینهٔ بخش */}
+    <Box sx={{ py: { xs: 5, md: 8 }, position: "relative", overflow: "hidden" }}>
       <Box className="decor-blob" sx={{ width: 380, height: 380, background: "rgba(208,107,128,.10)", top: 80, left: -140 }} />
 
-      <Container id="counselors">
+      <Container id="counselors" maxWidth="xl" sx={{ px: { xs: 1.5, sm: 2.5, md: 4 } }}>
         <Reveal><SectionTitle label={t("تیم ما")} title={tx.texts.counselorsTitle} sub={tx.texts.counselorsSub} /></Reveal>
 
         {items === null && (
@@ -239,265 +230,253 @@ export default function Counselors() {
         )}
 
         {items !== null && items.length > 0 && (
-          <Box
-            sx={{
-              display: "grid",
-              gridTemplateColumns: { xs: "minmax(0,1fr)", md: "minmax(0,460px) minmax(0,1fr)", lg: "minmax(0,520px) minmax(0,1fr)" },
-              gap: { xs: 3, md: 4 },
-              alignItems: "start",
-            }}
-          >
-            {/* ---------------- نقشهٔ ایران ---------------- */}
-            <Reveal variant="right">
+          <>
+            {/* ---------------- باکس بالایی: نقشه ایران در چپ + عنوان و استان‌ها در راست ---------------- */}
+            <Reveal>
               <Paper
                 elevation={0}
                 className="grad-border"
                 sx={{
-                  p: { xs: 2, md: 2.5 },
-                  borderRadius: "24px",
-                  background: "linear-gradient(170deg,#ffffff 0%,#fdf6f8 60%,#f6f1f9 100%)",
-                  position: { md: "sticky" },
-                  top: { md: 96 },
-                  minWidth: 0,
-                  overflow: "hidden",
+                  p: { xs: 2, md: 3 },
+                  borderRadius: "28px",
+                  background: "linear-gradient(135deg, #ffffff 0%, #fdf4f7 55%, #fff8f6 100%)",
+                  border: "1.5px solid rgba(223, 102, 116, 0.25)",
+                  boxShadow: "0 18px 42px -12px rgba(142, 31, 58, 0.14)",
+                  mb: { xs: 3, md: 4 },
                 }}
               >
-                <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
-                  <Stack direction="row" alignItems="center" spacing={1}>
-                    <Box sx={{ fontSize: 22 }}>🗺️</Box>
-                    <Typography fontWeight={800} sx={{ fontSize: 15.5 }}>{t("نقشهٔ مشاوران ایران")}</Typography>
-                  </Stack>
-                  <Chip
-                    size="small"
-                    label={`${faNum(items.length)} ${t("مشاور")}`}
-                    sx={{ background: "linear-gradient(135deg,#BE185D,#831843)", color: "#fff", fontWeight: 800, fontSize: 12 }}
-                  />
-                </Stack>
-                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 1, lineHeight: 1.9 }}>
-                  {t("روی استان موردنظر بروید یا کلیک کنید تا مشاوران همان استان نمایش داده شود")}
-                </Typography>
-
                 <Box
-                  component="svg"
-                  viewBox={`0 0 ${IRAN_VIEWBOX.w} ${IRAN_VIEWBOX.h}`}
                   sx={{
-                    width: "100%", maxWidth: "100%", height: "auto", display: "block",
-                    "& .province": { cursor: "pointer", transition: "fill .25s ease, filter .25s ease" },
-                    "& .province:hover": { filter: "brightness(1.08) drop-shadow(0 4px 10px rgba(124,39,64,.35))" },
-                    "& .sea": { pointerEvents: "none" },
+                    display: "grid",
+                    gridTemplateColumns: { xs: "minmax(0,1fr)", md: "minmax(0,490px) minmax(0,1fr)", lg: "minmax(0,560px) minmax(0,1fr)" },
+                    gap: { xs: 2.5, md: 3.5 },
+                    alignItems: "center",
                   }}
-                  role="group"
-                  aria-label={t("نقشهٔ استان‌های ایران")}
                 >
-                  {/* دریاها — تزئینی */}
-                  {IRAN_SEA_PATHS.map((d, i) => (
-                    <path key={`sea${i}`} className="sea" d={d} fill="#d8ecf4" />
-                  ))}
+                  {/* سمت چپ: نقشه ایران */}
+                  <Box sx={{ minWidth: 0 }}>
+                    <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 0.8 }}>
+                      <Stack direction="row" alignItems="center" spacing={0.8}>
+                        <Box sx={{ fontSize: 19 }}>📍</Box>
+                        <Typography fontWeight={800} sx={{ fontSize: 14.5, color: "#8E1F3A" }}>
+                          {t("نقشهٔ مشاوران ایران")}
+                        </Typography>
+                      </Stack>
+                      <Chip
+                        size="small"
+                        label={`${faNum(items.length)} ${t("مشاور")}`}
+                        sx={{ background: "linear-gradient(135deg,#BE185D,#831843)", color: "#fff", fontWeight: 800, fontSize: 11.5 }}
+                      />
+                    </Stack>
 
-                  {/* استان‌ها */}
-                  {Object.entries(IRAN_PROVINCE_PATHS).map(([slug, d]) => {
-                    const meta = IRAN_PROVINCE_META[slug];
-                    const count = byProvince.get(meta.code)?.length ?? 0;
-                    const isActive = selected === meta.code;
-                    const isHover = hover === slug;
-                    const shade = count === 0 ? 0 : 0.22 + 0.78 * (count / maxCount);
-                    const fill = isActive ? "#831843" : count === 0 ? "#ece5e9" : mixRose(shade);
-                    const center = IRAN_PROVINCE_CENTER[slug] ?? [600, 535];
-                    return (
-                      <Tooltip
-                        key={slug}
-                        title={
-                          <Box sx={{ textAlign: "center", p: 0.3 }}>
-                            <Typography sx={{ fontWeight: 800, fontSize: 13.5 }}>{meta.fa}</Typography>
-                            <Typography sx={{ fontSize: 12, opacity: 0.9 }}>
-                              {count > 0 ? `${faNum(count)} ${t("مشاور")} — ${t("برای مشاهده کلیک کنید")}` : t("فعلاً بدون مشاور")}
-                            </Typography>
-                          </Box>
-                        }
-                        arrow
-                        placement="top"
-                        enterTouchDelay={0}
-                      >
-                        <g className="province">
-                          <path
-                            d={d}
-                            fill={fill}
-                            stroke={isActive ? "#4d1223" : isHover ? "#831843" : "#c9a9b4"}
-                            strokeWidth={isActive ? 2.6 : isHover ? 2 : 0.8}
-                            onMouseEnter={() => setHover(slug)}
-                            onMouseLeave={() => setHover((h) => (h === slug ? null : h))}
-                            onClick={() => handleSelect(meta.code)}
-                            style={{ filter: isActive ? "drop-shadow(0 0 14px rgba(190,24,93,.55))" : undefined }}
-                          />
-                          {count > 0 && (
-                            <g
-                              onClick={() => handleSelect(meta.code)}
-                              onMouseEnter={() => setHover(slug)}
-                              onMouseLeave={() => setHover((h) => (h === slug ? null : h))}
-                              style={{ pointerEvents: "visiblePainted" }}
-                            >
-                              <circle
-                                cx={center[0]} cy={center[1]}
-                                r={isActive || isHover ? 15 : 13}
-                                fill={isActive ? "#fff" : "#fff"}
-                                stroke={isActive ? "#BE185D" : "#d9a9b6"}
-                                strokeWidth={isActive || isHover ? 2.4 : 1.4}
-                                style={{ transition: "r .2s ease" }}
+                    <Box
+                      component="svg"
+                      viewBox={`0 0 ${IRAN_VIEWBOX.w} ${IRAN_VIEWBOX.h}`}
+                      sx={{
+                        width: "100%", maxHeight: { xs: 280, md: 390, lg: 430 }, height: "auto", display: "block",
+                        "& .province": { cursor: "pointer", transition: "fill .25s ease, filter .25s ease" },
+                        "& .province:hover": { filter: "brightness(1.08) drop-shadow(0 4px 10px rgba(124,39,64,.35))" },
+                        "& .sea": { pointerEvents: "none" },
+                      }}
+                      role="group"
+                      aria-label={t("نقشهٔ استان‌های ایران")}
+                    >
+                      {IRAN_SEA_PATHS.map((d, i) => (
+                        <path key={`sea${i}`} className="sea" d={d} fill="#d8ecf4" />
+                      ))}
+                      {Object.entries(IRAN_PROVINCE_PATHS).map(([slug, d]) => {
+                        const meta = IRAN_PROVINCE_META[slug];
+                        const count = byProvince.get(meta.code)?.length ?? 0;
+                        const isActive = selected === meta.code;
+                        const isHover = hover === slug;
+                        const shade = count === 0 ? 0 : 0.22 + 0.78 * (count / maxCount);
+                        const fill = isActive ? "#831843" : count === 0 ? "#ece5e9" : mixRose(shade);
+                        const center = IRAN_PROVINCE_CENTER[slug] ?? [600, 535];
+                        return (
+                          <Tooltip
+                            key={slug}
+                            title={
+                              <Box sx={{ textAlign: "center", p: 0.3 }}>
+                                <Typography sx={{ fontWeight: 800, fontSize: 13 }}>{meta.fa}</Typography>
+                                <Typography sx={{ fontSize: 11.5, opacity: 0.9 }}>
+                                  {count > 0 ? `${faNum(count)} ${t("مشاور")}` : t("فعلاً بدون مشاور")}
+                                </Typography>
+                              </Box>
+                            }
+                            arrow
+                            placement="top"
+                            enterTouchDelay={0}
+                          >
+                            <g className="province">
+                              <path
+                                d={d}
+                                fill={fill}
+                                stroke={isActive ? "#4d1223" : isHover ? "#831843" : "#c9a9b4"}
+                                strokeWidth={isActive ? 2.6 : isHover ? 2 : 0.8}
+                                onMouseEnter={() => setHover(slug)}
+                                onMouseLeave={() => setHover((h) => (h === slug ? null : h))}
+                                onClick={() => handleSelect(meta.code)}
+                                style={{ filter: isActive ? "drop-shadow(0 0 14px rgba(190,24,93,.55))" : undefined }}
                               />
-                              <text
-                                x={center[0]} y={center[1] + 4.5}
-                                textAnchor="middle"
-                                fontSize={12.5}
-                                fontWeight={800}
-                                fill={isActive ? "#BE185D" : "#831843"}
-                                style={{ pointerEvents: "none", userSelect: "none" }}
-                              >
-                                {faNum(count)}
-                              </text>
+                              {count > 0 && (
+                                <g
+                                  onClick={() => handleSelect(meta.code)}
+                                  onMouseEnter={() => setHover(slug)}
+                                  onMouseLeave={() => setHover((h) => (h === slug ? null : h))}
+                                  style={{ pointerEvents: "visiblePainted" }}
+                                >
+                                  <circle
+                                    cx={center[0]} cy={center[1]}
+                                    r={isActive || isHover ? 15 : 13}
+                                    fill="#fff"
+                                    stroke={isActive ? "#BE185D" : "#d9a9b6"}
+                                    strokeWidth={isActive || isHover ? 2.4 : 1.4}
+                                    style={{ transition: "r .2s ease" }}
+                                  />
+                                  <text
+                                    x={center[0]} y={center[1] + 4.5}
+                                    textAnchor="middle"
+                                    fontSize={12.5}
+                                    fontWeight={800}
+                                    fill={isActive ? "#BE185D" : "#831843"}
+                                    style={{ pointerEvents: "none", userSelect: "none" }}
+                                  >
+                                    {faNum(count)}
+                                  </text>
+                                </g>
+                              )}
                             </g>
-                          )}
-                        </g>
-                      </Tooltip>
-                    );
-                  })}
-                </Box>
+                          </Tooltip>
+                        );
+                      })}
+                    </Box>
 
-                {/* راهنمای رنگ */}
-                <Stack direction="row" alignItems="center" spacing={1} justifyContent="center" sx={{ mt: 1.2 }}>
-                  <Typography variant="caption" color="text.secondary">{t("کم")}</Typography>
-                  <Box sx={{ width: 110, height: 8, borderRadius: 99, background: `linear-gradient(90deg,${mixRose(0.22)},${mixRose(1)})` }} />
-                  <Typography variant="caption" color="text.secondary">{t("زیاد")}</Typography>
-                  <Box sx={{ width: 14, height: 14, borderRadius: "5px", bgcolor: "#ece5e9", border: "1px solid #d9c9d1", mx: 0.6 }} />
-                  <Typography variant="caption" color="text.secondary">{t("بدون مشاور")}</Typography>
-                </Stack>
+                    <Stack direction="row" alignItems="center" spacing={0.8} justifyContent="center" sx={{ mt: 0.5 }}>
+                      <Typography variant="caption" color="text.secondary">{t("کم")}</Typography>
+                      <Box sx={{ width: 90, height: 7, borderRadius: 99, background: `linear-gradient(90deg,${mixRose(0.22)},${mixRose(1)})` }} />
+                      <Typography variant="caption" color="text.secondary">{t("زیاد")}</Typography>
+                      <Box sx={{ width: 12, height: 12, borderRadius: "4px", bgcolor: "#ece5e9", border: "1px solid #d9c9d1", mx: 0.4 }} />
+                      <Typography variant="caption" color="text.secondary">{t("بدون مشاور")}</Typography>
+                    </Stack>
+                  </Box>
+
+                  {/* سمت راست: عنوان و فهرست چیپ‌های استان‌ها */}
+                  <Box sx={{ minWidth: 0 }}>
+                    <Stack direction="row" alignItems="center" justifyContent="space-between" flexWrap="wrap" gap={1} sx={{ mb: 1.5 }}>
+                      <Typography variant="h5" fontWeight={900} sx={{ color: "#8E1F3A", fontSize: { xs: "1.15rem", md: "1.4rem" } }}>
+                        {t("نقشه مراکز مشاوره رز در سراسر کشور")}
+                      </Typography>
+                      {selected !== ALL && (
+                        <Button
+                          size="small"
+                          onClick={() => setSelected(ALL)}
+                          sx={{ borderRadius: 99, fontWeight: 700, color: "primary.main", border: "1px solid #f0d9df" }}
+                        >
+                          {t("نمایش همه")}
+                        </Button>
+                      )}
+                    </Stack>
+
+                    <Stack
+                      direction="row"
+                      spacing={0.8}
+                      sx={{
+                        flexWrap: "wrap",
+                        rowGap: 0.9,
+                        maxWidth: "100%",
+                      }}
+                    >
+                      <Chip
+                        label={t("همه")}
+                        onClick={() => setSelected(ALL)}
+                        sx={{
+                          fontWeight: 800, cursor: "pointer", fontSize: 12.5,
+                          background: selected === ALL ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
+                          color: selected === ALL ? "#fff" : "text.primary",
+                          border: "1px solid #f0d9df",
+                        }}
+                      />
+                      {[...byProvince.entries()]
+                        .filter(([code]) => code !== "none")
+                        .sort((a, b) => b[1].length - a[1].length)
+                        .map(([code, list]) => {
+                          const fa = list[0]?.province_name || Object.values(IRAN_PROVINCE_META).find((m) => m.code === code)?.fa || code;
+                          const on = selected === code;
+                          return (
+                            <Chip
+                              key={code}
+                              label={`${fa} (${faNum(list.length)})`}
+                              onClick={() => handleSelect(on ? ALL : code)}
+                              sx={{
+                                fontWeight: 700, cursor: "pointer", fontSize: 12.5,
+                                background: on ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
+                                color: on ? "#fff" : "text.primary",
+                                border: "1px solid #f0d9df",
+                                "&:hover": { bgcolor: on ? undefined : "#faf0f3" },
+                              }}
+                            />
+                          );
+                        })}
+                      {byProvince.has("none") && (
+                        <Chip
+                          label={`${t("سایر")} (${faNum(byProvince.get("none")!.length)})`}
+                          onClick={() => setSelected(selected === "none" ? ALL : "none")}
+                          sx={{
+                            fontWeight: 700, cursor: "pointer", fontSize: 12.5,
+                            background: selected === "none" ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
+                            color: selected === "none" ? "#fff" : "text.primary",
+                            border: "1px solid #f0d9df",
+                          }}
+                        />
+                      )}
+                    </Stack>
+
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1.5 }}>
+                      {selectedName} — {faNum(filtered.length)} {t("مشاور")} ({t("صفحهٔ")} {faNum(page)} {t("از")} {faNum(pages)})
+                    </Typography>
+                  </Box>
+                </Box>
               </Paper>
             </Reveal>
 
-            {/* ---------------- فهرست مشاوران ---------------- */}
-            <Reveal variant="left">
-              <Box>
-                {/* سربرگ انتخاب استان */}
-                <Paper
-                  elevation={0}
-                  sx={{
-                    p: { xs: 1.6, md: 2 }, borderRadius: "18px", border: "1px solid #f3e2e7",
-                    background: "linear-gradient(135deg,#ffffff,#fdf4f6)", mb: 2.4,
-                    display: "flex", alignItems: "center", gap: 1.4, flexWrap: "wrap",
-                  }}
-                >
-                  <Box sx={{ fontSize: 24 }}>{selected === ALL ? "✨" : "📍"}</Box>
-                  <Box sx={{ flexGrow: 1 }}>
-                    <Typography fontWeight={800} sx={{ fontSize: 16.5 }}>{selectedName}</Typography>
-                    <Typography variant="caption" color="text.secondary">
-                      {filtered.length > 0
-                        ? `${faNum(filtered.length)} ${t("مشاور")} — ${t("صفحهٔ")} ${faNum(page)} ${t("از")} ${faNum(pages)}`
-                        : t("مشاوری برای نمایش نیست")}
-                    </Typography>
-                  </Box>
-                  {selected !== ALL && (
-                    <Button
-                      size="small"
-                      onClick={() => setSelected(ALL)}
-                      sx={{ borderRadius: 99, fontWeight: 700, color: "primary.main", border: "1px solid #f0d9df" }}
-                    >
-                      {t("نمایش همه")}
-                    </Button>
-                  )}
-                </Paper>
-
-                {/* انتخاب سریع استان */}
-                <Stack
-                  direction="row"
-                  spacing={0.8}
-                  sx={{
-                    mb: 2.6, overflowX: "auto", pb: 1, flexWrap: { xs: "nowrap", sm: "wrap" },
-                    maxWidth: "100%", minWidth: 0,
-                    "&::-webkit-scrollbar": { height: 6 },
-                    "&::-webkit-scrollbar-thumb": { background: "#ecd7de", borderRadius: 99 },
-                  }}
-                >
-                  <Chip
-                    label={t("همه")}
-                    onClick={() => setSelected(ALL)}
-                    sx={{
-                      fontWeight: 800, flexShrink: 0, cursor: "pointer", fontSize: 13,
-                      background: selected === ALL ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
-                      color: selected === ALL ? "#fff" : "text.primary",
-                      border: "1px solid #f0d9df",
-                      "&:hover": { bgcolor: selected === ALL ? undefined : "#faf0f3" },
-                    }}
-                  />
-                  {[...byProvince.entries()]
-                    .filter(([code]) => code !== "none")
-                    .sort((a, b) => b[1].length - a[1].length)
-                    .map(([code, list]) => {
-                      const fa = list[0]?.province_name || Object.values(IRAN_PROVINCE_META).find((m) => m.code === code)?.fa || code;
-                      const on = selected === code;
-                      return (
-                        <Chip
-                          key={code}
-                          label={`${fa} (${faNum(list.length)})`}
-                          onClick={() => setSelected(on ? ALL : code)}
-                          sx={{
-                            fontWeight: 700, flexShrink: 0, cursor: "pointer", fontSize: 13,
-                            background: on ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
-                            color: on ? "#fff" : "text.primary",
-                            border: "1px solid #f0d9df",
-                            "&:hover": { bgcolor: on ? undefined : "#faf0f3" },
-                          }}
-                        />
-                      );
-                    })}
-                  {byProvince.has("none") && (
-                    <Chip
-                      label={`${t("سایر")} (${faNum(byProvince.get("none")!.length)})`}
-                      onClick={() => setSelected(selected === "none" ? ALL : "none")}
-                      sx={{
-                        fontWeight: 700, flexShrink: 0, cursor: "pointer", fontSize: 13,
-                        background: selected === "none" ? "linear-gradient(135deg,#BE185D,#831843)" : "#fff",
-                        color: selected === "none" ? "#fff" : "text.primary",
-                        border: "1px solid #f0d9df",
-                      }}
-                    />
-                  )}
-                </Stack>
-
-                {/* کارت‌ها */}
-                {pageItems.length === 0 ? (
-                  <Paper
-                    elevation={0}
-                    sx={{ p: 5, textAlign: "center", border: "1.5px dashed #e8ccd4", borderRadius: "20px", bgcolor: "#fdf8fa" }}
-                  >
-                    <Box sx={{ fontSize: 42, mb: 1 }}>🌿</Box>
-                    <Typography fontWeight={700} color="text.secondary">
-                      {t("هنوز مشاوری در")} «{selectedName}» {t("ثبت نشده است")}
-                    </Typography>
-                    <Typography variant="body2" color="text.secondary" sx={{ mt: 0.8, lineHeight: 2 }}>
-                      {t("استان دیگری را از نقشه انتخاب کنید یا")} «{t("نمایش همه")}» {t("را بزنید.")}
-                    </Typography>
-                  </Paper>
-                ) : (
-                  <Box
-                    key={`${selected}-${page}`}
-                    className="stagger-grid"
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: { xs: "1fr", sm: "repeat(2,1fr)" },
-                      gap: { xs: 2, md: 2.6 },
-                    }}
-                  >
-                    {pageItems.map((c) => (
-                      <CounselorCard key={c.id} c={c} />
-                    ))}
-                  </Box>
-                )}
-
-                <FaPagination page={page} pages={pages} onChange={setPage} />
+            {/* ---------------- ردیف ۵ ستونه کارت‌های مشاور (واکنش‌گرا در موبایل و تبلت) ---------------- */}
+            {pageItems.length === 0 ? (
+              <Paper
+                elevation={0}
+                sx={{ p: 5, textAlign: "center", border: "1.5px dashed #e8ccd4", borderRadius: "20px", bgcolor: "#fdf8fa" }}
+              >
+                <Box sx={{ fontSize: 42, mb: 1 }}>🌿</Box>
+                <Typography fontWeight={700} color="text.secondary">
+                  {t("هنوز مشاوری در")} «{selectedName}» {t("ثبت نشده است")}
+                </Typography>
+              </Paper>
+            ) : (
+              <Box
+                key={`${selected}-${page}`}
+                className="stagger-grid"
+                sx={{
+                  display: "grid",
+                  gridTemplateColumns: {
+                    xs: "1fr",
+                    sm: "repeat(2, minmax(0, 1fr))",
+                    md: "repeat(3, minmax(0, 1fr))",
+                    lg: "repeat(5, minmax(0, 1fr))",
+                  },
+                  gap: { xs: 2, sm: 2, md: 2.2 },
+                  alignItems: "stretch",
+                }}
+              >
+                {pageItems.map((c) => (
+                  <CounselorCard key={c.id} c={c} />
+                ))}
               </Box>
-            </Reveal>
-          </Box>
+            )}
+
+            <FaPagination page={page} pages={pages} onChange={setPage} />
+          </>
         )}
       </Container>
     </Box>
   );
 }
+
