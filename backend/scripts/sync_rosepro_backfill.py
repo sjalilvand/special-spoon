@@ -30,7 +30,13 @@ def main() -> int:
         counselors = db.scalars(select(Counselor).order_by(Counselor.id)).all()
         print(f"مشاوران: {len(counselors)}")
         p_ok = p_err = c_ok = c_err = 0
+        skipped = 0
         for c in counselors:
+            if not (c.national_id or "").strip():
+                skipped += 1
+                print(f"[بدون کد ملی] {c.first_name or ''} {c.last_name or ''}: "
+                      "رد شد — تا وقتی کد ملی در پروندهٔ مشاور ثبت نشود همگام‌سازی ممکن نیست")
+                continue
             if c.photo_path:
                 ok, msg = rosepro_sync.sync_photo(c)
                 p_ok += 1 if ok else 0
@@ -53,7 +59,8 @@ def main() -> int:
                 print(f"[مدرک] {c.national_id} {cred.kind} ({status}): "
                       f"{'OK' if ok else 'خطا — ' + msg}")
         print("-" * 40)
-        print(f"عکس: {p_ok} موفق، {p_err} خطا | مدارک: {c_ok} موفق، {c_err} خطا")
+        print(f"عکس: {p_ok} موفق، {p_err} خطا | مدارک: {c_ok} موفق، {c_err} خطا"
+              + (f" | بدون کد ملی: {skipped} رد" if skipped else ""))
         print("مدرک بدون فایل ثبت‌شده به‌عنوان خطا شمرده نمی‌شود مگر فایل یافت نشود.")
         return 0
 
