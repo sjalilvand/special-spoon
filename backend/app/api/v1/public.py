@@ -1,4 +1,5 @@
 """APIهای عمومی سایت (بدون احراز هویت) - فاز ۱۰ + رزرو آنلاین فاز ۲۱ + فاز ۶۹ پرداخت آنلاین و امتیازدهی"""
+import hashlib
 import re
 import secrets
 import time
@@ -174,8 +175,10 @@ def public_counselors(db: Session = Depends(get_db)) -> dict:
         return None, None
 
     def _sort_key(c: Counselor):
+        # فاز ۱۳۳/رفع: مشاوران عکس‌داردار همیشه پیش از بی‌عکس‌ها (درخواست کاربر)؛
+        # درون هر گروه، ترتیب قبلی (امتیاز، تعداد نظر، نام خانوادگی)
         avg, cnt = ratings.get(c.id, (0.0, 0))
-        return (-(avg or 0.0), -cnt, c.last_name)
+        return (not c.photo_path, -(avg or 0.0), -cnt, c.last_name)
 
     out = []
     for c in sorted(items, key=_sort_key):
@@ -188,7 +191,11 @@ def public_counselors(db: Session = Depends(get_db)) -> dict:
             "specialty": c.specialty,
             # فاز ۱۳۰ — مدرک تحصیلی در فهرست (کارت‌های صفحهٔ رزرو نوبت)
             "degree": c.degree,
-            "photo_url": f"/api/v1/public/counselors/{c.id}/photo" if c.photo_path else None,
+            # فاز ۱۳۳/رفع: کارت‌ها بندانگشتی سبک می‌گیرند؛ v=نام فایل برای ابطال کش مرورگر
+            "photo_url": (
+                f"/api/v1/public/counselors/{c.id}/photo?t=thumb&v={Path(c.photo_path).name}"
+                if c.photo_path else None
+            ),
             "province_code": pcode,
             "province_name": pname,
             "branch_name": b.name if b is not None else None,
@@ -255,9 +262,41 @@ def public_services(db: Session = Depends(get_db)) -> dict:
 
 _PHOTO_MEDIA = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp"}
 
+# فاز ۱۳۳/رفع — کارایی و پایداری لود عکس کارت‌ها:
+# عکس‌های کارتابلی تا ۱.۹MB هستند و بدون هدر کش در هر بازدید دوباره دانلود می‌شدند
+# (عارضهٔ میدانی: چند عکس ناقص/کند در صفحهٔ رزرو). سه ضدرع: بندانگشتی ۲۵۶px روی
+# دیسک (Pillow، lazily و idempotent)، هدر کش نسخه‌دار (v=نام فایل → immutable)،
+# و ETag/304 برای URLهای بدون نسخه (پنل) تا پس از آپلود نسخهٔ جدید تازه بمانند.
+_THUMB_SUFFIX = ".thumb.jpg"
+_THUMB_SIZE = 256
+
+
+def _ensure_thumb(p: Path) -> Path | None:
+    """بندانگشتی ۲۵۶px کنار فایل اصلی؛ خطا/فایل خراب → None تا اصل سرو شود."""
+    tp = p.with_name(p.name + _THUMB_SUFFIX)
+    tmp = None
+    try:
+        if tp.is_file() and tp.stat().st_mtime >= p.stat().st_mtime:
+            return tp
+        from PIL import Image  # Pillow جزو وابستگی‌های backend است
+        with Image.open(p) as im:
+            im = im.convert("RGB")
+            im.thumbnail((_THUMB_SIZE, _THUMB_SIZE))
+            tmp = p.with_name(tp.name + f".tmp{uuid.uuid4().hex[:6]}")
+            im.save(tmp, "JPEG", quality=82)
+        tmp.replace(tp)  # اتمیک
+        return tp
+    except Exception:
+        if tmp is not None:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return None
+
 
 @router.get("/counselors/{counselor_id}/photo")
-def counselor_photo(counselor_id: uuid.UUID, db: Session = Depends(get_db)):
+def counselor_photo(counselor_id: uuid.UUID, request: Request, t: str | None = Query(default=None), db: Session = Depends(get_db)):
     c = db.get(Counselor, counselor_id)
     if c is None or not c.photo_path:
         raise HTTPException(status_code=404, detail="عکس یافت نشد")
@@ -266,8 +305,18 @@ def counselor_photo(counselor_id: uuid.UUID, db: Session = Depends(get_db)):
     p = (base / c.photo_path).resolve()
     if not str(p).startswith(str(base)) or not p.is_file():
         raise HTTPException(status_code=404, detail="عکس یافت نشد")
-    media = _PHOTO_MEDIA.get(p.suffix.lower(), "application/octet-stream")
-    return FileResponse(p, media_type=media)
+    target = p
+    if t == "thumb":
+        target = _ensure_thumb(p) or p
+    media = _PHOTO_MEDIA.get(target.suffix.lower(), "application/octet-stream")
+    etag = '"r' + hashlib.sha1(f"{counselor_id}:{target.name}".encode()).hexdigest()[:24] + '"'
+    headers = {"ETag": etag}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    headers["Cache-Control"] = (
+        "public, max-age=31536000, immutable" if request.query_params.get("v") else "no-cache"
+    )
+    return FileResponse(target, media_type=media, headers=headers)
 
 
 @router.get("/counselors/{counselor_id}")
@@ -286,7 +335,10 @@ def public_counselor_profile(counselor_id: uuid.UUID, db: Session = Depends(get_
         "professional_title": c.professional_title,
         "specialty": c.specialty,
         "degree": c.degree,
-        "photo_url": f"/api/v1/public/counselors/{c.id}/photo" if c.photo_path else None,
+        "photo_url": (
+            f"/api/v1/public/counselors/{c.id}/photo?t=thumb&v={Path(c.photo_path).name}"
+            if c.photo_path else None
+        ),
         "province_code": branch.province_code if branch else None,
         "province_name": branch.province if branch else None,
         "branch_name": branch.name if branch else None,

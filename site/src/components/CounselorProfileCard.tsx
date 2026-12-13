@@ -1,5 +1,6 @@
 ﻿import cardBgImg from "../assets/15.png";
 import { Avatar, Box, Chip, Stack, Typography } from "@mui/material";
+import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 export const DEFAULT_COUNSELOR_PHOTO = "/assets/counselors/default-counselor.jpg";
@@ -37,6 +38,13 @@ export default function CounselorProfileCard({
   name, photoUrl, avatarLetter, subtitle, chips = [], ratingNode, children, className, variant = "card", onClick,
 }: CounselorProfileCardProps) {
   const isProfile = variant === "profile";
+  // فاز ۱۳۳/رفع: اگر عکس در مرورگر لود نشد (قطع درخواست/کندی شبکه)، به‌جای تصویر
+  // خراب و سرریز متن alt، آواتار حروفی برگردد (عارضهٔ میدانی ۱۳ آذر)
+  const [photoError, setPhotoError] = useState(false);
+  useEffect(() => {
+    setPhotoError(false);
+  }, [photoUrl]);
+  const showPhoto = Boolean(photoUrl) && !photoError;
 
   return (
     <Box
@@ -89,11 +97,14 @@ export default function CounselorProfileCard({
           boxShadow: "inset 0 2px 8px rgba(0,0,0,0.12)",
         }}
       >
-        {photoUrl ? (
+        {showPhoto ? (
           <Box
             component="img"
-            src={photoUrl}
+            src={photoUrl ?? undefined}
             alt={name}
+            onError={() => setPhotoError(true)}
+            loading="lazy"
+            decoding="async"
             sx={{
               width: "100%",
               height: "100%",
