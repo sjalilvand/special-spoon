@@ -136,9 +136,15 @@ def import_export(
     db: Session,
     payload: dict,
     *,
-    upload_root: Path = Path("uploads"),
+    upload_root: Path | None = None,
 ) -> dict:
-    """ورود خروجی رزپرو به رزسی — idempotent؛ خلاصهٔ شمارشی برمی‌گرداند."""
+    """ورود خروجی رزپرو به رزسی — idempotent؛ خلاصهٔ شمارشی برمی‌گرداند.
+
+    رفع ۱۳۳: پیش‌فرضِ ریشهٔ ذخیره از settings.upload_dir (env: UPLOAD_DIR) خوانده
+    می‌شود نه از CWD — عارضهٔ میدانی: runner با CWD متفاوت از سرویس API فایل را در
+    پوشهٔ دیگری می‌نوشت و endpoint عکس آن را پیدا نمی‌کرد."""
+    if upload_root is None:
+        upload_root = Path(get_settings().upload_dir)
     summary = {
         "counselors_created": 0,
         "counselors_updated": 0,

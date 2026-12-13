@@ -73,14 +73,16 @@ async def upload_counselor_photo(
     if ext is None:
         raise HTTPException(status_code=422, detail="فقط تصویر JPEG/PNG/WebP پذیرفته می‌شود")
 
-    folder = Path("uploads") / "counselor_photos"
+    # رفع ۱۳۳: ریشه از settings.upload_dir (env: UPLOAD_DIR) نه CWD — هم‌راستا با endpoint عکس عمومی
+    base = Path(get_settings().upload_dir)
+    folder = base / "counselor_photos"
     folder.mkdir(parents=True, exist_ok=True)
     fname = f"{uuid.uuid4().hex}.{ext}"
     (folder / fname).write_bytes(data)
 
     # حذف عکس قبلی (best-effort)
     if c.photo_path:
-        old = Path("uploads") / c.photo_path
+        old = base / c.photo_path
         try:
             if old.is_file():
                 old.unlink()

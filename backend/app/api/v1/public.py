@@ -261,7 +261,8 @@ def counselor_photo(counselor_id: uuid.UUID, db: Session = Depends(get_db)):
     c = db.get(Counselor, counselor_id)
     if c is None or not c.photo_path:
         raise HTTPException(status_code=404, detail="عکس یافت نشد")
-    base = Path("uploads").resolve()
+    # رفع ۱۳۳: ریشه از settings.upload_dir (env: UPLOAD_DIR) نه CWD — هم‌راستا با سرویس import رزپرو
+    base = Path(settings.upload_dir).resolve()
     p = (base / c.photo_path).resolve()
     if not str(p).startswith(str(base)) or not p.is_file():
         raise HTTPException(status_code=404, detail="عکس یافت نشد")

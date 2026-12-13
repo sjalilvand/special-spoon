@@ -43,7 +43,8 @@ def _item_from_file(doc_type: str, rel_path: str | None, filename: str,
     """خواندن فایل از پوشهٔ uploads و ساخت آیتم payload (نبود فایل → None)"""
     if not rel_path:
         return None
-    p = Path("uploads") / rel_path
+    # رفع ۱۳۳: ریشه از settings.upload_dir (env: UPLOAD_DIR) نه CWD — هم‌راستا با import رزپرو
+    p = Path(get_settings().upload_dir) / rel_path
     try:
         data = p.read_bytes()
     except OSError:
