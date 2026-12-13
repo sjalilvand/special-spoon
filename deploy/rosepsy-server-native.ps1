@@ -1747,7 +1747,7 @@ function Invoke-Setup {
         New-Item -ItemType Directory -Force -Path $d | Out-Null
     }
     try { Start-Transcript -Path ("$LogDir\native-setup-{0}.log" -f (Get-Date -Format 'yyyyMMdd-HHmmss')) | Out-Null } catch {}
-    Write-Host '=== Rosepsy - استقرار بومی ویندوز (بدون Docker) - نسخهٔ 1.0.33 ===' -ForegroundColor Cyan
+    Write-Host '=== Rosepsy - استقرار بومی ویندوز (بدون Docker) - نسخهٔ 1.0.34 ===' -ForegroundColor Cyan
     Test-ReservedPortsFree
     if (-not (Get-Command curl.exe -ErrorAction SilentlyContinue)) { throw 'curl.exe یافت نشد (باید در Windows Server درون‌ساخت باشد)' }
     # رفع اشکال ۱.۰.۸: WinSW پیش‌تر هرگز دانلود نمی‌شد و rosepsy-api در گام ۱۱ کل اجرا را می‌خواباند؛
@@ -1836,6 +1836,9 @@ function Invoke-Upgrade {
             Write-Ok "سرویس $s ری‌استارت شد"
         }
     }
+    # فاز ۱۳۳/رفع: ثبت یا به‌روزرسانی تسک همگام‌سازی رزپرو در جریان ارتقا هم انجام شود
+    # (قبلاً فقط در نصب تازه بود — عارضهٔ میدانی: ارتقای سرور فعال، تسک ثبت نشد). idempotent با /F
+    Install-RoseProSyncTask
     # ۱.۰.۲۲: تست وب + ری‌استارت سخت caddy - اگر فرایند کهنه‌ای پورت وب را نگه داشته
     # باشد، Restart-Service پیکربندی جدید را بار نمی‌کند (پاسخ /panel همان پاسخ
     # قدیمی می‌ماند)؛ پس در صورت نبودن ۳۰۱، فرایندهای caddy به‌زور بسته و سرویس
