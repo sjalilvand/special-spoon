@@ -7,6 +7,9 @@ r"""فاز ۱۳۳ — ورود مشاوران و مدارک از کارتابل 
 - عکس پرسنلی → photo_path مشاور؛ بقیهٔ مدارک → ردیف CounselorCredential با
   وضعیت «در انتظار تایید» (pending) تا مدیر در پنل تایید/رد کند؛
 - فایل‌ها زیر uploads/rosepro/<کدملی>/ ذخیره می‌شوند؛
+- عکس‌های اصلی پرونده (پرسنلی/سند/پروانه) بر اساس «نوع» تطبیق داده می‌شوند نه
+  نام فایل — بارگذاری مجدد عکس در کارتابل، همان مدرک را به‌روز می‌کند و
+  رکورد تکراری نمی‌سازد (رکوردهای قدیمیِ کلید نام‌دار مهاجرت/پاکسازی می‌شوند)؛
 - اجرای مکرر امن است: هر مدرک با external_key پایدار پیدا می‌شود؛ اگر محتوای
   فایل (sha256) تغییر نکرده باشد skip می‌شود و اگر تغییر کرده باشد نسخهٔ جدید
   ذخیره و مدرک دوباره «در انتظار تایید» می‌شود.
@@ -36,6 +39,9 @@ log = logging.getLogger("rosepro-import")
 # (photo_path مشاور) و مدرک محسوب نمی‌شود. kindهای کارتابلیِ بدون معادل
 # رزسی (deed_photo/other) عیناً در kind ذخیره می‌شوند؛ پنل برچسب فارسی دارد.
 PHOTO_DOC_TYPE = "personal_photo"
+# عکس‌های اصلی پرونده — مثل کارتابل بر اساس «نوع» تطبیق داده می‌شوند نه نام فایل،
+# تا بارگذاری مجدد عکس در کارتابل، همان مدرک رزسی را به‌روز کند نه رکورد تکراری بسازد.
+_PHOTO_KEY_TYPES = {PHOTO_DOC_TYPE, "deed_photo", "permit_photo"}
 _DOC_KINDS = {
     "permit_photo": "license",
     "license": "license",
@@ -132,6 +138,50 @@ def _save_file(upload_root: Path, nid: str, doc_type: str, data: bytes, filename
     return f"rosepro/{nid}/{fname}"
 
 
+def _unlink_if_rosepro(upload_root: Path, rel_path: str | None) -> None:
+    """حذف فایل قدیمی بی‌مرجع — فقط زیر پوشهٔ rosepro/ (فایل‌های منبع دیگر دست‌نخورده می‌مانند)"""
+    if not rel_path:
+        return
+    rel = str(rel_path).replace("\\", "/").lstrip("/")
+    if not rel.startswith("rosepro/"):
+        return
+    try:
+        (upload_root / rel).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _find_photo_credential(db: Session, nid: str, doc_type: str,
+                           upload_root: Path) -> CounselorCredential | None:
+    """مدرک عکسیِ همگام‌شده از رزپرو برای (کدملی، نوع سند).
+
+    کلید جدید بر اساس نوع است (rosepro:{nid}:{doc_type}). رکوردهای قدیمی که با
+    کلید نام‌دار (rosepro:{nid}:{doc_type}:{filename}) ساخته شده‌اند هم پیدا
+    می‌شوند؛ جدیدترین‌شان به کلید نوع‌محور ارتقا می‌یابد و بقیه (تکراری‌های
+    ناشی از تغییر نام فایل در رزپرو) با فایل‌شان حذف می‌شوند."""
+    new_key = f"rosepro:{nid}:{doc_type}"[:120]
+    cred = db.scalar(
+        select(CounselorCredential).where(CounselorCredential.external_key == new_key)
+    )
+    if cred is not None:
+        return cred
+    legacy_prefix = f"rosepro:{nid}:{doc_type}:"
+    legacy = list(db.scalars(
+        select(CounselorCredential)
+        .where(CounselorCredential.external_key.like(legacy_prefix + "%"))
+        .order_by(CounselorCredential.created_at.desc())
+    ))
+    if not legacy:
+        return None
+    for extra in legacy[1:]:
+        # تکراری‌های قدیمی‌تر همان عکس — حذف رکورد و فایل بی‌مرجع
+        _unlink_if_rosepro(upload_root, extra.file_path)
+        db.delete(extra)
+    cred = legacy[0]
+    cred.external_key = new_key
+    return cred
+
+
 def import_export(
     db: Session,
     payload: dict,
@@ -218,28 +268,43 @@ def import_export(
                     if _file_sha(upload_root, counselor.photo_path) == sha:
                         summary["photos_skipped"] += 1
                         continue
+                    old_photo = counselor.photo_path
                     counselor.photo_path = _save_file(upload_root, nid, doc_type, data, filename)
+                    # فایل عکس قدیمی که دیگر هیچ ارجاعی ندارد حذف می‌شود (جایگزینی، نه انباشت)
+                    if old_photo and old_photo != counselor.photo_path:
+                        _unlink_if_rosepro(upload_root, old_photo)
                     summary["photos_updated"] += 1
                     continue
 
                 kind = _DOC_KINDS.get(doc_type, "other")
-                external_key = f"rosepro:{nid}:{doc_type}:{filename}"[:120]
-                cred = db.scalar(
-                    select(CounselorCredential)
-                    .where(CounselorCredential.external_key == external_key)
-                )
+                if doc_type in _PHOTO_KEY_TYPES:
+                    # عکس‌های اصلی پرونده — تطبیق بر اساس نوع (نه نام فایل) تا
+                    # بارگذاری مجدد عکس در رزپرو همین مدرک را بروزرسانی کند
+                    external_key = f"rosepro:{nid}:{doc_type}"[:120]
+                    cred = _find_photo_credential(db, nid, doc_type, upload_root)
+                else:
+                    external_key = f"rosepro:{nid}:{doc_type}:{filename}"[:120]
+                    cred = db.scalar(
+                        select(CounselorCredential)
+                        .where(CounselorCredential.external_key == external_key)
+                    )
                 if cred is not None:
                     # همان مدرک قبلی — فقط اگر محتوا عوض شده فایل جدید و بازبینی دوباره
                     if _file_sha(upload_root, cred.file_path) == sha:
                         summary["credentials_skipped"] += 1
                         continue
+                    old_path = cred.file_path
                     cred.file_path = _save_file(upload_root, nid, doc_type, data, filename)
+                    cred.title = f"{_DOC_LABELS.get(doc_type, doc_type)} — {filename}"[:200]
                     if cred.verification_status == CredentialVerificationStatus.APPROVED:
                         # نسخهٔ جدیدِ مدرکِ تأییدشده باید دوباره تایید شود
                         cred.verification_status = CredentialVerificationStatus.PENDING
                         cred.reviewed_by = None
                         cred.reviewed_at = None
                     cred.review_note = f"همگام‌شده از رزپرو — نسخهٔ جدید {_now()} sha256={sha[:12]}"[:500]
+                    # فایل نسخهٔ قبلی که دیگر هیچ ارجاعی ندارد حذف می‌شود (جایگزینی، نه انباشت)
+                    if old_path and old_path != cred.file_path:
+                        _unlink_if_rosepro(upload_root, old_path)
                     summary["credentials_updated"] += 1
                 else:
                     db.add(CounselorCredential(
