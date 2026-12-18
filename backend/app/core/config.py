@@ -1,10 +1,16 @@
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+    # مسیر مطلق .env کنار backend/ — با CWD هرچه باشد (مثلاً System32 در
+    # تسک‌های زمان‌بندی مثل Rosepsy RosePro Sync) فایل پیدا می‌شود؛ قبلاً
+    # نسبی بود و job همگام‌سازی رزپرو توکن پیش‌فرض می‌گرفت → http 401
+    model_config = SettingsConfigDict(
+        env_file=str(Path(__file__).resolve().parents[2] / ".env"), extra="ignore"
+    )
 
     app_name: str = "Rosedoctor"
     app_version: str = "0.59.2"

@@ -8,9 +8,14 @@ r"""فاز ۱۳۳ — job زمان‌بندی‌شدهٔ ورود مشاوران
 اجرای تکراری idempotent است؛ خروجی: یک خط JSON خلاصه.
 """
 import json
+import os
 import sys
 
-sys.path.insert(0, __file__.rsplit("\\", 1)[0] if "\\" in __file__ else ".")
+# مبنای اجرا همیشه backend/ باشد (تسک زمان‌بندی با CWD=System32 اجرا می‌شود
+# و قبلاً .env نسبی خوانده نمی‌شد → توکن پیش‌فرض → http 401 در run.log)
+BACKEND_DIR = os.path.dirname(os.path.abspath(__file__))
+os.chdir(BACKEND_DIR)
+sys.path.insert(0, BACKEND_DIR)
 
 from app.db.session import SessionLocal  # noqa: E402
 from app.services.rosepro_import import fetch_export, import_export  # noqa: E402
