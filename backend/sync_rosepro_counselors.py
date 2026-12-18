@@ -18,20 +18,26 @@ os.chdir(BACKEND_DIR)
 sys.path.insert(0, BACKEND_DIR)
 
 from app.db.session import SessionLocal  # noqa: E402
-from app.services.rosepro_import import fetch_export, import_export  # noqa: E402
+from app.services.rosepro_import import (  # noqa: E402
+    extract_watermark, fetch_export, import_export, load_since, save_since,
+)
 
 
 def main() -> int:
-    payload, msg = fetch_export()
+    since = load_since()
+    payload, msg = fetch_export(since or None)
     if payload is None:
-        print(json.dumps({"ok": False, "error": msg}, ensure_ascii=False))
+        print(json.dumps({"ok": False, "error": msg, "since": since or None},
+                         ensure_ascii=False))
         return 1
     db = SessionLocal()
     try:
         summary = import_export(db, payload)
     finally:
         db.close()
-    print(json.dumps({"ok": True, "count": payload.get("count"), **summary},
+    save_since(extract_watermark(payload))  # بنیه فقط پس از import کامل موفق جلو می‌رود
+    print(json.dumps({"ok": True, "count": payload.get("count"),
+                      "since_used": since or None, **summary},
                      ensure_ascii=False))
     return 0
 

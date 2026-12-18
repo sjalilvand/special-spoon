@@ -74,6 +74,9 @@ class Settings(BaseSettings):
     # فاز ۱۳۳ — جهت درست انتقال (رزپرو → رزسی): مسیر خروجی کارتابل که اسکریپت
     # sync_rosepro_counselors.py هر ۵ دقیقه با همان توکن مشترک می‌خواند
     rosepro_export_url: str = "http://127.0.0.1:8086/api/sync/counselors-export"
+    # فاز ۱۴۲ — خروجی کامل کارتابل (base64 همهٔ فایل‌ها) سنگین است؛ timeout
+    # مخصوص import جدا از پل push تا اجرای اولِ بدون since هم timeout نشود
+    rosepro_import_timeout_seconds: float = 120.0
 
     # فاز ۴۱ - ADR-03 گام ۴: انقضای اعلام‌شده v1
     # warn (پیش‌فرض): فقط هدرهای Deprecation/Sunset/Warning روی پاسخ‌های /api/v1

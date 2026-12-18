@@ -21,6 +21,7 @@ import json
 import logging
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
@@ -93,13 +94,58 @@ def _safe_name(name: str) -> str:
     return re.sub(r"[^\w\u0600-\u06FF.()-]+", "_", base)[:120] or "file"
 
 
-def fetch_export() -> tuple[dict | None, str]:
-    """خواندن خروجی کارتابل رزپرو — (payload, پیام). خطا → (None, علت)."""
+# فاز ۱۴۲ — بنیهٔ همگام‌سازی: «since» فقط بعد از import کامل موفق جلو می‌رود.
+# مقدار از خود دادهٔ کارتابل (updated_at/uploaded_at) برداشته می‌شود تا فرمت و
+# منطقهٔ زمانی بدون حدس درست بماند؛ فایل state کنار backend/logs/.
+_STATE_FILE = Path(__file__).resolve().parents[2] / "logs" / "rosepro-import-state.json"
+
+
+def load_since() -> str:
+    try:
+        return str(json.loads(_STATE_FILE.read_text("utf-8")).get("since") or "")
+    except Exception:  # noqa: BLE001 — state خراب/نبود یعنی خروجی کامل
+        return ""
+
+
+def save_since(value: str) -> None:
+    if not value:
+        return
+    try:
+        _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _STATE_FILE.write_text(json.dumps({"since": value}, ensure_ascii=False),
+                               "utf-8")
+    except OSError:
+        pass  # خرابی نوشتن state هرگز جریان اصلی را نمی‌شکند
+
+
+def extract_watermark(payload: dict) -> str:
+    """بزرگ‌ترین stamp دیده‌شده در payload — بنیهٔ امن اجرای بعدی.
+
+    از generated_at استفاده نمی‌کنیم تا تغییری که بین ساخت payload و پاسخ
+    رخ داده ولی هنوز در payload نیامده، در اجرای بعدی از دست نرود."""
+    stamps: list[str] = []
+    for c in payload.get("counselors") or []:
+        stamps.append(str(c.get("updated_at") or ""))
+        for d in c.get("documents") or []:
+            stamps.append(str(d.get("uploaded_at") or ""))
+    return max([s for s in stamps if s], default="")
+
+
+def fetch_export(since: str | None = None) -> tuple[dict | None, str]:
+    """خواندن خروجی کارتابل رزپرو — (payload, پیام). خطا → (None, علت).
+
+    فاز ۱۴۲: با since (بنیهٔ اجرای موفق قبلی) کارتابل فقط کاربران/مدارک
+    تغییرکرده را برمی‌گرداند؛ بدون آن خروجی کامل (base64 همهٔ فایل‌ها) ساخته
+    می‌شود که با ۱۰۰۰+ پرونده از حد timeout فراتر می‌رود (عارضهٔ میدانی:
+    run.log = "timed out")."""
     s = get_settings()
     if not s.rosepro_sync_enabled:
         return None, "disabled"
+    url = s.rosepro_export_url
+    if since:
+        url += ("&" if "?" in url else "?") + urlencode({"since": since})
     req = urllib.request.Request(
-        s.rosepro_export_url,
+        url,
         headers={
             "X-Sync-Token": s.rosepro_sync_token,
             "User-Agent": "rosepsy-import",
@@ -107,7 +153,9 @@ def fetch_export() -> tuple[dict | None, str]:
         method="GET",
     )
     try:
-        with urllib.request.urlopen(req, timeout=s.rosepro_sync_timeout_seconds) as resp:
+        with urllib.request.urlopen(
+            req, timeout=s.rosepro_import_timeout_seconds
+        ) as resp:
             body = json.loads(resp.read().decode("utf-8") or "{}")
             if not body.get("ok"):
                 return None, str(body.get("error", "unknown"))
