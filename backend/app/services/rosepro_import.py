@@ -19,7 +19,9 @@ import base64
 import hashlib
 import json
 import logging
+import os
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -98,6 +100,7 @@ def _safe_name(name: str) -> str:
 # مقدار از خود دادهٔ کارتابل (updated_at/uploaded_at) برداشته می‌شود تا فرمت و
 # منطقهٔ زمانی بدون حدس درست بماند؛ فایل state کنار backend/logs/.
 _STATE_FILE = Path(__file__).resolve().parents[2] / "logs" / "rosepro-import-state.json"
+_LOCK_FILE = _STATE_FILE.parent / "rosepro-import.lock"
 
 
 def load_since() -> str:
@@ -118,6 +121,70 @@ def save_since(value: str) -> None:
         pass  # خرابی نوشتن state هرگز جریان اصلی را نمی‌شکند
 
 
+def load_stamps() -> dict:
+    """نقشهٔ کدملی → stamp آخرین import موفق هر پرونده (فاز ۱۴۲)."""
+    try:
+        return dict(json.loads(_STATE_FILE.read_text("utf-8")).get("users") or {})
+    except Exception:  # noqa: BLE001 — state خراب/نبود یعنی همه پرونده‌ها چک شود
+        return {}
+
+
+def save_stamps(stamps: dict) -> None:
+    """ثبت پیشرفت پس از هر پروندهٔ موفق — اجرای بعدی/خراب از همین‌جا ادامه می‌دهد."""
+    try:
+        _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        old = {}
+        try:
+            old = json.loads(_STATE_FILE.read_text("utf-8"))
+            if not isinstance(old, dict):
+                old = {}
+        except Exception:  # noqa: BLE001
+            pass
+        old["users"] = stamps
+        _STATE_FILE.write_text(json.dumps(old, ensure_ascii=False), "utf-8")
+    except OSError:
+        pass  # خرابی نوشتن state هرگز جریان اصلی را نمی‌شکند
+
+
+def user_stamp(u: dict) -> str:
+    """بزرگ‌ترین stamp پرونده (updated_at کاربر + uploaded_at مدارک) — مبنای تشخیص تغییر."""
+    stamps = [str(u.get("updated_at") or "")]
+    for d in u.get("documents") or []:
+        stamps.append(str(d.get("uploaded_at") or ""))
+    return max([s for s in stamps if s], default="")
+
+
+def acquire_lock() -> int | None:
+    """قفل اجرای هم‌زمان — schtasks هر ۵ دقیقه است و گذرِ اول ممکن است طولانی باشد.
+    قفل ماندگارِ بیش از ۳۰ دقیقه کهنه فرض و شکسته می‌شود."""
+    try:
+        _STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(_LOCK_FILE), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        os.write(fd, str(os.getpid()).encode())
+        return fd
+    except FileExistsError:
+        try:
+            if time.time() - _LOCK_FILE.stat().st_mtime > 1800:
+                _LOCK_FILE.unlink(missing_ok=True)
+                return acquire_lock()
+        except OSError:
+            pass
+        return None
+
+
+def release_lock(fd: int | None) -> None:
+    if fd is None:
+        return
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+    try:
+        _LOCK_FILE.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def extract_watermark(payload: dict) -> str:
     """بزرگ‌ترین stamp دیده‌شده در payload — بنیهٔ امن اجرای بعدی.
 
@@ -131,19 +198,30 @@ def extract_watermark(payload: dict) -> str:
     return max([s for s in stamps if s], default="")
 
 
-def fetch_export(since: str | None = None) -> tuple[dict | None, str]:
+def fetch_export(since: str | None = None, national_id: str | None = None,
+                 lite: bool = False) -> tuple[dict | None, str]:
     """خواندن خروجی کارتابل رزپرو — (payload, پیام). خطا → (None, علت).
 
-    فاز ۱۴۲: با since (بنیهٔ اجرای موفق قبلی) کارتابل فقط کاربران/مدارک
-    تغییرکرده را برمی‌گرداند؛ بدون آن خروجی کامل (base64 همهٔ فایل‌ها) ساخته
-    می‌شود که با ۱۰۰۰+ پرونده از حد timeout فراتر می‌رود (عارضهٔ میدانی:
-    run.log = "timed out")."""
+    پارامترها (فاز ۱۴۲):
+      since        فقط کاربران/مدارک تغییرکرده پس از این stamp
+      national_id  فقط همان پرونده (درخواست کوچک تک‌پرونده‌ای برای flow چانکی)
+      lite=True    فقط فراداده بدون محتوای فایل (فهرست سبک؛ کارتابل باید
+                   ?lite=1 را پشتیبانی کند — پاسخ با lite=true مشخص می‌شود)
+    بدون هیچ‌کدام، خروجی کامل (base64 همهٔ فایل‌ها) ساخته می‌شود که با ۱۰۰۰+
+    پرونده از هر timeout بزرگ‌تر است (عارضهٔ میدانی: run.log = "timed out")."""
     s = get_settings()
     if not s.rosepro_sync_enabled:
         return None, "disabled"
-    url = s.rosepro_export_url
+    params: dict = {}
     if since:
-        url += ("&" if "?" in url else "?") + urlencode({"since": since})
+        params["since"] = since
+    if national_id:
+        params["national_id"] = national_id
+    if lite:
+        params["lite"] = "1"
+    url = s.rosepro_export_url
+    if params:
+        url += ("&" if "?" in url else "?") + urlencode(params)
     req = urllib.request.Request(
         url,
         headers={
@@ -164,6 +242,67 @@ def fetch_export(since: str | None = None) -> tuple[dict | None, str]:
         return None, f"http {e.code}"
     except Exception as e:  # noqa: BLE001 — خطای شبکه هرگز سرور را نمی‌شکند
         return None, str(e)[:160]
+
+
+_EMPTY_SUMMARY = {
+    "counselors_created": 0,
+    "counselors_updated": 0,
+    "photos_updated": 0,
+    "photos_skipped": 0,
+    "credentials_created": 0,
+    "credentials_updated": 0,
+    "credentials_skipped": 0,
+    "errors": [],
+}
+
+
+def _merge_summary(dst: dict, src: dict) -> dict:
+    for k, v in (src or {}).items():
+        if k == "errors":
+            dst["errors"] = (dst.get("errors") or []) + list(v or [])
+        elif isinstance(v, (int, float)):
+            dst[k] = dst.get(k, 0) + v
+        else:
+            dst[k] = v
+    return dst
+
+
+def run_import(db: Session) -> tuple[bool, dict]:
+    """جریان اصلی job (فاز ۱۴۲): فهرست سبک → فقط پرونده‌های تغییرکرده، تک‌به‌تک.
+
+    چرا چانکی: پاسخِ کامل (base64 همهٔ فایل‌ها) با ۱۰۰۰+ پرونده حتی از timeout
+    ۲۴۰ ثانیه بزرگ‌تر می‌شود. اینجا هر درخواست کوچک است، هر پروندهٔ موفق بلافاصله
+    در state ثبت می‌شود (ادامه‌پذیر پس از قطع/خرابی) و اگر کارتابل قدیمی باشد و
+    lite را نشناسد، همان پاسخ کامل یکجا وارد می‌شود (رفتار قبلی).
+    خروجی: (ok, summary)"""
+    summary: dict = {**_EMPTY_SUMMARY, "errors": []}
+    listing, msg = fetch_export(lite=True)
+    if listing is None:
+        return False, {"error": msg}
+    users = listing.get("counselors") or []
+    if not listing.get("lite"):
+        # کارتابل قدیمی — پارامتر lite ناشناخته و خروجی کامل آمد
+        _merge_summary(summary, import_export(db, listing))
+        save_stamps({str(u.get("national_id")): user_stamp(u) for u in users})
+        return True, summary
+
+    stamps = load_stamps()
+    changed = [u for u in users
+               if user_stamp(u) != stamps.get(str(u.get("national_id") or ""))]
+    summary["total_known"] = len(users)
+    summary["changed"] = len(changed)
+    for u in changed:
+        nid = str(u.get("national_id") or "")
+        stamp = user_stamp(u)
+        full, m = fetch_export(national_id=nid)
+        if full is None:
+            summary["errors"].append({"national_id": nid[:20], "error": m})
+            continue
+        _merge_summary(summary, import_export(db, full))
+        stamps[nid] = stamp
+        save_stamps(stamps)  # ادامه‌پذیری: فقط پرونده‌های موفق ثبت می‌شوند
+    save_stamps(stamps)
+    return True, summary
 
 
 def _file_sha(upload_root: Path, rel_path: str | None) -> str | None:
