@@ -156,7 +156,7 @@
 #  حالت‌ها: doctor | setup | upgrade | psychseed | backup | status
 # ============================================================================
 param(
-    [ValidateSet('doctor','setup','upgrade','psychseed','backup','status')]
+    [ValidateSet('doctor','setup','upgrade','psychseed','backup','status','tls')]
     [string]$Mode = 'setup',
     [string]$BaseDir = 'C:\rosepsy',
     [string]$RepoUrl = 'https://github.com/sjalilvand/special-spoon.git',
@@ -171,6 +171,18 @@ param(
     # ۱.۰.۳۱: پورت وب جایگزین (موبایل) — وقتی فایروال شرکت هاستینگ 80/443 را بسته باشد،
     # معمولاً یک پورت غیراستاندارد با یک قانون ساده در پنل هاستینگ باز می‌شود.
     [int]$AltWebPort = 8080,
+    # ۱.۰.۳۳ — حالت tls: نصب گواهی خریداری‌شده و فعال‌سازی HTTPS روی 443
+    #   -TlsCertFile Certificate.txt -TlsKeyFile Private.key [-TlsCaBundleFile "CA Bundle.txt"]
+    #   یا با PFX:   -TlsPfxFile cert.pfx [-TlsPfxPassword ...] [-TlsKeyPassword ...]
+    #   بدون فایل جدید (گواهی از قبل نصب): فقط -Mode tls → هم‌راستاسازی + ری‌استارت
+    [string]$TlsCertFile = '',
+    [string]$TlsKeyFile = '',
+    [string]$TlsCaBundleFile = '',
+    [string]$TlsFullchainFile = '',
+    [string]$TlsPfxFile = '',
+    [string]$TlsPfxPassword = '',
+    [string]$TlsKeyPassword = '',
+    [switch]$TlsSetProduction,
     [string]$PipIndexUrl = '',
     [string]$NpmRegistry = '',
     [switch]$SkipFrontendBuild,
@@ -1190,6 +1202,30 @@ function Install-NodeAndBuildFrontend {
 function New-CaddyfileContent([string]$siteAddr, [string]$tlsNote) {
     $siteDist  = "$AppDir\site\dist"
     $panelDist = "$AppDir\frontend\dist"
+    # ۱.۰.۳۳ — TLS نصب‌شده: اگر certs\fullchain.pem + privkey.pem موجود باشند،
+    # بلوک سایت به حالت HTTPS می‌رود: دامنه روی 443 با گواهی خریداری‌شده، HTTPِ
+    # همان دامنه ریدایرکت به HTTPS؛ IP برهنه روی 80 بدون TLS می‌ماند (رفتار قبلی —
+    # جلوگیری از صفحهٔ سفید برای Host ناشناخته) و پورت جایگزین 8080 هم HTTP می‌ماند.
+    $certDir = "$BaseDir\certs"
+    $hasTls = (Test-Path "$certDir\fullchain.pem") -and (Test-Path "$certDir\privkey.pem")
+    if ($hasTls) {
+        $siteBlocks = @"
+https://$Domain, https://www.$Domain {
+        tls "$certDir\fullchain.pem" "$certDir\privkey.pem"
+        import rosepsy_site
+}
+
+http://$Domain, http://www.$Domain {
+        redir * https://{host}{uri} 301
+}
+"@
+    } else {
+        $siteBlocks = @"
+$siteAddr {
+        import rosepsy_site
+}
+"@
+    }
     $c = @"
 # Rosepsy - معادل دقیق deploy/nginx.conf در compose
 # $tlsNote
@@ -1280,9 +1316,7 @@ function New-CaddyfileContent([string]$siteAddr, [string]$tlsNote) {
         }
 }
 
-$siteAddr {
-        import rosepsy_site
-}
+$siteBlocks
 
 :$AltWebPort {
         import rosepsy_site
@@ -1298,7 +1332,13 @@ function Update-CaddyfileFromTemplate {
     # «فقط دامنه» تغییر کند، درخواست با Host دیگر (مثل IP برهنه) پاسخِ
     # «200 با بدنهٔ خالی» می‌گیرد - یعنی همان صفحهٔ سفید.
     $siteAddr = ":$WebHttpPort"
-    $tlsNote  = '# بدون TLS: این استقرار فقط HTTP است (پورت 443 بسته است)'
+    # ۱.۰.۳۳ — اگر گواهی نصب شده باشد، قالب به حالت HTTPS می‌رود (دامنه روی 443)
+    $certDirTls = "$BaseDir\certs"
+    $tlsNote = if ((Test-Path "$certDirTls\fullchain.pem") -and (Test-Path "$certDirTls\privkey.pem")) {
+        "# TLS فعال — گواهی نصب‌شده در $certDirTls (حالت tls native)"
+    } else {
+        '# بدون TLS: این استقرار فقط HTTP است (پورت 443 بسته است)'
+    }
     $content  = New-CaddyfileContent -siteAddr $siteAddr -tlsNote $tlsNote
     $caddyPath = "$EtcDir\Caddyfile"
     New-Item -ItemType Directory -Force -Path $EtcDir | Out-Null
@@ -1709,7 +1749,7 @@ function Invoke-HealthAndSummary {
             else { Write-Warn2 ("Caddy روی پورت {0} گوش نمی‌دهد - سرویس rosepsy-caddy و لاگ آن را بررسی کنید" -f $wp) }
         }
         if ($listenPorts -notcontains $WebHttpsPort) {
-            Write-Warn2 'TLS فعال نیست (قالب فعلی فقط HTTP روی 80/8080 است). برای HTTPS: ابتدا در پنل شرکت هاستینگ TCP 443 و 80 را باز کنید، سپس deploy\windows\rosepsy-server-tls.ps1 را اجرا کنید.'
+            Write-Warn2 'TLS فعال نیست (قالب فعلی فقط HTTP روی 80/8080 است). برای HTTPS با گواهی خریداری‌شده: فایل‌های Certificate/Key/CA Bundle را روی سرور بگذارید و deploy\rosepsy-server-native.ps1 -Mode tls -TlsCertFile ... -TlsKeyFile ... را اجرا کنید (راهنما: -Mode tls بدون پارامتر).'
         }
         Write-Host '  [یادآوری] اگر از بیرون (موبایل) خطای ERR_CONNECTION_TIMED_OUT می‌بینید، مشکل از فایروال شرکت هاستینگ است نه سرور: در پنل هاستینگ قانون Allow برای TCP 80 و 443 و 8080 ثبت کنید.' -ForegroundColor Yellow
     }
@@ -1927,6 +1967,185 @@ function Invoke-ManualBackup {
     } else { throw 'اسکریپت پشتیبان‌گیری هنوز ساخته نشده (اول -Mode setup)' }
 }
 
+# ---------- حالت tls — نصب گواهی خریداری‌شده و فعال‌سازی HTTPS (۱.۰.۳۳) ----------
+# نمونهٔ اجرا (PowerShell مدیر) — فایل‌های PEM:
+#   .\rosepsy-server-native.ps1 -Mode tls -TlsCertFile C:\ssl\Certificate.txt `
+#       -TlsKeyFile C:\ssl\Private.key -TlsCaBundleFile C:\ssl\"CA Bundle.txt"
+# یا با PFX:
+#   .\rosepsy-server-native.ps1 -Mode tls -TlsPfxFile C:\ssl\cert.pfx -TlsPfxPassword "..."
+# گواهی از قبل نصب است و فقط هم‌راستاسازی/ری‌استارت لازم است:
+#   .\rosepsy-server-native.ps1 -Mode tls
+function Find-OpensslExe {
+    foreach ($p in @("$PGBin\openssl.exe", "$BaseDir\runtime\caddy\openssl.exe",
+                     'C:\Program Files\Git\usr\bin\openssl.exe',
+                     'C:\Program Files\Git\mingw64\bin\openssl.exe')) {
+        if (Test-Path $p) { return $p }
+    }
+    $cmd = Get-Command openssl.exe -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    return $null
+}
+
+function Read-PemText([string]$Path) {
+    # نرمال‌سازی PEM: بدون BOM، LF، با newline پایانی — Caddy و openssl هر دو خوش‌خیم‌اند
+    $raw = [System.IO.File]::ReadAllText($Path)
+    $raw = $raw -replace "\ufeff", ''
+    $raw = $raw -replace "\r\n", "`n"
+    return $raw.TrimEnd("`n") + "`n"
+}
+
+function Invoke-TlsMode {
+    $certDir      = "$BaseDir\certs"
+    $fullchainDst = "$certDir\fullchain.pem"
+    $privkeyDst   = "$certDir\privkey.pem"
+    $already      = (Test-Path $fullchainDst) -and (Test-Path $privkeyDst)
+    $fresh        = [bool]($TlsCertFile -or $TlsPfxFile -or $TlsFullchainFile)
+
+    Write-Step 'حالت tls — نصب گواهی و فعال‌سازی HTTPS'
+
+    if (-not $fresh) {
+        if (-not $already) {
+            throw ('فایل گواهی/کلید داده نشد. نمونه: -Mode tls -TlsCertFile <Certificate.txt> ' +
+                   '-TlsKeyFile <Private.key> -TlsCaBundleFile <"CA Bundle.txt">  یا  -TlsPfxFile <cert.pfx>')
+        }
+        Write-Ok 'گواهی از قبل نصب است — هم‌راستاسازی Caddyfile و ری‌استارت'
+    } else {
+        New-Item -ItemType Directory -Force -Path $certDir | Out-Null
+        $ossl = Find-OpensslExe
+        if ($ossl) { Write-Ok ("openssl: $ossl") } else { Write-Warn2 'openssl پیدا نشد — اعتبارسنجی تطبیق کلید/گواهی رد می‌شود' }
+
+        if ($TlsPfxFile) {
+            if (-not (Test-Path $TlsPfxFile)) { throw "PFX پیدا نشد: $TlsPfxFile" }
+            if (-not $ossl) { throw 'برای PFX به openssl نیاز است (Git for Windows آن را دارد)' }
+            $passArg = @('-passin', ('pass:' + $TlsPfxPassword))
+            $tmpC = "$certDir\~all-certs.pem"
+            $tmpK = "$certDir\~key.pem"
+            & $ossl pkcs12 -in $TlsPfxFile @passArg -nokeys -nodes -out $tmpC | Out-Null
+            if ($LASTEXITCODE -ne 0) { Remove-Item $tmpC -Force -ErrorAction SilentlyContinue; throw 'استخراج گواهی از PFX ناموفق (رمز اشتباه؟)' }
+            & $ossl pkcs12 -in $TlsPfxFile @passArg -nocerts -nodes -out $tmpK | Out-Null
+            if ($LASTEXITCODE -ne 0) { Remove-Item $tmpK -Force -ErrorAction SilentlyContinue; throw 'استخراج کلید از PFX ناموفق' }
+            [System.IO.File]::WriteAllText($fullchainDst, (Read-PemText $tmpC), (New-Object System.Text.UTF8Encoding($false)))
+            [System.IO.File]::WriteAllText($privkeyDst, (Read-PemText $tmpK), (New-Object System.Text.UTF8Encoding($false)))
+            Remove-Item $tmpC, $tmpK -Force -ErrorAction SilentlyContinue
+            Write-Ok 'گواهی و کلید از PFX استخراج و نصب شد'
+        } else {
+            if (-not (Test-Path $TlsKeyFile)) { throw "فایل کلید خصوصی پیدا نشد: $TlsKeyFile — بدون کلید خصوصی گواهی قابل استفاده نیست" }
+            if ($TlsFullchainFile) {
+                if (-not (Test-Path $TlsFullchainFile)) { throw "fullchain پیدا نشد: $TlsFullchainFile" }
+                $fc = Read-PemText $TlsFullchainFile
+            } else {
+                if (-not (Test-Path $TlsCertFile)) { throw "گواهی پیدا نشد: $TlsCertFile" }
+                $fc = Read-PemText $TlsCertFile
+                if ($TlsCaBundleFile -and (Test-Path $TlsCaBundleFile)) {
+                    $fc += "`n" + (Read-PemText $TlsCaBundleFile)
+                    Write-Ok 'زنجیره (CA Bundle) به fullchain اضافه شد'
+                }
+            }
+            [System.IO.File]::WriteAllText($fullchainDst, $fc, (New-Object System.Text.UTF8Encoding($false)))
+            [System.IO.File]::WriteAllText($privkeyDst, (Read-PemText $TlsKeyFile), (New-Object System.Text.UTF8Encoding($false)))
+            # اگر کلید رمزدار است (BEGIN ENCRYPTED PRIVATE KEY / RSA با passphrase) با رمز داده‌شده باز و بدون رمز ذخیره می‌شود — Caddy کلید رمزدار نمی‌پذیرد
+            if ($TlsKeyPassword -and $ossl) {
+                $tmpKey = "$privkeyDst.tmp"
+                & $ossl pkey -in $privkeyDst -passin ('pass:' + $TlsKeyPassword) -out $tmpKey | Out-Null
+                if ($LASTEXITCODE -ne 0) { Remove-Item $tmpKey -Force -ErrorAction SilentlyContinue; throw 'رمز کلید خصوصی اشتباه است (-TlsKeyPassword)' }
+                [System.IO.File]::WriteAllText($privkeyDst, (Read-PemText $tmpKey), (New-Object System.Text.UTF8Encoding($false)))
+                Remove-Item $tmpKey -Force -ErrorAction SilentlyContinue
+                Write-Ok 'کلید خصوصی رمزدار با رمز داده‌شده باز و بدون رمز نصب شد'
+            }
+            Write-Ok ("نصب شد: $fullchainDst + $privkeyDst")
+        }
+
+        if ($ossl) {
+            $certPub = (& $ossl x509 -in $fullchainDst -pubkey -noout) -join ''
+            & $ossl pkey -in $privkeyDst -pubout -out "$certDir\~pub.pem" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'کلید خصوصی قابل خواندن نیست (فرمت/رمز؟) — از -TlsKeyPassword استفاده کنید' }
+            $keyPub = (Get-Content "$certDir\~pub.pem" -Raw) -replace '\s', ''
+            Remove-Item "$certDir\~pub.pem" -Force -ErrorAction SilentlyContinue
+            if (($certPub -replace '\s', '') -ne $keyPub) {
+                throw 'کلید خصوصی با گواهی مطابقت ندارد! فایل کلیدِ همان CSRِ این گواهی را بدهید (فایل‌ها را جابه‌جا نکنید)'
+            }
+            Write-Ok 'تطبیق کلید خصوصی با گواهی تأیید شد'
+            & $ossl x509 -in $fullchainDst -noout -subject -dates
+        }
+        Set-Content -Path "$certDir\domain.txt" -Value $Domain -Encoding ASCII
+    }
+
+    # PUBLIC_BASE_URL → https (و در صورت درخواست، ENVIRONMENT=production)
+    $envPath = "$AppDir\.env"
+    if (Test-Path $envPath) {
+        Set-EnvKey $envPath 'PUBLIC_BASE_URL' ("https://{0}" -f $Domain)
+        Write-Ok ("PUBLIC_BASE_URL ← https://$Domain")
+        if ($TlsSetProduction) { Set-EnvKey $envPath 'ENVIRONMENT' 'production'; Write-Ok 'ENVIRONMENT ← production' }
+    } else {
+        Write-Warn2 ".env یافت نشد ($envPath) — PUBLIC_BASE_URL به‌روز نشد"
+    }
+
+    # Caddyfile با قالب TLS-aware هم‌راستا می‌شود (پشتیبان خودکار + caddy validate)
+    Update-CaddyfileFromTemplate
+
+    # فایروال: TCP 80/443/8080 (Ensure-WebFirewallRules) + UDP 443 برای HTTP/3
+    Ensure-WebFirewallRules
+    if (-not (Get-NetFirewallRule -DisplayName 'Rosepsy Web 443 UDP' -ErrorAction SilentlyContinue)) {
+        New-NetFirewallRule -DisplayName 'Rosepsy Web 443 UDP' -Direction Inbound -Protocol UDP -LocalPort $WebHttpsPort `
+            -Action Allow -Profile Any -Description 'Rosepsy: HTTP/3 (QUIC)' | Out-Null
+        Write-Ok 'فایروال ویندوز: پورت 443 UDP (HTTP/3) باز شد'
+    }
+
+    # ری‌استارت: caddy (پیکربندی جدید) + api (PUBLIC_BASE_URL تازه)
+    Write-Step 'ری‌استارت rosepsy-api و rosepsy-caddy'
+    foreach ($svc in 'rosepsy-api', 'rosepsy-caddy') {
+        try { Stop-Service $svc -Force -ErrorAction SilentlyContinue } catch {}
+    }
+    Start-Sleep -Seconds 2
+    # caddy.exe یتیم که پورت را نگه داشته (الگوی ثابت همین اسکریپت)
+    try {
+        Get-CimInstance Win32_Process -Filter "Name='caddy.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -like "*$EtcDir*" } |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    } catch {}
+    Start-Sleep -Seconds 1
+    try { Start-Service rosepsy-api -ErrorAction SilentlyContinue } catch {}
+    try { Start-Service rosepsy-caddy } catch { Write-Warn2 "caddy بالا نیامد: $($_.Exception.Message)" }
+    Start-Sleep -Seconds 4
+
+    # وارسی محلی TLS با curl --resolve — مستقل از DNS و فایروال خارجی؛
+    # بدون -k تا اعتبار کامل fullchain از دید کلاینت هم تأیید شود
+    $localOk = $false
+    $curl = Get-Command curl.exe -ErrorAction SilentlyContinue
+    if ($curl) {
+        try { $out = (& curl.exe -s --resolve ("{0}:443:127.0.0.1" -f $Domain) ("https://{0}/api/v1/health" -f $Domain) 2>$null) -join '' } catch { $out = '' }
+        if ($out -match 'ok') { $localOk = $true }
+        if ($localOk) { Write-Ok ("HTTPS محلی (با اعتبارسنجی کامل گواهی): https://$Domain/api/v1/health سالم") }
+        else {
+            Write-Warn2 "HTTPS محلی پاسخ نگرفت — لاگ: $LogDir\rosepsy-caddy | وضعیت: Get-Service rosepsy-caddy"
+            Write-Warn2 'اگر caddy در حال اجراست ولی این خطا آمد، fullchain ناقص است (intermediate اضافه نشده؟)'
+        }
+        try { $redir = & curl.exe -s -o NUL -w '%{http_code}' --resolve ("{0}:80:127.0.0.1" -f $Domain) ("http://{0}/panel/" -f $Domain) 2>$null } catch { $redir = '' }
+        if ($redir -eq '301') { Write-Ok 'HTTP دامنه به HTTPS ریدایرکت می‌شود (301)' }
+    } else {
+        Write-Warn2 'curl.exe یافت نشد — وارسی محلی رد شد'
+    }
+
+    # وارسی از بیرون — اگر این شکست بخورد ولی محلی OK باشد، فایروال هاستینگ است
+    $extOk = $false
+    try {
+        $r = Invoke-WebRequest -Uri ("https://{0}/api/v1/health" -f $Domain) -UseBasicParsing -TimeoutSec 10
+        $extOk = ($r.StatusCode -ge 200 -and $r.StatusCode -lt 500)
+    } catch {}
+    if ($extOk) { Write-Ok 'HTTPS از بیرون هم پاسخ می‌دهد ✓' }
+    elseif ($localOk) {
+        Write-Warn2 'وارسی بیرونی ناموفق بود ولی نصب محلی سالم است — در پنل هاستینگ TCP 443 را باز کنید'
+    }
+
+    Write-Host ''
+    Write-Host '=============================================' -ForegroundColor DarkGreen
+    Write-Ok ("HTTPS فعال است:  https://$Domain  (پنل: /panel/)")
+    Write-Host ("  گواهی       : $certDir\fullchain.pem + $certDir\privkey.pem") -ForegroundColor White
+    Write-Host '  یادآوری     : پنل هاستینگ باید TCP 443 را باز کرده باشد؛ مسیر پشتیبان http://<ip>:8080 باقی است' -ForegroundColor DarkGray
+    Write-Host '  اجرای مجدد  : فقط -Mode tls (بدون فایل) برای هم‌راستاسازی/ری‌استارت' -ForegroundColor DarkGray
+    Write-Host '=============================================' -ForegroundColor DarkGreen
+}
+
 # ---------- دیسپچر اصلی ----------
 switch ($Mode) {
     'doctor' { Invoke-Doctor }
@@ -1935,5 +2154,6 @@ switch ($Mode) {
     'psychseed' { Invoke-PsychSeed }
     'status' { Invoke-Status }
     'backup' { Invoke-ManualBackup }
+    'tls'    { Invoke-TlsMode }
     default  { Invoke-Doctor }
 }
