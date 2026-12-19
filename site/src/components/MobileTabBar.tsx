@@ -15,9 +15,9 @@ type InstallPromptEvent = Event & {
 // ---------------------------------------------------------------------------
 // فاز ۷۹ - نوار ناوبری اپیِ موبایل (تجربهٔ PWA)
 // روی نمایشگرهای کوچک‌تر از lg، نوار ثابت پایین صفحه مثل یک اپ واقعی عمل می‌کند:
-//   خانه | خدمات | [رزرو نوبت] | کلینیک‌ها | بیشتر
-// «بیشتر» کشوی کامل منو را باز می‌کند (ورود به سامانه، صفحات داخلی، دانلود اپ).
-// آیکون‌ها SVG داخلی‌اند تا وابستگی @mui/icons-material اضافه نشود.
+//   خانه | آکادمی | [رزرو نوبت] | آزمون‌ها | بیشتر
+// سه ستون تجاری (نوبت/دوره/آزمون) همیشه یک ضربه فاصله دارند؛ کلینیک‌ها و خدمات
+// در کشوی «بیشتر» هستند. آیکون‌ها SVG داخلی‌اند تا وابستگی اضافه نشود.
 // ---------------------------------------------------------------------------
 
 function Svg({ children }: { children: ReactNode }) {
@@ -38,15 +38,6 @@ const IconHome = () => (
   </Svg>
 );
 
-const IconServices = () => (
-  <Svg>
-    <rect x="4" y="4" width="7" height="7" rx="2" />
-    <rect x="13" y="4" width="7" height="7" rx="2" />
-    <rect x="4" y="13" width="7" height="7" rx="2" />
-    <rect x="13" y="13" width="7" height="7" rx="2" />
-  </Svg>
-);
-
 const IconCalendar = () => (
   <Svg>
     <rect x="4" y="5.5" width="16" height="15" rx="3" />
@@ -55,10 +46,21 @@ const IconCalendar = () => (
   </Svg>
 );
 
-const IconClinics = () => (
+// فاز ۱۲۳ - آیکون‌های ستون‌های تجاری: آکادمی و آزمون‌ها مستقیم روی تب‌بار
+const IconAcademy = () => (
   <Svg>
-    <path d="M12 21s-7-5.6-7-11a7 7 0 0 1 14 0c0 5.4-7 11-7 11z" />
-    <circle cx="12" cy="10" r="2.6" />
+    <path d="M3 9.5 12 4.5l9 5-9 5-9-5z" />
+    <path d="M6.5 12v4.4c0 .9 2.5 2.6 5.5 2.6s5.5-1.7 5.5-2.6V12" />
+    <path d="M20.5 10v5" />
+  </Svg>
+);
+
+const IconTests = () => (
+  <Svg>
+    <path d="M9.5 3.5a2.6 2.6 0 0 1 5 0" />
+    <path d="M9.5 3.5H7a1.6 1.6 0 0 0-1.6 1.6v15a1.6 1.6 0 0 0 1.6 1.6h10a1.6 1.6 0 0 0 1.6-1.6v-15A1.6 1.6 0 0 0 17 3.5h-2.5" />
+    <rect x="8.6" y="1.9" width="6.8" height="3.2" rx="1.4" />
+    <path d="M8.4 11h7.2M8.4 14.5h7.2M8.4 18h4.4" />
   </Svg>
 );
 
@@ -73,6 +75,7 @@ const IconMore = () => (
 const MORE_ITEMS = [
   { label: "ورود به سامانه (پنل)", to: "/panel/" },
   { label: "مشاوره آنلاین و تلفنی", to: "/services/psychotherapy" },
+  { label: "کلینیک‌ها", to: "/clinics" },
   { label: "مسیر دریافت نوبت", to: "/#steps" },
   { label: "مشاوران", to: "/#counselors" },
   { label: "قوانین پرداخت و استرداد وجه", to: "/payment-rules" },
@@ -82,7 +85,7 @@ const MORE_ITEMS = [
 
 export default function MobileTabBar() {
   const { t } = useI18n();
-  const { pathname, hash } = useLocation();
+  const { pathname } = useLocation();
   const [more, setMore] = useState(false);
   const [installEvt, setInstallEvt] = useState<InstallPromptEvent | null>(null);
 
@@ -145,9 +148,9 @@ export default function MobileTabBar() {
             <Typography sx={labelSx(pathname === "/")}>{t("خانه")}</Typography>
           </Stack>
 
-          <Stack component={Link} to="/#services" sx={tabSx(hash === "#services")}>
-            <IconServices />
-            <Typography sx={labelSx(hash === "#services")}>{t("خدمات")}</Typography>
+          <Stack component={Link} to="/academy" sx={tabSx(pathname.startsWith("/academy"))}>
+            <IconAcademy />
+            <Typography sx={labelSx(pathname.startsWith("/academy"))}>{t("آکادمی")}</Typography>
           </Stack>
 
           {/* CTA وسط — برجسته */}
@@ -166,9 +169,9 @@ export default function MobileTabBar() {
             <Typography sx={labelSx(pathname === "/booking")}>{t("رزرو نوبت")}</Typography>
           </Stack>
 
-          <Stack component={Link} to="/clinics" sx={tabSx(pathname.startsWith("/clinics"))}>
-            <IconClinics />
-            <Typography sx={labelSx(pathname.startsWith("/clinics"))}>{t("کلینیک‌ها")}</Typography>
+          <Stack component={Link} to="/tests" sx={tabSx(pathname.startsWith("/tests"))}>
+            <IconTests />
+            <Typography sx={labelSx(pathname.startsWith("/tests"))}>{t("آزمون‌ها")}</Typography>
           </Stack>
 
           <Stack

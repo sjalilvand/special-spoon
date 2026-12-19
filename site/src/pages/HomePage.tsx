@@ -14,6 +14,7 @@ import Features from "../components/Features";
 import Footer from "../components/Footer";
 import Header from "../components/Header";
 import Hero from "../components/Hero";
+import QuickLaunch from "../components/QuickLaunch";
 import Services from "../components/Services";
 import Stats from "../components/Stats";
 import Testimonials from "../components/Testimonials";
@@ -34,6 +35,8 @@ export default function HomePage() {
     <Box>
       <Header />
       <Hero />
+      {/* فاز ۱۲۳ - دسترسی سریع موبایل: پنج اکشن کلیدی، یک ضربه زیر هیرو */}
+      <QuickLaunch />
       <CommercialHub />
       <Services />
       <Features />

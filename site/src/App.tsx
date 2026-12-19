@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { Box, CircularProgress } from "@mui/material";
 import HomePage from "./pages/HomePage";
 import MobileTabBar from "./components/MobileTabBar";
+import MobileCartBar from "./components/MobileCartBar";
 import PublicChatWidget from "./components/PublicChatWidget";
 import { SiteContentProvider, useSiteContentVersion } from "./SiteContentProvider";
 
@@ -106,6 +107,8 @@ function SiteShell() {
         aria-hidden
         sx={{ display: { xs: "block", lg: "none" }, height: "calc(86px + env(safe-area-inset-bottom))" }}
       />
+      {/* فاز ۱۲۳ - نوار شناور سبد خرید موبایل (روی /academy و /tests وقتی سبد خالی نیست) */}
+      <MobileCartBar />
       {/* فاز ۷۹ - نوار ناوبری اپی موبایل (PWA) */}
       <MobileTabBar />
       {/* فاز ۵۴ - چت آنلاین عمومی روی همهٔ صفحات سایت */}

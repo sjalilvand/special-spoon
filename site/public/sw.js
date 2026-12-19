@@ -14,7 +14,7 @@
   انتشار نسخهٔ جدید: کافی است VERSION بالا برود (مثلاً rosepsy-v2)؛
   کش‌های نسخهٔ قبل در activate خودکار پاک می‌شوند.
 */
-const VERSION = 'rosedoctor-v94';
+const VERSION = 'rosedoctor-v95';
 const STATIC_CACHE = VERSION + '-static';
 const RUNTIME_CACHE = VERSION + '-runtime';
 

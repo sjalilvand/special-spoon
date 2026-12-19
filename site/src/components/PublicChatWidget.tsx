@@ -269,7 +269,16 @@ export default function PublicChatWidget() {
   return (
     <>
       {/* دکمهٔ شناور — پایین چپ (سایت راست‌به‌چپ) */}
-      <Box sx={{ position: "fixed", left: 18, bottom: { xs: 92, lg: 18 }, zIndex: 1400 }}>
+      <Box
+        sx={{
+          position: "fixed",
+          left: 18,
+          bottom: { xs: 92, lg: 18 },
+          zIndex: 1400,
+          // فاز ۱۲۳ - وقتی نوار سبد خرید موبایل دیده می‌شود، حباب چت بالا می‌رود تا روی آن ننشیند
+          "body.has-cart-bar &": { bottom: { xs: 162, lg: 18 } },
+        }}
+      >
         {open ? (
           <IconButton
             onClick={() => setOpen(false)}
@@ -294,6 +303,8 @@ export default function PublicChatWidget() {
           elevation={8}
           sx={{
             position: "fixed", left: 16, bottom: { xs: 158, lg: 84 }, zIndex: 1400,
+            // فاز ۱۲۳ - هم‌راستا با حباب چت وقتی نوار سبد خرید موبایل باز است
+            "body.has-cart-bar &": { bottom: { xs: 228, lg: 84 } },
             width: { xs: "calc(100vw - 32px)", sm: 380 },
             height: { xs: "calc(100dvh - 130px)", sm: 540 },
             maxHeight: 640, display: "flex", flexDirection: "column",

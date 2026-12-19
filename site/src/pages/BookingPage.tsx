@@ -1,6 +1,6 @@
 ﻿import {
   Box, Button, Chip, CircularProgress, Container,
-  FormControl, InputLabel, MenuItem, Paper, Select, Stack, Typography,
+  InputAdornment, Paper, Stack, TextField, Typography,
 } from "@mui/material";
 import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
@@ -39,6 +39,7 @@ export default function BookingPage() {
   const navigate = useNavigate();
   const [counselors, setCounselors] = useState<PublicCounselor[] | null>(null);
   const [province, setProvince] = useState<string>("");
+  const [query, setQuery] = useState<string>("");
 
   useEffect(() => {
     fetchPublicCounselors()
@@ -66,10 +67,18 @@ export default function BookingPage() {
     return Array.from(names).sort((a, b) => a.localeCompare(b, "fa"));
   }, [counselors]);
 
-  const visibleCounselors = useMemo(
-    () => (province ? (counselors ?? []).filter((c) => c.province_name === province) : (counselors ?? [])),
-    [counselors, province],
-  );
+  // فاز ۱۲۳ - جستجوی نام/عنوان/تخصص + فیلتر استان (تجربهٔ اپی: سرچ باکس + چیپ‌های اسکرولی)
+  const visibleCounselors = useMemo(() => {
+    const q = query.trim();
+    return (counselors ?? []).filter((c) => {
+      if (province && c.province_name !== province) return false;
+      if (!q) return true;
+      const hay = [c.name, c.professional_title, c.specialty, c.degree]
+        .filter(Boolean)
+        .join(" ");
+      return hay.includes(q);
+    });
+  }, [counselors, province, query]);
 
   return (
     <Box sx={{ bgcolor: "#FFF9FA", minHeight: "100vh" }}>
@@ -127,30 +136,63 @@ export default function BookingPage() {
               boxShadow: "0 10px 26px -12px rgba(142,31,58,0.10)",
             }}
           >
-            <Stack
-              direction={{ xs: "column", sm: "row" }}
-              spacing={1.5}
-              alignItems={{ sm: "center" }}
-              justifyContent="space-between"
-            >
-              <FormControl size="small" sx={{ minWidth: { xs: "100%", sm: 260 } }}>
-                <InputLabel>{t("فیلتر استان")}</InputLabel>
-                <Select
-                  value={province}
-                  label={t("فیلتر استان")}
-                  onChange={(e) => setProvince(e.target.value)}
-                  sx={{ borderRadius: "12px", bgcolor: "#fff", fontWeight: 700 }}
-                >
-                  <MenuItem value="">{t("همهٔ استان‌ها")}</MenuItem>
-                  {provinces.map((p) => (
-                    <MenuItem key={p} value={p}>{p}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+            <Stack spacing={1.4}>
+              <TextField
+                size="small"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={t("جستجوی نام، تخصص یا عنوان مشاور…")}
+                aria-label={t("جستجوی مشاور")}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Box component="span" aria-hidden sx={{ fontSize: 17 }}>🔍</Box>
+                    </InputAdornment>
+                  ),
+                }}
+                sx={{
+                  bgcolor: "#fff",
+                  borderRadius: "12px",
+                  "& .MuiOutlinedInput-root": { borderRadius: "12px", fontWeight: 600 },
+                }}
+              />
+
+              {/* چیپ‌های استان — اسکرول افقی، بدون دراپ‌داون */}
+              <Box
+                role="group"
+                aria-label={t("فیلتر استان")}
+                sx={{
+                  display: "flex",
+                  gap: 0.8,
+                  overflowX: "auto",
+                  pb: 0.5,
+                  "&::-webkit-scrollbar": { display: "none" },
+                  scrollbarWidth: "none",
+                }}
+              >
+                <Chip
+                  label={t("همهٔ استان‌ها")}
+                  onClick={() => setProvince("")}
+                  color={province === "" ? "primary" : "default"}
+                  variant={province === "" ? "filled" : "outlined"}
+                  sx={{ fontWeight: 700, flexShrink: 0 }}
+                />
+                {provinces.map((p) => (
+                  <Chip
+                    key={p}
+                    label={p}
+                    onClick={() => setProvince(p)}
+                    color={province === p ? "primary" : "default"}
+                    variant={province === p ? "filled" : "outlined"}
+                    sx={{ fontWeight: 700, flexShrink: 0 }}
+                  />
+                ))}
+              </Box>
 
               <Chip
                 label={counselors === null ? "…" : `${faNum(visibleCounselors.length)} ${t("مشاور قابل رزرو")}`}
                 sx={{
+                  alignSelf: "flex-start",
                   bgcolor: "#8E1F3A",
                   color: "#fff",
                   fontWeight: 800,
@@ -170,7 +212,7 @@ export default function BookingPage() {
 
           {counselors !== null && visibleCounselors.length === 0 && (
             <Typography textAlign="center" color="text.secondary" py={3}>
-              {t("در حال حاضر مشاوری برای رزرو در این استان موجود نیست.")}
+              {t("مشاوری با این شرایط پیدا نشد؛ جستجو یا فیلتر استان را تغییر دهید.")}
             </Typography>
           )}
 
