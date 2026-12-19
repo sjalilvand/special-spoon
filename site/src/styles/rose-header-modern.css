@@ -2,7 +2,8 @@
    Rose Counseling Public Site — Exact MUI Selectors for 3D Chevron Menu & Glass Cards
    ========================================================================== */
 
-@import url('https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css');
+/* سئو v2.2: ایمپورت فونت از CDN حذف شد — فونت Vazirmatn از باندل خود سایت
+   (import "vazirmatn" در main.tsx) بار می‌شود؛ CDN خارجی زنجیرهٔ رندر را کند می‌کرد. */
 
 * {
   font-family: 'Vazirmatn', 'IRANSansX', Tahoma, sans-serif !important;

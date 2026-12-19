@@ -1,4 +1,4 @@
-﻿import cardBgImg from "../assets/15.png";
+﻿import cardBgImg from "../assets/15.webp"; // سئو v2.2: فشرده‌سازی 1.6MB→65KB
 import { Avatar, Box, Chip, Stack, Typography } from "@mui/material";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";

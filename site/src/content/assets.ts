@@ -15,7 +15,7 @@ export const IMAGES: SiteAsset[] = [
   { file: "/assets/img-12.png", original: "بنرسایت-24-30-3.png" },
   { file: "/assets/img-13.png", original: "بنرسایت-27-1.png" },
   { file: "/assets/img-16.webp", original: "رضایت-WEB.webp" },
-  { file: "/assets/img-17.png", original: "رضایت-مشتری-18.png" },
+  { file: "/assets/img-17.webp", original: "رضایت-مشتری-18.png" },
   { file: "/assets/img-18.jpg", original: "رضایت-مشتری-19-300x300.jpg" },
   { file: "/assets/img-19.jpg", original: "رضایت-مشتری-20-300x300.jpg" },
   { file: "/assets/img-20.svg", original: "روان-درمانی.svg" },
@@ -54,7 +54,7 @@ export const CONTACT_ICONS = {
 // تصاویر رضایت مراجعان
 export const TESTIMONIAL_SHOTS = [
   "/assets/img-16.webp",
-  "/assets/img-17.png",
+  "/assets/img-17.webp",
   "/assets/img-18.jpg",
   "/assets/img-19.jpg",
 ];

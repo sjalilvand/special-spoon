@@ -6,4 +6,8 @@ Allow: /
 Disallow: /panel/
 Disallow: /api/
 
+# سئو v2.2 — صفحات اسکرپ‌شدهٔ مرجع (محتوای تکراری، سئو را می‌کاهد)
+Disallow: /rosecenter.html
+Disallow: /ravankar.html
+
 Sitemap: https://rosedoctor.ir/sitemap.xml

@@ -19,9 +19,9 @@ const TODAY = new Date().toISOString().slice(0, 10);
 const staticPaths = [
   ["/", "weekly", "1.0"],
   ["/booking", "weekly", "0.9"],
+  ["/tests", "weekly", "0.9"], // سئو v2.2: فروشگاه آزمون‌ها — صفحهٔ تجاری کلیدی از sitemap جا مانده بود
   ["/clinics", "monthly", "0.8"],
-  ["/services/psychotherapy", "monthly", "0.8"],
-  ["/academy", "monthly", "0.7"],
+  ["/academy", "monthly", "0.7"], // سئو v2.2: /services/psychotherapy حذف شد — روت ناموجود با محتوای تکراری خانه
   ["/farakhan", "daily", "0.8"],
   ["/payment-rules", "yearly", "0.4"],
 ];

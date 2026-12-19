@@ -36,6 +36,7 @@ export default function Hero() {
             <Typography
               className="fade-up-d1 shimmer"
               variant="h2"
+              component="h1" // سئو v2.2: صفحهٔ اصلی باید دقیقاً یک h1 داشته باشد
               fontWeight={800}
               sx={{ fontSize: { xs: 34, sm: 44, md: 52 }, lineHeight: 1.4, mb: 2.5 }}
             >
