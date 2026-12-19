@@ -42,8 +42,8 @@ export default function AppDownload() {
             <Stack direction={{ xs: "column", sm: "row" }} spacing={1.6} mt={2.8}>
               <Button
                 component="a"
-                href="/app/rosedoctor-1.0.0.apk"
-                download="rosedoctor-1.0.0.apk"
+                href="/app/rosedoctor-1.1.0.apk"
+                download="rosedoctor-1.1.0.apk"
                 size="large"
                 sx={{ bgcolor: "primary.main", color: "#fff", fontWeight: 800, px: 3.4, "&:hover": { bgcolor: "primary.dark" } }}
               >

@@ -9,6 +9,13 @@
   box-sizing: border-box;
 }
 
+/* فاز ۱۲۳ - جلوگیری از بزرگ‌نمایی خودکار متن در WebView اندروید و مرورگرها
+   (عارضهٔ متن غول‌پیکر منو در اپ اندروید با فونت‌اسکیل گوشی) */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 /* ۱. هدر شیشه‌ای تمام‌عرض */
 header.MuiAppBar-root,
 header {

@@ -234,7 +234,7 @@ export default function MobileTabBar() {
           )}
           <ListItem
             component="a"
-            href="/app/rosedoctor-1.0.0.apk"
+            href="/app/rosedoctor-1.1.0.apk"
             onClick={() => setMore(false)}
             sx={{ borderRadius: 2, color: "primary.main", fontWeight: 800, mt: 1, bgcolor: "#faf0f3", "&:hover": { bgcolor: "#f3dce2" } }}
           >

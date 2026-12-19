@@ -27,29 +27,32 @@ import android.widget.ProgressBar;
 import android.widget.Toast;
 
 /**
- * فاز ۶۸ - پوستهٔ آنلاین سایت رز دکتر (به‌روز فاز ۹۴: تلاش اول روی دامنهٔ اصلی).
- * اپ هیچ داده‌ای را نگه نمی‌دارد؛ همه‌چیز از خود سایت خوانده می‌شود:
- * فاز ۹۴ — دامنهٔ rosedoctor.ir ست شده و TCP 80 باز است؛ پس ترتیب تلاش:
- * ۱) http://rosedoctor.ir/ (پورت ۸۰، آدرس رسمی) ← ۲) همان دامنه روی ۸۰۸۰
- * ← ۳) IP خام روی ۸۰۸۰ (بدون DNS) ← ۴) https (وقتی گواهی فعال شد).
- * صفحهٔ خطا هم دکمهٔ «تلاش دوباره» دارد که از دامنه شروع می‌کند.
+ * فاز ۶۸ - پوستهٔ آنلاین سایت رز دکتر (نسخهٔ 1.1.0 — فاز ۱۲۳).
+ * اپ هیچ داده‌ای را نگه نمی‌دارد؛ همه‌چیز از خود سایت خوانده می‌شود.
+ * فاز ۱۲۳ — دو تغییر مهم نسبت به 1.0.0:
+ *   ۱) SSL روی سرور فعال است؛ پس ترتیب تلاش از https شروع می‌شود تا ریدایرکت اضافه نخوریم:
+ *      https://rosedoctor.ir ← http://rosedoctor.ir ← :8080 ← IP خام
+ *   ۲) رندر موبایل داخل WebView درست شد: setUseWideViewPort/setLoadWithOverviewMode حذف شد
+ *      (متای viewport خود سایت اعمال می‌شود — نسخهٔ قبلی چیدمان دسکتاپِ له‌شده می‌ساخت)
+ *      و setTextZoom(100) اندازهٔ متن را به فونت سیستم گوشی قفل می‌کند (متن غول‌پیکر منو).
+ * صفحهٔ خطا هم دکمهٔ «تلاش دوباره» دارد که از آدرس رسمی شروع می‌کند.
  */
 public class MainActivity extends Activity {
 
     private static final String SERVER_IP = "130.185.73.157";
     private static final String HOST = "rosedoctor.ir"; // فاز ۸۷ — دامنهٔ اصلی
-    // فاز ۹۴ — آدرس رسمی اول، سپس ۸۰۸۰، سپس IP خام و در آخر https
+    // فاز ۱۲۳ — https اول (گواهی فعال است)، بعد http، بعد پورت جایگزین و IP خام
+    private static final String START_HTTPS = "https://" + HOST + "/";
     private static final String START_FAST  = "http://" + HOST + "/";
     private static final String START_ALT   = "http://" + HOST + ":8080/";
     private static final String START_IP    = "http://" + SERVER_IP + ":8080/";
-    private static final String START_HTTPS = "https://" + HOST + "/";
 
     private static final int FILE_CHOOSER_CODE = 4242;
 
     private WebView web;
     private ProgressBar progress;
     private LinearLayout errorBox;
-    private int attempt = 0; // ۰=دامنه:۸۰ (رسمی) ، ۱=دامنه:۸۰۸۰ ، ۲=IP:۸۰۸۰ ، ۳=https
+    private int attempt = 0; // ۰=https (رسمی) ، ۱=http:۸۰ ، ۲=دامنه:۸۰۸۰ ، ۳=IP:۸۰۸۰
     private ValueCallback<Uri[]> pendingFilePick;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -68,9 +71,11 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setDatabaseEnabled(true);
-        s.setLoadWithOverviewMode(true);
-        s.setUseWideViewPort(true);
+        // فاز ۱۲۳ - متای viewport خود سایت (width=device-width) اعمال می‌شود؛
+        // وایوپورت اجباری دسکتاپیِ نسخهٔ 1.0.0 حذف شد (چیدمان له‌شدهٔ موبایل).
         s.setSupportZoom(false);
+        // فاز ۱۲۳ - متن با فونت سیستم گوشی بزرگ نشود (عارضهٔ متن غول‌پیکر منو در اسکرین‌شات)
+        s.setTextZoom(100);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
 
         CookieManager ck = CookieManager.getInstance();
@@ -95,11 +100,11 @@ public class MainActivity extends Activity {
     }
 
     private String startUrl(int a) {
-        if (a <= 0) return START_FAST;
-        if (a == 1) return START_ALT;
-        if (a == 2) return START_IP;
-        if (a == 3) return START_HTTPS;
-        return START_FAST;
+        if (a <= 0) return START_HTTPS;
+        if (a == 1) return START_FAST;
+        if (a == 2) return START_ALT;
+        if (a == 3) return START_IP;
+        return START_HTTPS;
     }
 
     private void loadSite() {
