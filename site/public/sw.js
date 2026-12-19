@@ -14,7 +14,7 @@
   انتشار نسخهٔ جدید: کافی است VERSION بالا برود (مثلاً rosepsy-v2)؛
   کش‌های نسخهٔ قبل در activate خودکار پاک می‌شوند.
 */
-const VERSION = 'rosedoctor-v95';
+const VERSION = 'rosedoctor-v96'; // سئو v2.2 — قلاب تأیید استقرار: بعد از deploy باید v96 روی سایت باشد
 const STATIC_CACHE = VERSION + '-static';
 const RUNTIME_CACHE = VERSION + '-runtime';
 

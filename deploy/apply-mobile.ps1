@@ -68,4 +68,4 @@ foreach ($stale in 'app\rosedoctor-1.0.0.apk', 'rosecenter.html', 'ravankar.html
         Write-Host "  [!] stale file still present after deploy: $stale" -ForegroundColor Yellow
     }
 }
-Write-Host '  [i]  static files only - no service restart needed. Site version: service worker v95.' -ForegroundColor Yellow
+Write-Host '  [i]  static files only - no service restart needed. Site version: service worker v96.' -ForegroundColor Yellow
