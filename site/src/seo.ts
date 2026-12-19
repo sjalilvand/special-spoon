@@ -75,3 +75,61 @@ export function applySeo(input: SeoInput): void {
   upsertMeta("name", "twitter:description", desc);
   upsertJsonLd(jsonLd);
 }
+
+export interface ServiceFaqItem {
+  question: string;
+  answer: string;
+}
+
+export interface BuildServiceJsonLdInput {
+  path: string;
+  name: string;
+  description: string;
+  faq?: ServiceFaqItem[];
+}
+
+export function buildServiceJsonLd(input: BuildServiceJsonLdInput): Record<string, unknown> {
+  const baseUrl = "https://rosedoctor.ir";
+  const normalizedPath = input.path === "/" ? "/" : input.path;
+  const pageUrl = `${baseUrl}${normalizedPath}`;
+
+  const graph: Record<string, unknown>[] = [
+    {
+      "@type": "MedicalClinic",
+      "@id": `${baseUrl}/#clinic`,
+      name: "کلینیک‌های روانشناسی و مشاوره رز دکتر",
+      url: baseUrl,
+      telephone: "+98-21-91691506",
+      medicalSpecialty: "Psychiatry",
+    },
+    {
+      "@type": "MedicalWebPage",
+      "@id": `${pageUrl}#webpage`,
+      url: pageUrl,
+      name: input.name,
+      description: input.description,
+      inLanguage: "fa-IR",
+      about: { "@id": `${baseUrl}/#clinic` },
+    },
+    {
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "صفحه اصلی", item: `${baseUrl}/` },
+        { "@type": "ListItem", position: 2, name: input.name, item: pageUrl },
+      ],
+    },
+  ];
+
+  if (input.faq && input.faq.length > 0) {
+    graph.push({
+      "@type": "FAQPage",
+      mainEntity: input.faq.map((item) => ({
+        "@type": "Question",
+        name: item.question,
+        acceptedAnswer: { "@type": "Answer", text: item.answer },
+      })),
+    });
+  }
+
+  return { "@context": "https://schema.org", "@graph": graph };
+}

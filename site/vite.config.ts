@@ -15,9 +15,14 @@ export default defineConfig({
     // را لازم نکند و بار اول سریع‌تر باشد.
     rollupOptions: {
       output: {
-        manualChunks: {
-          "vendor-react": ["react", "react-dom", "react-router-dom"],
-          "vendor-mui": ["@mui/material", "@emotion/react", "@emotion/styled"],
+        manualChunks(id) {
+          if (!id.includes("node_modules")) return;
+          if (id.includes("react-router-dom")) return "vendor-router";
+          if (id.includes("@mui/icons-material")) return "vendor-mui-icons";
+          if (id.includes("@mui/material")) return "vendor-mui-core";
+          if (id.includes("react-dom") || id.includes("/react/") || id.includes("@emotion")) {
+            return "vendor-react";
+          }
         },
       },
     },

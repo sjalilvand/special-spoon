@@ -4,7 +4,8 @@ import { Box, CircularProgress } from "@mui/material";
 import HomePage from "./pages/HomePage";
 import MobileTabBar from "./components/MobileTabBar";
 import MobileCartBar from "./components/MobileCartBar";
-import PublicChatWidget from "./components/PublicChatWidget";
+import { useState } from "react";
+const LazyPublicChatWidget = lazy(() => import("./components/PublicChatWidget"));
 import { SiteContentProvider, useSiteContentVersion } from "./SiteContentProvider";
 
 // فاز ۷۶ (v0.59.0) - تقسیم کد (code-splitting): هر صفحه در chunk جداگانه
@@ -50,6 +51,20 @@ export default function App() {
 
 function SiteShell() {
   const location = useLocation();
+  const [showChat, setShowChat] = useState(false);
+  useEffect(() => {
+    const enable = () => setShowChat(true);
+    if ("requestIdleCallback" in window) {
+      const id = (window as unknown as { requestIdleCallback: (cb: () => void, opts?: { timeout: number }) => number })
+        .requestIdleCallback(enable, { timeout: 3500 });
+      return () => {
+        const cancel = (window as unknown as { cancelIdleCallback?: (n: number) => void }).cancelIdleCallback;
+        if (cancel) cancel(id);
+      };
+    }
+    const t = setTimeout(enable, 2000);
+    return () => clearTimeout(t);
+  }, []);
   // اشتراک در نسخهٔ محتوا: با bump شدن نسخه، این کامپوننت و کل درخت زیرین
   // دوباره رندر می‌شوند و متن‌های جدید از همان اشیاء ماژول خوانده می‌شود.
   useSiteContentVersion();
@@ -112,7 +127,11 @@ function SiteShell() {
       {/* فاز ۷۹ - نوار ناوبری اپی موبایل (PWA) */}
       <MobileTabBar />
       {/* فاز ۵۴ - چت آنلاین عمومی روی همهٔ صفحات سایت */}
-      <PublicChatWidget />
+      {showChat && (
+        <Suspense fallback={null}>
+          <LazyPublicChatWidget />
+        </Suspense>
+      )}
     </>
   );
 }
