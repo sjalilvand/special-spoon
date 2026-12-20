@@ -239,6 +239,26 @@ def public_counselor_provinces(db: Session = Depends(get_db)) -> dict:
     }
 
 
+@router.get("/provinces")
+def public_provinces(db: Session = Depends(get_db)) -> dict:
+    """فاز ۱۲۷ - فهرست مرجع هر ۳۱ استان (بدون احراز هویت).
+
+    فالبکِ فرم‌های پنل (ویرایش/ثبت مشاور): اگر /provinces احراز‌دار به‌هر دلیل
+    (ری‌استارت API وسط نشست، خطای توکن) بارگذاری نشود، فرم همچنان لیست استان‌ها
+    را دارد و کمبوی «استان» خالی نمی‌ماند.
+    """
+    from app.models.location import Province
+
+    items = db.scalars(select(Province).order_by(Province.code)).all()
+    return {
+        "items": [
+            {"code": p.code, "name": p.name, "capital": p.capital}
+            for p in items
+        ],
+        "total": len(items),
+    }
+
+
 # ---------------- فاز ۶۹ - امتیازدهی و نظرات مشاوران ----------------
 
 def _rating_summary(db: Session, counselor_ids) -> dict:

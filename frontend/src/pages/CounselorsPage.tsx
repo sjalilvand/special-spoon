@@ -312,7 +312,8 @@ function CreateDialog({ open, onClose, onError }: { open: boolean; onClose: () =
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const { data: locations } = useQuery({ queryKey: ["locations"], queryFn: fetchServiceLocations, enabled: open });
-  const { data: provinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces, enabled: open });
+  // فاز ۱۲۷ — retry + فالبک عمومی داخل fetchProvinces؛ کش ۵ دقیقه‌ای برای پرهیز از خالی‌ماندن کمبو بعد از ری‌استارت API
+  const { data: provinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces, enabled: open, retry: 1, staleTime: 5 * 60_000, refetchOnMount: "always" });
 
   useEffect(() => {
     if (open) { setForm({}); setCreateAccount(false); setFormError(null); setLicenseExpiry(undefined); }
@@ -391,7 +392,13 @@ function CreateDialog({ open, onClose, onError }: { open: boolean; onClose: () =
                 <InputLabel>استان</InputLabel>
                 <Select value={form.province_code ?? ""} onChange={set("province_code")} label="استان">
                   <MenuItem value="">—</MenuItem>
-                  {provinces?.map((p) => <MenuItem key={p.code} value={p.code}>{p.code} - {p.name}</MenuItem>)}
+                  {/* فاز ۱۲۷ — کد ذخیره‌شدهٔ خارج از فهرست (دادهٔ قدیمی) قابل دیدن و اصلاح است */}
+                  {form.province_code && provinces && !provinces.some((p) => p.code === form.province_code) && (
+                    <MenuItem value={form.province_code}>
+                      کد {form.province_code} — خارج از فهرست (برای اصلاح، استان درست را انتخاب کنید)
+                    </MenuItem>
+                  )}
+                  {provinces?.map((p) => <MenuItem key={p.code} value={p.code}>{p.name} ({p.code})</MenuItem>)}
                 </Select>
               </FormControl>
               <TextField label="رتبه حرفه‌ای" value={form.professional_rank ?? ""} onChange={set("professional_rank")} />
@@ -438,7 +445,7 @@ function EditDialog({ counselor, onClose, onError }: { counselor: Counselor; onC
   const [licenseExpiry, setLicenseExpiry] = useState<string | undefined>(counselor.license_expiry_date ?? undefined);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const { data: provinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces });
+  const { data: provinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces, retry: 1, staleTime: 5 * 60_000, refetchOnMount: "always" });
 
   const set = (k: string) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
@@ -496,7 +503,13 @@ function EditDialog({ counselor, onClose, onError }: { counselor: Counselor; onC
                 <InputLabel>استان</InputLabel>
                 <Select value={form.province_code ?? ""} onChange={set("province_code")} label="استان">
                   <MenuItem value="">—</MenuItem>
-                  {provinces?.map((p) => <MenuItem key={p.code} value={p.code}>{p.code} - {p.name}</MenuItem>)}
+                  {/* فاز ۱۲۷ — کد ذخیره‌شدهٔ خارج از فهرست (دادهٔ قدیمی) قابل دیدن و اصلاح است */}
+                  {form.province_code && provinces && !provinces.some((p) => p.code === form.province_code) && (
+                    <MenuItem value={form.province_code}>
+                      کد {form.province_code} — خارج از فهرست (برای اصلاح، استان درست را انتخاب کنید)
+                    </MenuItem>
+                  )}
+                  {provinces?.map((p) => <MenuItem key={p.code} value={p.code}>{p.name} ({p.code})</MenuItem>)}
                 </Select>
               </FormControl>
               <TextField label="رتبه حرفه‌ای" value={form.professional_rank ?? ""} onChange={set("professional_rank")} />

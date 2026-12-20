@@ -158,7 +158,14 @@ export interface Province {
 }
 
 export async function fetchProvinces(): Promise<Province[]> {
-  return (await apiClient.get("/provinces")).data.items;
+  // فاز ۱۲۷ — /provinces احراز هویت می‌خواهد؛ اگر به‌هر دلیل (ری‌استارت API
+  // وسط نشست، خطای توکن) شکست خورد، فالبکِ عمومی /public/provinces هر ۳۱
+  // استان را می‌دهد تا کمبوی «استان» فرم‌ها هرگز خالی نماند.
+  try {
+    return (await apiClient.get("/provinces")).data.items;
+  } catch {
+    return (await apiClient.get("/public/provinces")).data.items;
+  }
 }
 
 export interface CounselorImportResult {
