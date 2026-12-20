@@ -10,6 +10,7 @@ import {
   createCounselor, downloadCounselorsTemplate, fetchCounselors, fetchProvinces,
   fetchServiceLocations, importCounselors, updateCounselor,
   addCounselorContract, exportCounselorsXlsx, fetchCounselorContracts,
+  ensureCounselorAccount, backfillCounselorProvinces,
 } from "../api/people";
 import type { Counselor, CounselorContract, CounselorImportResult } from "../api/people";
 import { addCredential, fetchCredentials } from "../api/catalog";
@@ -63,6 +64,8 @@ export default function CounselorsPage() {
   const [photoFor, setPhotoFor] = useState<Counselor | null>(null);
   const [contractsFor, setContractsFor] = useState<Counselor | null>(null);
   const [importResult, setImportResult] = useState<CounselorImportResult | null>(null);
+  // فاز ۱۲۶ — دیالوگ ویرایش مشاور (خواستهٔ ۴ کارفرما) + دکمهٔ اصلاح استان‌ها
+  const [editFor, setEditFor] = useState<Counselor | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -95,6 +98,28 @@ export default function CounselorsPage() {
     onError: (e) => setError(errDetail(e)),
   });
 
+  // فاز ۱۲۶ — اصلاح گروهی استان مشاورانِ بدون استان (از شعبهٔ متصل)
+  const doBackfill = useMutation({
+    mutationFn: () => backfillCounselorProvinces(),
+    onSuccess: (res) => {
+      setError(null);
+      window.alert(`استان ${res.fixed} مشاور از شعبهٔ متصل پر شد (${res.checked} رکورد بررسی شد).`);
+      queryClient.invalidateQueries({ queryKey: ["counselors"] });
+    },
+    onError: (e) => setError(errDetail(e)),
+  });
+
+  // فاز ۱۲۶ — ایجاد حساب برای مشاورِ بی‌حساب (خواستهٔ ۳ کارفرما)
+  const doEnsureAccount = useMutation({
+    mutationFn: (row: Counselor) => ensureCounselorAccount(row.id),
+    onSuccess: (res) => {
+      setError(null);
+      window.alert(`حساب کاربری آماده شد — نام کاربری: ${res.username}`);
+      queryClient.invalidateQueries({ queryKey: ["counselors"] });
+    },
+    onError: (e) => setError(errDetail(e)),
+  });
+
   return (
     <Stack spacing={2}>
       <Box display="flex" justifyContent="space-between" alignItems="center" gap={2} flexWrap="wrap">
@@ -114,6 +139,11 @@ export default function CounselorsPage() {
           </Button>
           <input ref={fileRef} type="file" accept=".xlsx" hidden
             onChange={(e) => { onPickFile(e.target.files?.[0] ?? null); e.target.value = ""; }} />
+          {/* فاز ۱۲۶ — پرکردن استان رکوردهای بدون استان از شعبهٔ متصل */}
+          <Button variant="outlined" color="warning" disabled={doBackfill.isPending}
+            onClick={() => doBackfill.mutate()}>
+            {doBackfill.isPending ? "در حال اصلاح…" : "اصلاح استان‌ها"}
+          </Button>
           <Button variant="contained" onClick={() => setOpen(true)}>مشاور جدید</Button>
         </Stack>
       </Box>
@@ -217,6 +247,18 @@ export default function CounselorsPage() {
                           فعال‌سازی رزرو
                         </Button>
                       )}
+                      {/* فاز ۱۲۶ — ویرایش مشاور (خواستهٔ ۴ کارفرما) */}
+                      <Button size="small" color="primary" onClick={() => setEditFor(row)}>
+                        ویرایش
+                      </Button>
+                      {/* فاز ۱۲۶ — ایجاد حساب مشاورِ بی‌حساب (خواستهٔ ۳ کارفرما) */}
+                      {!row.has_account && (
+                        <Button size="small" color="warning"
+                          disabled={doEnsureAccount.isPending}
+                          onClick={() => doEnsureAccount.mutate(row)}>
+                          ایجاد حساب
+                        </Button>
+                      )}
                       <Button size="small" onClick={() => setCredentialsFor(row)}>مدارک</Button>
                       <Button size="small" onClick={() => setContractsFor(row)}>قرارداد</Button>
                       <Button size="small" onClick={() => setPhotoFor(row)}>عکس</Button>
@@ -240,6 +282,10 @@ export default function CounselorsPage() {
       </TableContainer>
 
       <CreateDialog open={open} onClose={() => setOpen(false)} onError={setError} />
+      {/* فاز ۱۲۶ — ویرایش اطلاعات مشاور (خواستهٔ ۴ کارفرما) */}
+      {editFor && (
+        <EditDialog counselor={editFor} onClose={() => setEditFor(null)} onError={setError} />
+      )}
       <ImportResultDialog result={importResult} onClose={() => setImportResult(null)} />
       {credentialsFor && (
         <CredentialsDialog counselor={credentialsFor} onClose={() => setCredentialsFor(null)} />
@@ -366,6 +412,104 @@ function CreateDialog({ open, onClose, onError }: { open: boolean; onClose: () =
         <DialogActions>
           <Button onClick={onClose}>انصراف</Button>
           <Button type="submit" variant="contained" disabled={busy}>{busy ? "در حال ثبت…" : "ایجاد"}</Button>
+        </DialogActions>
+      </form>
+    </Dialog>
+  );
+}
+
+/* فاز ۱۲۶ — ویرایش اطلاعات مشاور (خواستهٔ ۴ کارفرما)؛ PATCH فقط فیلدهای پُر را می‌فرستد */
+function EditDialog({ counselor, onClose, onError }: { counselor: Counselor; onClose: () => void; onError: (m: string) => void }) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState<Record<string, string>>({
+    professional_title: counselor.professional_title ?? "",
+    degree: counselor.degree ?? "",
+    specialty: counselor.specialty ?? "",
+    license_number: counselor.license_number ?? "",
+    work_mobile: counselor.work_mobile ?? "",
+    email: counselor.email ?? "",
+    capacity: counselor.capacity != null ? String(counselor.capacity) : "",
+    province_code: counselor.province_code ?? "",
+    professional_rank: counselor.professional_rank ?? "",
+    contract_number: counselor.contract_number ?? "",
+    sheba_number: counselor.sheba_number ?? "",
+    detailed_code: counselor.detailed_code ?? "",
+  });
+  const [licenseExpiry, setLicenseExpiry] = useState<string | undefined>(counselor.license_expiry_date ?? undefined);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const { data: provinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces });
+
+  const set = (k: string) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setFormError(null);
+    setBusy(true);
+    try {
+      await updateCounselor(counselor.id, {
+        professional_title: form.professional_title?.trim() || undefined,
+        degree: form.degree?.trim() || undefined,
+        specialty: form.specialty?.trim() || undefined,
+        license_number: form.license_number?.trim() || undefined,
+        license_expiry_date: licenseExpiry,
+        work_mobile: form.work_mobile?.trim() || undefined,
+        email: form.email?.trim() || undefined,
+        capacity: form.capacity ? Number(form.capacity) : undefined,
+        province_code: form.province_code || undefined,
+        professional_rank: form.professional_rank?.trim() || undefined,
+        contract_number: form.contract_number?.trim() || undefined,
+        sheba_number: form.sheba_number?.trim() || undefined,
+        detailed_code: form.detailed_code?.trim() || undefined,
+      });
+      await queryClient.invalidateQueries({ queryKey: ["counselors"] });
+      onClose();
+    } catch (err) {
+      setFormError(errDetail(err));
+      onError(errDetail(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog open onClose={onClose} maxWidth="md" fullWidth>
+      <form onSubmit={submit}>
+        <DialogTitle>ویرایش مشاور — {counselor.first_name} {counselor.last_name} ({counselor.counselor_code})</DialogTitle>
+        <DialogContent>
+          {formError && <Alert severity="error" sx={{ mb: 2 }}>{formError}</Alert>}
+          <Stack spacing={2} mt={1}>
+            <FormGrid>
+              <TextField label="عنوان حرفه‌ای" value={form.professional_title ?? ""} onChange={set("professional_title")} />
+              <TextField label="تخصص" value={form.specialty ?? ""} onChange={set("specialty")} />
+              <TextField label="مدرک تحصیلی" value={form.degree ?? ""} onChange={set("degree")} />
+              <TextField label="شماره مجوز" value={form.license_number ?? ""} onChange={set("license_number")} />
+              <JalaliDateField
+                label="تاریخ اعتبار مجوز"
+                value={licenseExpiry}
+                onChange={(iso) => setLicenseExpiry(iso)}
+              />
+              <TextField label="تماس کاری" value={form.work_mobile ?? ""} onChange={set("work_mobile")} />
+              <TextField label="ایمیل" value={form.email ?? ""} onChange={set("email")} slotProps={{ htmlInput: { dir: "ltr" } }} />
+              <TextField label="ظرفیت" type="number" value={form.capacity ?? ""} onChange={set("capacity")} />
+              <FormControl fullWidth size="small">
+                <InputLabel>استان</InputLabel>
+                <Select value={form.province_code ?? ""} onChange={set("province_code")} label="استان">
+                  <MenuItem value="">—</MenuItem>
+                  {provinces?.map((p) => <MenuItem key={p.code} value={p.code}>{p.code} - {p.name}</MenuItem>)}
+                </Select>
+              </FormControl>
+              <TextField label="رتبه حرفه‌ای" value={form.professional_rank ?? ""} onChange={set("professional_rank")} />
+              <TextField label="شماره قرارداد" value={form.contract_number ?? ""} onChange={set("contract_number")} />
+              <TextField label="کد تفضیلی شخص" value={form.detailed_code ?? ""} onChange={set("detailed_code")} />
+              <TextField label="شماره شبا (IR...)" value={form.sheba_number ?? ""} onChange={set("sheba_number")}
+                slotProps={{ htmlInput: { dir: "ltr" } }} />
+            </FormGrid>
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={onClose}>انصراف</Button>
+          <Button type="submit" variant="contained" disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره"}</Button>
         </DialogActions>
       </form>
     </Dialog>

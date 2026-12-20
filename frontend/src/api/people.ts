@@ -91,6 +91,16 @@ export async function updateCounselor(id: string, payload: Record<string, unknow
   return (await apiClient.patch(`/counselors/${id}`, payload)).data;
 }
 
+// فاز ۱۲۶ — ساخت/اتخاذ خودکار حساب کاربری مشاور (کد ملی ← موبایل ← کد مشاور)
+export async function ensureCounselorAccount(id: string): Promise<{ ok: boolean; username: string; has_account: boolean }> {
+  return (await apiClient.post(`/counselors/${id}/ensure-account`)).data;
+}
+
+// فاز ۱۲۶ — پرکردن استان مشاورانِ بدون استان از شعبهٔ متصل
+export async function backfillCounselorProvinces(): Promise<{ fixed: number; checked: number }> {
+  return (await apiClient.post("/counselors/backfill-provinces")).data;
+}
+
 export async function fetchApplicants(params: { search?: string; page: number; page_size?: number }): Promise<Paged<Applicant>> {
   // فاز ۱۳۰ — تعداد سطرها اختیاری
   const r = await apiClient.get("/applicants", { params: { ...params, page_size: params.page_size ?? 10 } });

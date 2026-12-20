@@ -205,6 +205,40 @@ def public_counselors(db: Session = Depends(get_db)) -> dict:
     return {"items": out}
 
 
+@router.get("/counselors/provinces")
+def public_counselor_provinces(db: Session = Depends(get_db)) -> dict:
+    """فاز ۱۲۶ - فیلتر استان صفحهٔ رزرو: همهٔ استان‌های دارای مشاور قابل‌رزرو + تعداد.
+
+    پیش‌تر چیپ‌های استان از همان فهرست مشاورانِ صفحه ساخته می‌شد و در اسکرول
+    افقیِ بی‌اسکرول‌بار بخشی از استان‌ها دیده نمی‌شد؛ حالا لیست کامل با شمارش
+    از همین endpoint می‌آید و چیپ‌ها شکسته (wrap) رندر می‌شوند.
+    """
+    from app.models.branch import Branch
+    from app.models.location import Province
+
+    items = bookable_counselors(db)
+    branch_ids = {c.branch_id for c in items if c.branch_id}
+    branches = {}
+    if branch_ids:
+        for b in db.scalars(select(Branch).where(Branch.id.in_(branch_ids))).all():
+            branches[b.id] = b
+    provinces = {p.code: p for p in db.scalars(select(Province)).all()}
+    counts: dict[str, int] = {}
+    for c in items:
+        b = branches.get(c.branch_id) if c.branch_id else None
+        code = b.province_code if (b is not None and b.province_code) else (c.province_code or "")
+        if code and code in provinces:
+            counts[code] = counts.get(code, 0) + 1
+    ordered = sorted(counts.items(), key=lambda kv: provinces[kv[0]].name)
+    return {
+        "items": [
+            {"code": code, "name": provinces[code].name, "count": n}
+            for code, n in ordered
+        ],
+        "total": sum(counts.values()),
+    }
+
+
 # ---------------- فاز ۶۹ - امتیازدهی و نظرات مشاوران ----------------
 
 def _rating_summary(db: Session, counselor_ids) -> dict:

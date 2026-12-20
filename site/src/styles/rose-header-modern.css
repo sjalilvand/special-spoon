@@ -194,3 +194,24 @@ main .MuiCard-root .MuiButton-contained:hover {
   transform: translateY(-2px) !important;
   box-shadow: 0 14px 28px -6px rgba(223, 102, 116, 0.68) !important;
 }
+
+/* ==========================================================================
+   فاز ۱۲۶ — ریسپانسیو موبایل (خواستهٔ ۵ کارفرما: «ریسپانسیو اپ درست نیست»)
+   عارضه: قاعدهٔ بالا با !important منوی دسکتاپی را در همهٔ عرض‌ها اجباری
+   می‌کرد؛ در موبایل منو سرریز می‌شد و لوگو («رز دکتر») بریده می‌شد.
+   رفع: زیر بریک‌پوینت lg (1200px — همان مرز MUI در Header.tsx) منوی
+   دسکتاپی پنهان می‌شود و فقط دکمهٔ همبرگر (aria-label دارد؛ از سلکتور
+   بالا مستثناست) باقی می‌ماند.
+   ========================================================================== */
+@media (max-width: 1199.98px) {
+  header .MuiToolbar-root a:not([href*="login"]):not([href*="panel"]):not([href*="booking"]):not(:has(svg)),
+  header .MuiToolbar-root button:not([class*="contained"]):not([class*="outlined"]):not([aria-label]) {
+    display: none !important;
+  }
+}
+
+/* لوگو در عرض کم کل نوار را نمی‌گیرد و بریده نمی‌شود */
+header .MuiToolbar-root img {
+  max-width: min(58vw, 240px) !important;
+  object-fit: contain !important;
+}

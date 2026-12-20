@@ -32,6 +32,7 @@ from app.models.location import IRAN_PROVINCE_SEED, Province
 from app.models.people import Counselor
 from app.models.user import Role, User, UserStatus
 from app.services.audit import record_audit
+from app.services.counselor_accounts import ensure_counselor_account
 from app.services.otp import is_valid_mobile, normalize_mobile
 
 MAX_ROWS = 5000
@@ -412,6 +413,9 @@ def validate_and_upsert(db: Session, rows: list[dict], actor, upload_name: str |
             c.sheba_number = sheba_raw or c.sheba_number
             c.province_code = province_code or c.province_code
             c.work_mobile = mobile
+            # فاز ۱۲۶ — دستور کارفرما: مشاورِ بدون حساب، حساب خودکار می‌گیرد
+            if not c.user_id:
+                ensure_counselor_account(db, c)
             if c.user_id:
                 u = db.get(User, c.user_id)
                 if u is not None:

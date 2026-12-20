@@ -34,8 +34,11 @@ from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
 from app.models.catalog import CounselorCredential, CredentialVerificationStatus
+from app.models.location import Province
 from app.models.people import Counselor
 from app.services.audit import record_audit
+from app.services.counselor_accounts import ensure_counselor_account
+from app.services.counselor_import import _norm_province_name, normalize_province_code
 
 log = logging.getLogger("rosepro-import")
 
@@ -394,6 +397,12 @@ def import_export(
         "errors": [],
     }
 
+    # فاز ۱۲۶ — نگاشت استان کارتابل به جدول پایه (یک بار برای کل بارپکت)؛
+    # پیش‌تر مشاورانِ سینک‌شده بدون province_code ساخته می‌شدند و ستون استان
+    # پنل و فیلتر استان رزرو «—» نشان می‌داد (خواستهٔ ۱ کارفرما).
+    prov_by_code = {p.code: p for p in db.scalars(select(Province)).all()}
+    prov_by_name = {_norm_province_name(p.name): p.code for p in prov_by_code.values()}
+
     for c_data in payload.get("counselors") or []:
         nid = normalize_national_id(c_data.get("national_id"))
         if not (nid.isdigit() and len(nid) == 10):
@@ -401,6 +410,13 @@ def import_export(
                                       "error": "کد ملی نامعتبر"})
             continue
         try:
+            # استان: اول کد، در نبودش نام استان (نماهای province/province_name)
+            prov_code = normalize_province_code(c_data.get("province_code"))
+            if prov_code is None or prov_code not in prov_by_code:
+                pname = _norm_province_name(
+                    str(c_data.get("province") or c_data.get("province_name") or "")
+                )
+                prov_code = prov_by_name.get(pname)
             counselor = db.scalar(select(Counselor).where(Counselor.national_id == nid))
             if counselor is None:
                 # ساخت مشاور — الگوی ثبت دستی پنل (record_source='excel')؛
@@ -418,11 +434,15 @@ def import_export(
                     last_name=str(c_data.get("last_name") or "").strip()[:100],
                     national_id=nid,
                     work_mobile=(str(c_data.get("mobile") or "").strip()[:20] or None),
+                    province_code=prov_code,
                     status="active",
                     record_source="excel",
                 )
                 db.add(counselor)
                 db.flush()
+                # فاز ۱۲۶ — دستور کارفرما: حساب کاربری مشاور هم در همان لحظه
+                # ساخته/اتخاذ می‌شود و نقش «مشاور» می‌گیرد
+                ensure_counselor_account(db, counselor)
                 summary["counselors_created"] += 1
             else:
                 changed = False
@@ -434,6 +454,14 @@ def import_export(
                 mobile = str(c_data.get("mobile") or "").strip()
                 if mobile and counselor.work_mobile != mobile:
                     counselor.work_mobile = mobile[:20]
+                    changed = True
+                # فاز ۱۲۶ — استان فقط وقتی مشاور استان ندارد پر می‌شود (بدون بازنویسی)
+                if prov_code and not counselor.province_code:
+                    counselor.province_code = prov_code
+                    changed = True
+                # فاز ۱۲۶ — مشاورِ بدون حساب، حساب خودکار می‌گیرد
+                if not counselor.user_id:
+                    ensure_counselor_account(db, counselor)
                     changed = True
                 if changed:
                     summary["counselors_updated"] += 1

@@ -20,6 +20,7 @@ from app.models.people import Counselor, CounselorAvailability, CounselorContrac
 from app.models.user import Role, User, UserStatus
 from app.schemas.people import CounselorCreate, CounselorUpdate
 from app.services import counselor_import as ci
+from app.services.counselor_accounts import ensure_counselor_account
 from app.services.audit import record_audit
 from app.services import rosepro_sync
 from app.services.qualification import has_valid_credential, is_counselor_bookable
@@ -35,10 +36,17 @@ def _out(c: Counselor, db: Session) -> dict:
     if c.service_location_id:
         loc = db.get(ServiceLocation, c.service_location_id)
         loc_title = loc.title if loc else None
-    # فاز ۶۴: نام استان از جدول پایه
+    # فاز ۶۴: نام استان از جدول پایه — فاز ۱۲۶: فالبکِ شعبهٔ متصل (همان منطق
+    # لیست عمومی). رکوردهای سینک کارتابل بدون province_code هستند و استان‌شان
+    # فقط از شعبه درمی‌آید؛ بدون این فالبک ستون استان پنل «—» نشان می‌داد.
+    province_code = c.province_code
+    if not province_code and c.branch_id:
+        br = db.get(Branch, c.branch_id)
+        if br is not None and br.province_code:
+            province_code = br.province_code
     province_name = None
-    if c.province_code:
-        prov = db.scalar(select(Province).where(Province.code == c.province_code))
+    if province_code:
+        prov = db.scalar(select(Province).where(Province.code == province_code))
         province_name = prov.name if prov else None
     # فاز ۶۵: کلینک محل خدمت (انتقال از رز هاب) + شعبهٔ متناظر (فاز ۶۶)
     branch_title = None
@@ -90,7 +98,7 @@ def _out(c: Counselor, db: Session) -> dict:
         "email": c.email,
         "capacity": c.capacity,
         "service_location_title": loc_title,
-        "province_code": c.province_code,
+        "province_code": province_code,
         "province_name": province_name,
         "clinic": c.clinic,
         "branch_title": branch_title,
@@ -167,17 +175,34 @@ def create_counselor(payload: CounselorCreate, db: Session = Depends(get_db), ac
     )
     db.add(c)
     db.flush()
-    if payload.create_account:
-        if not payload.username:
-            raise HTTPException(status_code=422, detail="برای ایجاد حساب، نام کاربری الزامی است")
+    # فاز ۱۲۶ — دستور کارفرما: وقتی اطلاعات مشاور وارد می‌شود، حساب کاربری‌اش
+    # هم باید در «کاربران» باشد؛ اگر نبود خودکار ساخته شود و نقش مشاور بگیرد.
+    # نام کاربری صریحِ فرم (در صورت پر شدن) ملاک است؛ وگرنه به‌ترتیب
+    # کد ملی → موبایل → کد مشاور نشانهٔ حساب می‌شود (counselor_accounts).
+    if payload.username and payload.username.strip():
         uname = payload.username.strip().lower()
-        if db.scalar(select(User).where(User.username == uname)):
-            raise HTTPException(status_code=409, detail="نام کاربری قبلاً ثبت شده است")
-        u = User(username=uname, display_name=f"{c.first_name} {c.last_name}", status=UserStatus.PENDING, must_change_password=True)
-        u.roles.append(db.get(Role, "COUNSELOR"))
-        db.add(u)
-        db.flush()
-        c.user_id = u.id
+        u0 = db.scalar(select(User).where(User.username == uname))
+        if u0 is None:
+            u = User(
+                username=uname,
+                display_name=f"{c.first_name} {c.last_name}",
+                status=UserStatus.PENDING,
+                must_change_password=True,
+            )
+            role = db.get(Role, "COUNSELOR")
+            if role is not None:
+                u.roles.append(role)
+            db.add(u)
+            db.flush()
+            c.user_id = u.id
+        else:
+            # حساب موجود با همان نام کاربری → اتخاذ: نقش مشاور + اتصال پرونده
+            role = db.get(Role, "COUNSELOR")
+            if role is not None and all(r.code != role.code for r in u0.roles):
+                u0.roles.append(role)
+            c.user_id = u0.id
+    else:
+        ensure_counselor_account(db, c)
     db.commit()
     record_audit(db, action="counselor.created", actor_user_id=actor.id, entity_type="counselor", entity_id=str(c.id))
     return _out(c, db)
@@ -218,6 +243,58 @@ async def import_counselors(
     if not rows:
         raise HTTPException(status_code=422, detail="ردیف داده‌ای در فایل یافت نشد")
     return ci.validate_and_upsert(db, rows, actor, upload_name=file.filename)
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۲۶ — دستور کارفرما: «اسم استان‌ها نمی‌آید» + «حساب کاربری مشاور»
+# ---------------------------------------------------------------------------
+
+@router.post("/backfill-provinces")
+def backfill_provinces(
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    """پرکردن استانِ مشاورانِ بدون استان از شعبهٔ متصل.
+
+    رکوردهای سینک کارتابل رزپرو بدون province_code ساخته می‌شوند؛ اگر شعبهٔ
+    متناظر داشته باشند، استان از شعبه کپی می‌شود. بقیه از دیالوگ «ویرایش»
+    قابل ست‌کردن هستند. idempotent.
+    """
+    rows = db.scalars(select(Counselor).where(Counselor.province_code.is_(None))).all()
+    fixed = 0
+    for c in rows:
+        if not c.branch_id:
+            continue
+        br = db.get(Branch, c.branch_id)
+        if br is not None and br.province_code:
+            c.province_code = br.province_code
+            fixed += 1
+    db.commit()
+    record_audit(
+        db, action="counselor.provinces_backfilled", actor_user_id=actor.id,
+        detail={"fixed": fixed, "checked": len(rows)},
+    )
+    return {"fixed": fixed, "checked": len(rows)}
+
+
+@router.post("/{counselor_id}/ensure-account")
+def ensure_account(
+    counselor_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles(*MANAGE_ROLES)),
+) -> dict:
+    """ساخت/اتخاذ حساب کاربری مشاور (نشانه: کد ملی ← موبایل ← کد مشاور) + نقش مشاور."""
+    c = db.get(Counselor, counselor_id)
+    if c is None:
+        raise HTTPException(status_code=404, detail="مشاور یافت نشد")
+    u = ensure_counselor_account(db, c)
+    db.commit()
+    record_audit(
+        db, action="counselor.account_ensured", actor_user_id=actor.id,
+        entity_type="counselor", entity_id=str(c.id),
+        detail={"username": u.username},
+    )
+    return {"ok": True, "username": u.username, "has_account": True}
 
 
 # ---------------------------------------------------------------------------

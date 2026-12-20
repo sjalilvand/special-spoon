@@ -5,8 +5,8 @@
 import { useI18n } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
-import { fetchPublicCounselors } from "../api";
-import type { PublicCounselor } from "../api";
+import { fetchPublicCounselors, fetchPublicCounselorProvinces } from "../api";
+import type { PublicCounselor, PublicProvince } from "../api";
 import { applySeo } from "../seo";
 import CounselorProfileCard, { counselorPhoto } from "../components/CounselorProfileCard";
 import Header from "../components/Header";
@@ -38,6 +38,7 @@ export default function BookingPage() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const [counselors, setCounselors] = useState<PublicCounselor[] | null>(null);
+  const [provinceList, setProvinceList] = useState<PublicProvince[] | null>(null);
   const [province, setProvince] = useState<string>("");
   const [query, setQuery] = useState<string>("");
 
@@ -49,6 +50,11 @@ export default function BookingPage() {
         if (wanted) navigate(`/specialist/${encodeURIComponent(wanted)}`, { replace: true });
       })
       .catch(() => setCounselors([]));
+    // فاز ۱۲۶ — لیست کامل استان‌ها با تعداد از endpoint اختصاصی؛ اگر قطع بود
+    // فالبک: استخراج از همان فهرست مشاوران (رفتار قبلی)
+    fetchPublicCounselorProvinces()
+      .then(setProvinceList)
+      .catch(() => setProvinceList(null));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -61,11 +67,14 @@ export default function BookingPage() {
     });
   }, []);
 
+  // فاز ۱۲۶ — اولویت با endpoint اختصاصی (همهٔ استان‌ها + تعداد)؛ فالبک: از فهرست مشاوران
   const provinces = useMemo(() => {
+    if (provinceList !== null) return provinceList;
     const names = new Set<string>();
     for (const c of counselors ?? []) if (c.province_name) names.add(c.province_name);
-    return Array.from(names).sort((a, b) => a.localeCompare(b, "fa"));
-  }, [counselors]);
+    return Array.from(names).sort((a, b) => a.localeCompare(b, "fa"))
+      .map((name) => ({ code: name, name, count: 0 }));
+  }, [counselors, provinceList]);
 
   // فاز ۱۲۳ - جستجوی نام/عنوان/تخصص + فیلتر استان (تجربهٔ اپی: سرچ باکس + چیپ‌های اسکرولی)
   const visibleCounselors = useMemo(() => {
@@ -157,17 +166,15 @@ export default function BookingPage() {
                 }}
               />
 
-              {/* چیپ‌های استان — اسکرول افقی، بدون دراپ‌داون */}
+              {/* فاز ۱۲۶ — چیپ‌های استان شکسته (wrap) تا همهٔ استان‌ها بدون
+                  اسکرول افقیِ مخفی دیده شوند (خواستهٔ ۶ کارفرما) */}
               <Box
                 role="group"
                 aria-label={t("فیلتر استان")}
                 sx={{
                   display: "flex",
+                  flexWrap: "wrap",
                   gap: 0.8,
-                  overflowX: "auto",
-                  pb: 0.5,
-                  "&::-webkit-scrollbar": { display: "none" },
-                  scrollbarWidth: "none",
                 }}
               >
                 <Chip
@@ -175,16 +182,16 @@ export default function BookingPage() {
                   onClick={() => setProvince("")}
                   color={province === "" ? "primary" : "default"}
                   variant={province === "" ? "filled" : "outlined"}
-                  sx={{ fontWeight: 700, flexShrink: 0 }}
+                  sx={{ fontWeight: 700 }}
                 />
                 {provinces.map((p) => (
                   <Chip
-                    key={p}
-                    label={p}
-                    onClick={() => setProvince(p)}
-                    color={province === p ? "primary" : "default"}
-                    variant={province === p ? "filled" : "outlined"}
-                    sx={{ fontWeight: 700, flexShrink: 0 }}
+                    key={p.code || p.name}
+                    label={p.count > 0 ? `${p.name} (${faNum(p.count)})` : p.name}
+                    onClick={() => setProvince(p.name)}
+                    color={province === p.name ? "primary" : "default"}
+                    variant={province === p.name ? "filled" : "outlined"}
+                    sx={{ fontWeight: 700 }}
                   />
                 ))}
               </Box>

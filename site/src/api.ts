@@ -40,6 +40,19 @@ export async function fetchPublicCounselors(): Promise<PublicCounselor[]> {
   return (await r.json()).items as PublicCounselor[];
 }
 
+/** فاز ۱۲۶ — استان‌های دارای مشاور قابل‌رزرو با تعداد (چیپ‌های کامل صفحهٔ رزرو) */
+export interface PublicProvince {
+  code: string;
+  name: string;
+  count: number;
+}
+
+export async function fetchPublicCounselorProvinces(): Promise<PublicProvince[]> {
+  const r = await fetch("/api/v1/public/counselors/provinces");
+  if (!r.ok) throw new Error("خطا در دریافت استان‌ها");
+  return (await r.json()).items as PublicProvince[];
+}
+
 export async function fetchBookingSlots(counselorId: string): Promise<SlotDay[]> {
   const r = await fetch(`/api/v1/public/booking/slots?counselor_id=${encodeURIComponent(counselorId)}`);
   if (!r.ok) throw new Error("خطا در دریافت نوبت‌های آزاد");

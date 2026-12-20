@@ -1193,6 +1193,25 @@ function Install-NodeAndBuildFrontend {
             Write-Ok ("ساخت {0} کامل شد (dist)" -f $proj.d)
         } finally { Pop-Location }
     }
+
+    # سئو v2.2 — پسماندهای قفل‌شدهٔ dist site: فایل‌های قدیمی که حذفشان در بیلد
+    # ویندوزی ناقص می‌ماند (قفل AV/ایندکسر) روی سایت زنده سرو می‌شوند و سئو را
+    # آلوده می‌کنند؛ همین‌جا پس از بیلد صریحاً پاک می‌شوند.
+    $stalePaths = @(
+        "$AppDir\site\dist\app\rosedoctor-1.0.0.apk",
+        "$AppDir\site\dist\rosecenter.html",
+        "$AppDir\site\dist\ravankar.html"
+    )
+    foreach ($stale in $stalePaths) {
+        if (Test-Path $stale) {
+            Remove-Item $stale -Force -ErrorAction SilentlyContinue
+            if (Test-Path $stale) {
+                Write-Host "  [!] فایل قدیمی قفل‌شده حذف نشد - یک بار سرور Caddy را ری‌استارت کنید و upgrade را تکرار کنید: $stale" -ForegroundColor Yellow
+            } else {
+                Write-Host "  [OK] پسماند قدیمی پاک شد: $(Split-Path -Leaf $stale)"
+            }
+        }
+    }
 }
 
 # ---------- گام ۸: Caddy (وب + ریورس‌پروکسی، TLS خودکار sslip.io) ----------
