@@ -76,10 +76,30 @@ export async function fetchServiceLocations(): Promise<IdName[]> {
   return (await apiClient.get("/org/locations")).data.items;
 }
 
-export async function fetchCounselors(params: { search?: string; page: number; page_size?: number }): Promise<Paged<Counselor>> {
+export interface CounselorListFilters {
+  search?: string;
+  name?: string;
+  national_id?: string;
+  mobile?: string;
+  province_code?: string;
+  rank?: string;
+  status?: string;
+}
+
+export async function fetchCounselors(params: CounselorListFilters & { page: number; page_size?: number }): Promise<Paged<Counselor>> {
   // فاز ۱۳۰ — تعداد سطرها اختیاری
   // فاز ۳۹ (v2): پاسخ صفحه‌بندی‌شده → data آرایه + total/page در meta.pagination
-  const r = await apiClient.get("/counselors", { params: { ...params, page_size: params.page_size ?? 10 } });
+  // فاز ۱۳۲ — فیلترهای ستونی: خروجی اکسل با همین پارامترها همگام است
+  const { name, national_id, mobile, province_code, rank, status, ...rest } = params;
+  const extra = {
+    name: name || undefined,
+    national_id: national_id || undefined,
+    mobile: mobile || undefined,
+    province_code: province_code || undefined,
+    rank: rank || undefined,
+    status: status || undefined,
+  };
+  const r = await apiClient.get("/counselors", { params: { ...rest, ...extra, page_size: params.page_size ?? 10 } });
   return { items: r.data, ...paginationOf(r) } as Paged<Counselor>;
 }
 
@@ -157,15 +177,81 @@ export interface Province {
   is_active: boolean;
 }
 
+/** نگاشت شکل عمومی (بدون پوشش envelope) به فهرست استان */
+function provincesOf(raw: unknown): Province[] {
+  const items = Array.isArray(raw)
+    ? (raw as Province[])
+    : Array.isArray((raw as { items?: unknown })?.items)
+      ? ((raw as { items: Province[] }).items)
+      : [];
+  // شکل عمومی capital دارد و فیلدهای اختیاری جدول پایه را ندارد — نرمال می‌کنیم
+  return items.map((p) => ({
+    code: String(p.code),
+    name: String(p.name),
+    capital: p.capital ?? null,
+    area_code: p.area_code ?? null,
+    is_active: p.is_active ?? true,
+  }));
+}
+
 export async function fetchProvinces(): Promise<Province[]> {
-  // فاز ۱۲۷ — /provinces احراز هویت می‌خواهد؛ اگر به‌هر دلیل (ری‌استارت API
-  // وسط نشست، خطای توکن) شکست خورد، فالبکِ عمومی /public/provinces هر ۳۱
-  // استان را می‌دهد تا کمبوی «استان» فرم‌ها هرگز خالی نماند.
+  // فاز ۱۲۷/۱۳۲ — سه لایه: /provinces احرازدار → /api/v2/public → fetch خام
+  // /api/v1/public/provinces (بدون توکن و بدون envelope). هر سه مسیر شکست
+  // بخورند، خطا به فرم برمی‌گردد تا Alert «تلاش دوباره» نشان داده شود.
   try {
-    return (await apiClient.get("/provinces")).data.items;
-  } catch {
-    return (await apiClient.get("/public/provinces")).data.items;
-  }
+    return provincesOf((await apiClient.get("/provinces")).data);
+  } catch { /* مسیر بعدی */ }
+  try {
+    return provincesOf((await apiClient.get("/public/provinces")).data);
+  } catch { /* مسیر بعدی */ }
+  const base = (apiClient.defaults.baseURL ?? "/api/v2").replace("/api/v2", "/api/v1");
+  const res = await fetch(`${base}/public/provinces`);
+  if (!res.ok) throw new Error("فهرست استان‌ها بارگذاری نشد");
+  return provincesOf(await res.json());
+}
+
+export interface CounselorCompareRowFile {
+  row: number;
+  name: string;
+  national_id: string | null;
+  mobile: string | null;
+}
+
+export interface CounselorCompareRowSystem extends CounselorCompareRowFile {
+  counselor_code: string;
+  province: string | null;
+  status: string;
+  bookable: boolean;
+}
+
+export interface CounselorCompareResult {
+  file_total: number;
+  file_unique: number;
+  invalid_rows: (CounselorCompareRowFile & { reason: string })[];
+  system_total: number;
+  in_both: number;
+  only_in_system: CounselorCompareRowSystem[];
+  only_in_file: CounselorCompareRowFile[];
+}
+
+/** فاز ۱۳۲ — مقایسهٔ فایل اکسل کارفرما با فهرست مشاوران (بدون درج) */
+export async function compareCounselorsXlsx(file: File): Promise<CounselorCompareResult> {
+  const form = new FormData();
+  form.append("file", file);
+  return (await apiClient.post("/counselors/compare-xlsx", form)).data;
+}
+
+/** فاز ۱۳۲ — خروجی اکسلِ همان مقایسه (چهار شیت) */
+export async function exportCounselorsCompareXlsx(file: File): Promise<void> {
+  const form = new FormData();
+  form.append("file", file);
+  const res = await apiClient.post("/counselors/compare-export.xlsx", form, { responseType: "blob" });
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "rosedoctor-counselors-compare.xlsx";
+  a.click();
+  URL.revokeObjectURL(url);
 }
 
 export interface CounselorImportResult {
@@ -215,13 +301,18 @@ export async function fetchCounselorExpiryAlerts(days = 60): Promise<CounselorEx
   return (await apiClient.get("/counselors/expiry-alerts", { params: { days } })).data.items;
 }
 
-export async function exportCounselorsXlsx(filters: {
+export async function exportCounselorsXlsx(filters: CounselorListFilters & {
   specialty?: string;
-  status?: string;
   expiring_within_days?: number;
 }): Promise<void> {
+  // فاز ۱۳۲ — فیلترها دقیقاً همان‌هایی که جدول نشان می‌دهد (نام/کدملی/موبایل/
+  // استان/رتبه/وضعیت + جست‌وجو) تا خروجی با تصویر صفحه یکی باشد
+  const cleaned: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(filters)) {
+    if (v !== undefined && v !== null && String(v).trim() !== "") cleaned[k] = v;
+  }
   const res = await apiClient.get("/counselors/export.xlsx", {
-    params: filters, responseType: "blob",
+    params: cleaned, responseType: "blob",
   });
   const url = URL.createObjectURL(res.data as Blob);
   const a = document.createElement("a");

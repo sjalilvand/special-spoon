@@ -11,8 +11,9 @@ import {
   fetchServiceLocations, importCounselors, updateCounselor,
   addCounselorContract, exportCounselorsXlsx, fetchCounselorContracts,
   ensureCounselorAccount, backfillCounselorProvinces,
+  compareCounselorsXlsx, exportCounselorsCompareXlsx,
 } from "../api/people";
-import type { Counselor, CounselorContract, CounselorImportResult } from "../api/people";
+import type { Counselor, CounselorContract, CounselorImportResult, CounselorCompareResult, CounselorListFilters } from "../api/people";
 import { addCredential, fetchCredentials } from "../api/catalog";
 import type { CounselorCredential } from "../api/catalog";
 import { uploadCounselorPhoto } from "../api/siteops";
@@ -66,11 +67,27 @@ export default function CounselorsPage() {
   const [importResult, setImportResult] = useState<CounselorImportResult | null>(null);
   // فاز ۱۲۶ — دیالوگ ویرایش مشاور (خواستهٔ ۴ کارفرما) + دکمهٔ اصلاح استان‌ها
   const [editFor, setEditFor] = useState<Counselor | null>(null);
+  // فاز ۱۳۲ — فیلترهای ستونی + مقایسهٔ اکسل
+  const [filters, setFilters] = useState<CounselorListFilters>({});
+  const [debounced, setDebounced] = useState<CounselorListFilters>({});
+  const [compareOpen, setCompareOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  // فیلتر استانِ نوار فیلتر (همان فهرست مقاوم سه‌لایه)
+  const { data: provinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces, retry: 1, staleTime: 5 * 60_000 });
+
+  // اِمالغ ۳۵۰ms روی فیلترهای متنی — هر تایپ یک درخواست نیست
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebounced((prev) => (JSON.stringify(prev) === JSON.stringify(filters) ? prev : filters));
+      setPage(0);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [filters]);
+
   const { data, isLoading } = useQuery({
-    queryKey: ["counselors", page, search, rpp],
-    queryFn: () => fetchCounselors({ page: page + 1, page_size: rpp, search: search || undefined }),
+    queryKey: ["counselors", page, search, rpp, debounced],
+    queryFn: () => fetchCounselors({ page: page + 1, page_size: rpp, search: search || undefined, ...debounced }),
   });
 
   const doImport = useMutation({
@@ -130,8 +147,12 @@ export default function CounselorsPage() {
           </Button>
           {/* فاز ۱۰۶ - COUN-05: خروجی اکسل فهرست مشاوران (بند ۲-۳ گ۱۱ سند) */}
           <Button variant="outlined" color="success"
-            onClick={() => exportCounselorsXlsx({}).catch((e) => setError(errDetail(e)))}>
+            onClick={() => exportCounselorsXlsx({ ...debounced, search: search || undefined }).catch((e) => setError(errDetail(e)))}>
             خروجی اکسل
+          </Button>
+          {/* فاز ۱۳۲ — مقایسهٔ فایل اکسل کارفرما با فهرست سیستم */}
+          <Button variant="outlined" color="info" onClick={() => setCompareOpen(true)}>
+            مقایسه با اکسل
           </Button>
           <Button variant="outlined" color="secondary" disabled={doImport.isPending}
             onClick={() => fileRef.current?.click()}>
@@ -158,6 +179,46 @@ export default function CounselorsPage() {
         onRowsPerPageChange={(n) => { setPage(0); setRpp(n); }}
         searchLabel="جست‌وجو (کد یا نام)"
       />
+
+      {/* فاز ۱۳۲ — فیلترهای ستونی؛ خروجی اکسل دقیقاً همین ردیف‌های فیلترشده را می‌دهد */}
+      <Paper variant="outlined" sx={{ p: 1.5 }}>
+        <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap" alignItems="center">
+          <TextField size="small" label="نام" sx={{ minWidth: 130 }} value={filters.name ?? ""}
+            onChange={(e) => setFilters((f) => ({ ...f, name: e.target.value }))} />
+          <TextField size="small" label="کد ملی" sx={{ minWidth: 125 }} value={filters.national_id ?? ""}
+            onChange={(e) => setFilters((f) => ({ ...f, national_id: e.target.value }))} />
+          <TextField size="small" label="موبایل" sx={{ minWidth: 125 }} value={filters.mobile ?? ""}
+            onChange={(e) => setFilters((f) => ({ ...f, mobile: e.target.value }))} />
+          <FormControl size="small" sx={{ minWidth: 150 }}>
+            <InputLabel>استان</InputLabel>
+            <Select label="استان" value={filters.province_code ?? ""}
+              onChange={(e) => setFilters((f) => ({ ...f, province_code: e.target.value }))}>
+              <MenuItem value="">همهٔ استان‌ها</MenuItem>
+              {(provinces ?? []).map((p) => (
+                <MenuItem key={p.code} value={p.code}>{p.name} ({p.code})</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <TextField size="small" label="رتبهٔ حرفه‌ای" sx={{ minWidth: 130 }} value={filters.rank ?? ""}
+            onChange={(e) => setFilters((f) => ({ ...f, rank: e.target.value }))} />
+          <FormControl size="small" sx={{ minWidth: 120 }}>
+            <InputLabel>وضعیت</InputLabel>
+            <Select label="وضعیت" value={filters.status ?? ""}
+              onChange={(e) => setFilters((f) => ({ ...f, status: e.target.value }))}>
+              <MenuItem value="">همه</MenuItem>
+              {Object.entries(STATUS).map(([k, v]) => (
+                <MenuItem key={k} value={k}>{v.label}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          <Button size="small" onClick={() => { setFilters({}); setSearch(""); }}>
+            حذف فیلترها
+          </Button>
+          <Typography variant="caption" sx={{ color: "text.secondary", alignSelf: "center" }}>
+            {data ? `${data.total} ردیف` : ""}
+          </Typography>
+        </Stack>
+      </Paper>
 
       <TableContainer component={Paper}>
         <Table size="small">
@@ -282,6 +343,8 @@ export default function CounselorsPage() {
       </TableContainer>
 
       <CreateDialog open={open} onClose={() => setOpen(false)} onError={setError} />
+      {/* فاز ۱۳۲ — مقایسهٔ فایل اکسل با فهرست سیستم */}
+      <CompareDialog open={compareOpen} onClose={() => setCompareOpen(false)} onError={setError} />
       {/* فاز ۱۲۶ — ویرایش اطلاعات مشاور (خواستهٔ ۴ کارفرما) */}
       {editFor && (
         <EditDialog counselor={editFor} onClose={() => setEditFor(null)} onError={setError} />
@@ -304,6 +367,127 @@ export default function CounselorsPage() {
   );
 }
 
+// فاز ۱۳۲ — مقایسهٔ فایل اکسل کارفرما با فهرست مشاوران: چه کسانی در سیستم
+// هستند اما در فایل نیستند و برعکس؛ کلید تطبیق «کد ملی» است و هیچ داده‌ای
+// درج یا تغییر نمی‌کند. خروجی اکسل چهارشتی هم برای گزارش دارد.
+function CompareDialog({ open, onClose, onError }: { open: boolean; onClose: () => void; onError: (m: string) => void }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [result, setResult] = useState<CounselorCompareResult | null>(null);
+  const [tab, setTab] = useState<"system" | "file">("system");
+  const doCompare = useMutation({
+    mutationFn: (f: File) => compareCounselorsXlsx(f),
+    onSuccess: (res) => setResult(res),
+    onError: (e) => onError(errDetail(e)),
+  });
+  const doExport = useMutation({
+    mutationFn: (f: File) => exportCounselorsCompareXlsx(f),
+    onError: (e) => onError(errDetail(e)),
+  });
+  const closeAll = () => { setResult(null); setFile(null); onClose(); };
+  return (
+    <Dialog open={open} onClose={closeAll} maxWidth="md" fullWidth>
+      <DialogTitle>مقایسهٔ فایل اکسل با فهرست مشاوران</DialogTitle>
+      <DialogContent dividers>
+        <Stack spacing={2}>
+          <Typography variant="body2" color="text.secondary">
+            کلید تطبیق «کد ملی» است؛ هیچ مشاوری درج یا تغییر نمی‌کند. ردیف‌های با کدملی نامعتبر جداگانه گزارش می‌شوند.
+          </Typography>
+          <Stack direction="row" spacing={1} alignItems="center" useFlexGap flexWrap="wrap">
+            <Button variant="contained" component="label">
+              انتخاب فایل اکسل
+              <input hidden type="file" accept=".xlsx"
+                onChange={(e) => { setFile(e.target.files?.[0] ?? null); setResult(null); e.target.value = ""; }} />
+            </Button>
+            {file && <Typography variant="body2">{file.name}</Typography>}
+            <Button variant="outlined" disabled={!file || doCompare.isPending}
+              onClick={() => file && doCompare.mutate(file)}>
+              {doCompare.isPending ? "در حال مقایسه…" : "مقایسه"}
+            </Button>
+          </Stack>
+          {result && (
+            <>
+              <Stack direction="row" spacing={1} useFlexGap flexWrap="wrap">
+                <Chip clickable color="warning" onClick={() => setTab("system")}
+                  variant={tab === "system" ? "filled" : "outlined"}
+                  label={`فقط در سیستم: ${result.only_in_system.length}`} />
+                <Chip clickable color="info" onClick={() => setTab("file")}
+                  variant={tab === "file" ? "filled" : "outlined"}
+                  label={`فقط در فایل: ${result.only_in_file.length}`} />
+                <Chip label={`در هر دو: ${result.in_both}`} />
+                <Chip label={`کل سیستم: ${result.system_total}`} />
+                <Chip label={`کل فایل: ${result.file_total}`} />
+                {result.invalid_rows.length > 0 && (
+                  <Chip color="error" label={`کدملی نامعتبر: ${result.invalid_rows.length}`} />
+                )}
+              </Stack>
+              <TableContainer component={Paper} variant="outlined" sx={{ maxHeight: 380 }}>
+                <Table size="small" stickyHeader>
+                  {tab === "system" ? (
+                    <>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>کد مشاور</TableCell><TableCell>نام و نام خانوادگی</TableCell>
+                          <TableCell>کد ملی</TableCell><TableCell>موبایل</TableCell>
+                          <TableCell>استان</TableCell><TableCell>وضعیت</TableCell><TableCell>قابل رزرو</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {result.only_in_system.map((r) => (
+                          <TableRow key={r.national_id ?? r.counselor_code}>
+                            <TableCell>{r.counselor_code}</TableCell>
+                            <TableCell>{r.name}</TableCell>
+                            <TableCell>{r.national_id ?? "—"}</TableCell>
+                            <TableCell>{r.mobile ?? "—"}</TableCell>
+                            <TableCell>{r.province ?? "—"}</TableCell>
+                            <TableCell>{STATUS[r.status]?.label ?? r.status}</TableCell>
+                            <TableCell>{r.bookable ? "بله" : "خیر"}</TableCell>
+                          </TableRow>
+                        ))}
+                        {result.only_in_system.length === 0 && (
+                          <TableRow><TableCell colSpan={7} align="center">همهٔ مشاوران سیستم در فایل شما هستند</TableCell></TableRow>
+                        )}
+                      </TableBody>
+                    </>
+                  ) : (
+                    <>
+                      <TableHead>
+                        <TableRow>
+                          <TableCell>ردیف فایل</TableCell><TableCell>نام و نام خانوادگی</TableCell>
+                          <TableCell>کد ملی</TableCell><TableCell>موبایل</TableCell>
+                        </TableRow>
+                      </TableHead>
+                      <TableBody>
+                        {result.only_in_file.map((r) => (
+                          <TableRow key={`${r.row}-${r.national_id ?? r.name}`}>
+                            <TableCell>{r.row}</TableCell>
+                            <TableCell>{r.name || "—"}</TableCell>
+                            <TableCell>{r.national_id ?? "—"}</TableCell>
+                            <TableCell>{r.mobile ?? "—"}</TableCell>
+                          </TableRow>
+                        ))}
+                        {result.only_in_file.length === 0 && (
+                          <TableRow><TableCell colSpan={4} align="center">همهٔ افراد فایل در سیستم هستند</TableCell></TableRow>
+                        )}
+                      </TableBody>
+                    </>
+                  )}
+                </Table>
+              </TableContainer>
+            </>
+          )}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button variant="outlined" color="success" disabled={!file || !result || doExport.isPending}
+          onClick={() => file && doExport.mutate(file)}>
+          {doExport.isPending ? "در حال آماده‌سازی…" : "خروجی اکسل مقایسه"}
+        </Button>
+        <Button onClick={closeAll}>بستن</Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 function CreateDialog({ open, onClose, onError }: { open: boolean; onClose: () => void; onError: (m: string) => void }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState<Record<string, string>>({});
@@ -313,7 +497,8 @@ function CreateDialog({ open, onClose, onError }: { open: boolean; onClose: () =
   const [formError, setFormError] = useState<string | null>(null);
   const { data: locations } = useQuery({ queryKey: ["locations"], queryFn: fetchServiceLocations, enabled: open });
   // فاز ۱۲۷ — retry + فالبک عمومی داخل fetchProvinces؛ کش ۵ دقیقه‌ای برای پرهیز از خالی‌ماندن کمبو بعد از ری‌استارت API
-  const { data: provinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces, enabled: open, retry: 1, staleTime: 5 * 60_000, refetchOnMount: "always" });
+  // فاز ۱۳۲ — سه لایهٔ فالبک در fetchProvinces + امکان «تلاش دوباره» در فرم
+  const { data: provinces, isError: provincesError, refetch: refetchProvinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces, enabled: open, retry: 1, staleTime: 5 * 60_000, refetchOnMount: "always" });
 
   useEffect(() => {
     if (open) { setForm({}); setCreateAccount(false); setFormError(null); setLicenseExpiry(undefined); }
@@ -401,6 +586,13 @@ function CreateDialog({ open, onClose, onError }: { open: boolean; onClose: () =
                   {provinces?.map((p) => <MenuItem key={p.code} value={p.code}>{p.name} ({p.code})</MenuItem>)}
                 </Select>
               </FormControl>
+              {/* فاز ۱۳۲ — اگر فهرست استان‌ها به‌هر دلیل بارگذاری نشد: هشدار + تلاش دوباره */}
+              {provincesError && (
+                <Alert severity="warning" sx={{ gridColumn: "1 / -1" }}
+                  action={<Button size="small" onClick={() => refetchProvinces()}>تلاش دوباره</Button>}>
+                  فهرست استان‌ها بارگذاری نشد — برای انتخاب استان دوباره تلاش کنید.
+                </Alert>
+              )}
               <TextField label="رتبه حرفه‌ای" value={form.professional_rank ?? ""} onChange={set("professional_rank")} />
               <TextField label="شماره قرارداد" value={form.contract_number ?? ""} onChange={set("contract_number")} />
               <TextField label="کد تفضیلی شخص" value={form.detailed_code ?? ""} onChange={set("detailed_code")} />
@@ -445,7 +637,7 @@ function EditDialog({ counselor, onClose, onError }: { counselor: Counselor; onC
   const [licenseExpiry, setLicenseExpiry] = useState<string | undefined>(counselor.license_expiry_date ?? undefined);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
-  const { data: provinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces, retry: 1, staleTime: 5 * 60_000, refetchOnMount: "always" });
+  const { data: provinces, isError: provincesError, refetch: refetchProvinces } = useQuery({ queryKey: ["provinces"], queryFn: fetchProvinces, retry: 1, staleTime: 5 * 60_000, refetchOnMount: "always" });
 
   const set = (k: string) => (e: { target: { value: string } }) => setForm((p) => ({ ...p, [k]: e.target.value }));
 
@@ -512,6 +704,13 @@ function EditDialog({ counselor, onClose, onError }: { counselor: Counselor; onC
                   {provinces?.map((p) => <MenuItem key={p.code} value={p.code}>{p.name} ({p.code})</MenuItem>)}
                 </Select>
               </FormControl>
+              {/* فاز ۱۳۲ — اگر فهرست استان‌ها به‌هر دلیل بارگذاری نشد: هشدار + تلاش دوباره */}
+              {provincesError && (
+                <Alert severity="warning" sx={{ gridColumn: "1 / -1" }}
+                  action={<Button size="small" onClick={() => refetchProvinces()}>تلاش دوباره</Button>}>
+                  فهرست استان‌ها بارگذاری نشد — برای انتخاب استان دوباره تلاش کنید.
+                </Alert>
+              )}
               <TextField label="رتبه حرفه‌ای" value={form.professional_rank ?? ""} onChange={set("professional_rank")} />
               <TextField label="شماره قرارداد" value={form.contract_number ?? ""} onChange={set("contract_number")} />
               <TextField label="کد تفضیلی شخص" value={form.detailed_code ?? ""} onChange={set("detailed_code")} />

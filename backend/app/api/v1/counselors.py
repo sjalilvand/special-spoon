@@ -116,9 +116,54 @@ def _out(c: Counselor, db: Session) -> dict:
     }
 
 
+def _province_filter_expr(province_code: str):
+    """فاز ۱۳۲ — فیلتر استان روی کد رکورد یا فالبکِ شعبهٔ متصل (همان منطق _out)."""
+    return or_(
+        Counselor.province_code == province_code,
+        Counselor.branch_id.in_(select(Branch.id).where(Branch.province_code == province_code)),
+    )
+
+
+def _apply_column_filters(
+    q,
+    *,
+    name: str,
+    national_id: str,
+    mobile: str,
+    province_code: str,
+    rank: str,
+    status: str,
+):
+    """فاز ۱۳۲ — فیلترهای ستونی مشترک لیست و خروجی اکسل (خروجی دقیقاً همان
+    ردیف‌های فیلترشدهٔ جدول را می‌دهد)."""
+    if name.strip():
+        like = f"%{name.strip()}%"
+        q = q.where(or_(Counselor.first_name.ilike(like), Counselor.last_name.ilike(like)))
+    if national_id.strip():
+        q = q.where(Counselor.national_id.ilike(f"%{national_id.strip()}%"))
+    if mobile.strip():
+        q = q.where(Counselor.work_mobile.ilike(f"%{mobile.strip()}%"))
+    if province_code.strip():
+        q = q.where(_province_filter_expr(province_code.strip()))
+    if rank.strip():
+        q = q.where(Counselor.professional_rank.ilike(f"%{rank.strip()}%"))
+    if status.strip():
+        if status not in ("active", "inactive", "suspended"):
+            raise HTTPException(status_code=422, detail="وضعیت نامعتبر است (active/inactive/suspended)")
+        q = q.where(Counselor.status == status)
+    return q
+
+
 @router.get("")
 def list_counselors(
     search: str = Query(default="", max_length=100),
+    # فاز ۱۳۲ — فیلترهای ستونی (خروجی اکسل هم با همین پارامترهاست)
+    name: str = Query(default="", max_length=100),
+    national_id: str = Query(default="", max_length=20),
+    mobile: str = Query(default="", max_length=20),
+    province_code: str = Query(default="", max_length=2),
+    rank: str = Query(default="", max_length=50),
+    status: str = Query(default="", max_length=30),
     page: int = Query(default=1, ge=1, le=1_000_000),
     page_size: int = Query(default=20, ge=1, le=200),
     db: Session = Depends(get_db),
@@ -128,6 +173,10 @@ def list_counselors(
     if search.strip():
         like = f"%{search.strip()}%"
         q = q.where(or_(Counselor.counselor_code.ilike(like), Counselor.first_name.ilike(like), Counselor.last_name.ilike(like)))
+    q = _apply_column_filters(
+        q, name=name, national_id=national_id, mobile=mobile,
+        province_code=province_code, rank=rank, status=status,
+    )
     total = db.scalar(select(func.count()).select_from(q.subquery())) or 0
     items = db.scalars(q.order_by(Counselor.created_at.desc()).offset((page - 1) * page_size).limit(page_size)).all()
     return {"items": [_out(c, db) for c in items], "total": total, "page": page, "page_size": page_size}
@@ -405,12 +454,20 @@ def export_counselors_xlsx(
     branch_id: uuid.UUID | None = Query(default=None),
     status: str = Query(default="", max_length=30),
     expiring_within_days: int | None = Query(default=None, ge=0, le=3650),
+    # فاز ۱۳۲ — همان فیلترهای ستونی جدول؛ خروجی دقیقاً همان ردیف‌های فیلترشده است
+    search: str = Query(default="", max_length=100),
+    name: str = Query(default="", max_length=100),
+    national_id: str = Query(default="", max_length=20),
+    mobile: str = Query(default="", max_length=20),
+    province_code: str = Query(default="", max_length=2),
+    rank: str = Query(default="", max_length=50),
     db: Session = Depends(get_db),
     actor=Depends(require_roles(*VIEW_ROLES)),
 ):
     """خروجی اکسل فهرست مشاوران + وضعیت مجوز/قرارداد فعال؛ فیلترها اختیاری."""
     from openpyxl import Workbook
     from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
 
     today = date.today()
     q = select(Counselor)
@@ -422,6 +479,13 @@ def export_counselors_xlsx(
         if status not in ("active", "inactive", "suspended"):
             raise HTTPException(status_code=422, detail="وضعیت نامعتبر است")
         q = q.where(Counselor.status == status)
+    if search.strip():
+        like = f"%{search.strip()}%"
+        q = q.where(or_(Counselor.counselor_code.ilike(like), Counselor.first_name.ilike(like), Counselor.last_name.ilike(like)))
+    q = _apply_column_filters(
+        q, name=name, national_id=national_id, mobile=mobile,
+        province_code=province_code, rank=rank, status="",
+    )
     counselors = db.scalars(q.order_by(Counselor.counselor_code)).all()
 
     # وضعیت انقضا برای فیلتر و ستون گزارش
@@ -465,9 +529,15 @@ def export_counselors_xlsx(
         if c.branch_id:
             b = db.get(Branch, c.branch_id)
             branch_title = b.name if b else None
+        # فاز ۱۳۲ — فالبک استان از شعبهٔ متصل (هماهنگ با ستون استان پنل)
+        prov_code = c.province_code
+        if not prov_code and c.branch_id:
+            b2 = db.get(Branch, c.branch_id)
+            if b2 is not None and b2.province_code:
+                prov_code = b2.province_code
         province_name = None
-        if c.province_code:
-            p = db.scalar(select(Province).where(Province.code == c.province_code))
+        if prov_code:
+            p = db.scalar(select(Province).where(Province.code == prov_code))
             province_name = p.name if p else None
         exp = expiry_by_counselor.get(c.id)
         days = exp["days_left"] if exp else None
@@ -489,10 +559,12 @@ def export_counselors_xlsx(
             contract.share_center_pct if contract and contract.share_center_pct is not None else "",
             contract.share_counselor_pct if contract and contract.share_counselor_pct is not None else "",
         ])
-    # عرض ستون‌ها
+    # عرض ستون‌ها + دکمهٔ فیلتر اکسل روی سرستون‌ها (فاز ۱۳۲)
     for col in ws.columns:
         width = max((len(str(cell.value or "")) for cell in col), default=10)
         ws.column_dimensions[col[0].column_letter].width = min(max(width + 2, 10), 42)
+    ws.auto_filter.ref = f"A1:{get_column_letter(ws.max_column)}{ws.max_row}"
+    ws.freeze_panes = "A2"
 
     buf = BytesIO()
     wb.save(buf)
@@ -505,6 +577,177 @@ def export_counselors_xlsx(
         content=buf.getvalue(),
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": 'attachment; filename="rosedoctor-counselors.xlsx"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# فاز ۱۳۲ - مقایسهٔ فهرست مشاوران با فایل اکسل کارفرما
+# (خواستهٔ کارفرما: چه کسانی در سیستم هستند اما در فایل اکسل نیستند و برعکس؛
+# کلید تطبیق = کد ملی معتبر، بدون هیچ درج/تغییری در داده‌ها)
+# ---------------------------------------------------------------------------
+
+def _compare_payload(db: Session, data: bytes) -> dict:
+    """فایل را همانند ورود گروهی می‌خواند (بدون درج) و با کد ملی مقایسه می‌کند."""
+    rows, err = ci.parse_file(data)
+    if err:
+        raise HTTPException(status_code=422, detail=err)
+
+    invalid_rows: list[dict] = []
+    file_by_nid: dict[str, dict] = {}
+    for r in rows:
+        v = r["values"]
+        name = (v.get("نام و نام خانوادگی") or "").strip()
+        nid = (v.get("کد ملی") or "").strip()
+        mobile = (v.get("شماره تماس") or "").strip()
+        entry = {"row": r["row_number"], "name": name,
+                 "national_id": nid or None, "mobile": mobile or None}
+        if not nid:
+            invalid_rows.append({**entry, "reason": "کد ملی درج نشده است"})
+        elif not ci.is_valid_national_id(nid):
+            invalid_rows.append({**entry, "reason": "کد ملی معتبر نیست (رقم کنترل)"})
+        else:
+            file_by_nid.setdefault(nid, entry)
+
+    counselors = db.scalars(select(Counselor)).all()
+    provinces = {p.code: p.name for p in db.scalars(select(Province)).all()}
+    branch_prov = {b.id: b.province_code for b in db.scalars(select(Branch)).all() if b.province_code}
+
+    def _prov(c: Counselor) -> str | None:
+        code = c.province_code or branch_prov.get(c.branch_id)
+        return provinces.get(code) if code else None
+
+    db_by_nid = {c.national_id: c for c in counselors if c.national_id}
+
+    only_in_system: list[dict] = []
+    for c in counselors:
+        if c.national_id and c.national_id in file_by_nid:
+            continue
+        only_in_system.append({
+            "counselor_code": c.counselor_code,
+            "name": f"{c.first_name} {c.last_name}".strip(),
+            "national_id": c.national_id,
+            "mobile": c.work_mobile,
+            "province": _prov(c),
+            "status": c.status,
+            "bookable": is_counselor_bookable(db, c),
+        })
+
+    only_in_file = [e for nid, e in file_by_nid.items() if nid not in db_by_nid]
+    in_both = sum(1 for nid in file_by_nid if nid in db_by_nid)
+
+    return {
+        "file_total": len(rows),
+        "file_unique": len(file_by_nid),
+        "invalid_rows": invalid_rows,
+        "system_total": len(counselors),
+        "in_both": in_both,
+        "only_in_system": only_in_system,
+        "only_in_file": only_in_file,
+    }
+
+
+def _compare_workbook(payload: dict) -> bytes:
+    """اکسل چهارشتی: خلاصه، فقط در سیستم، فقط در فایل، ردیف‌های نامعتبر."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+
+    ws = wb.active
+    ws.title = "خلاصه"
+    ws.sheet_view.rightToLeft = True
+    ws.append(["مقایسهٔ مشاوران سیستم با فایل اکسل"])
+    ws.append([])
+    summary = [
+        ("تعداد ردیف‌های فایل", payload["file_total"]),
+        ("کدملی یکتای معتبر در فایل", payload["file_unique"]),
+        ("ردیف‌های فایل با کدملی نامعتبر یا خالی", len(payload["invalid_rows"])),
+        ("کل مشاوران سیستم", payload["system_total"]),
+        ("در هر دو (بر اساس کد ملی)", payload["in_both"]),
+        ("فقط در سیستم (در فایل نیست)", len(payload["only_in_system"])),
+        ("فقط در فایل (در سیستم نیست)", len(payload["only_in_file"])),
+    ]
+    for label, value in summary:
+        ws.append([label, value])
+    ws["A1"].font = Font(bold=True, size=12)
+    for row in ws.iter_rows(min_row=3, max_row=2 + len(summary), max_col=1):
+        row[0].font = Font(bold=True)
+    ws.column_dimensions["A"].width = 40
+
+    def _sheet(title: str, headers: list[str], rows_: list[list]) -> None:
+        s = wb.create_sheet(title)
+        s.sheet_view.rightToLeft = True
+        s.append(headers)
+        for cell in s[1]:
+            cell.font = Font(bold=True)
+        for r in rows_:
+            s.append(r)
+        for col in s.columns:
+            width = max((len(str(c.value or "")) for c in col), default=10)
+            s.column_dimensions[col[0].column_letter].width = min(max(width + 2, 10), 42)
+        s.auto_filter.ref = f"A1:{get_column_letter(s.max_column)}{max(s.max_row, 1)}"
+        s.freeze_panes = "A2"
+
+    _sheet(
+        "فقط در سیستم",
+        ["کد مشاور", "نام و نام خانوادگی", "کد ملی", "موبایل", "استان", "وضعیت", "قابل رزرو"],
+        [[r["counselor_code"], r["name"], r["national_id"] or "", r["mobile"] or "",
+          r["province"] or "", r["status"], "بله" if r["bookable"] else "خیر"]
+         for r in payload["only_in_system"]],
+    )
+    _sheet(
+        "فقط در فایل",
+        ["ردیف فایل", "نام و نام خانوادگی", "کد ملی", "موبایل"],
+        [[r["row"], r["name"], r["national_id"] or "", r["mobile"] or ""]
+         for r in payload["only_in_file"]],
+    )
+    _sheet(
+        "ردیف‌های نامعتبر فایل",
+        ["ردیف فایل", "نام", "کد ملی", "موبایل", "علت"],
+        [[r["row"], r["name"], r["national_id"] or "", r["mobile"] or "", r["reason"]]
+         for r in payload["invalid_rows"]],
+    )
+
+    buf = BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+@router.post("/compare-xlsx")
+async def compare_counselors_xlsx(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles(*VIEW_ROLES)),
+) -> dict:
+    """فاز ۱۳۲ — مقایسهٔ فایل اکسل کارفرما با فهرست مشاوران (بدون هیچ درجی)."""
+    data = await file.read()
+    payload = _compare_payload(db, data)
+    record_audit(db, action="counselor.compare", actor_user_id=actor.id,
+                 entity_type="counselor", entity_id=None,
+                 detail={"file": file.filename,
+                         "only_in_system": len(payload["only_in_system"]),
+                         "only_in_file": len(payload["only_in_file"])})
+    return payload
+
+
+@router.post("/compare-export.xlsx")
+async def compare_export_counselors_xlsx(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    actor=Depends(require_roles(*VIEW_ROLES)),
+):
+    """فاز ۱۳۲ — همان مقایسه با خروجی اکسل چندشتی برای گزارش/بایگانی."""
+    data = await file.read()
+    payload = _compare_payload(db, data)
+    content = _compare_workbook(payload)
+    record_audit(db, action="counselor.compare_exported", actor_user_id=actor.id,
+                 entity_type="counselor", entity_id=None,
+                 detail={"file": file.filename, "rows": len(payload["only_in_system"])})
+    return Response(
+        content=content,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="rosedoctor-counselors-compare.xlsx"'},
     )
 
 
