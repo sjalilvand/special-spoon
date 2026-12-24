@@ -8,6 +8,11 @@
  * - قاعدهٔ تعیین آفردهنده (جلوگیری از برخورد): کسی که «بعدتر» به تماس می‌پیوندد
  *   به حاضران قبلی offer می‌فرستد؛ اگر ظرف ۱٫۵ ثانیه offer نیامد، عضوی که
  *   شناسهٔ بزرگ‌تری دارد خودش آفر می‌دهد (رفع بن‌بست هم‌زمانی).
+ * - فاز ۱۳۶ — بخش ۲-۳ سند اجرایی: بازیابی تماس پس از قطع موقت. حالت
+ *   «disconnected» پنجرهٔ مهلت (۸ ثانیه) می‌گیرد؛ سپس ICE Restart با سقف
+ *   ۲ تلاش (هر تلاش ۱۰ ثانیه). موفق → ادامهٔ همان جلسه بدون تماس تازه
+ *   (بدون جلسهٔ تکراری)؛ ناکام → قطع شرکت‌کننده با پیام مناسب به کاربر و
+ *   آزادسازی کامل منابع صوتی/تصویری.
  */
 
 import { apiClient } from "../api/client";
@@ -36,6 +41,11 @@ export interface CallMemberRef {
 }
 
 const DEFAULT_ICE: RTCIceServer[] = [{ urls: "stun:stun.l.google.com:19302" }, { urls: "stun:stun1.l.google.com:19302" }];
+
+// فاز ۱۳۶ — تنظیمات بازیابی تماس (بخش ۲-۳ سند اجرایی)
+const RECONNECT_GRACE_MS = 8_000;  // مهلت خودبازیابی ICE پس از disconnected
+const RECONNECT_RETRY_MS = 10_000; // فاصلهٔ بین تلاش‌های ICE Restart
+const MAX_RESTART_ATTEMPTS = 2;    // سقف تلاش برای بازیابی هر شرکت‌کننده
 
 function iceServers(): RTCIceServer[] {
   const url = import.meta.env.VITE_TURN_URL as string | undefined;
@@ -71,7 +81,16 @@ export class CallManager {
   }
 
   localStream: MediaStream | null = null;
-  private peers = new Map<string, { pc: RTCPeerConnection; stream: MediaStream; name: string }>();
+  private peers = new Map<
+    string,
+    {
+      pc: RTCPeerConnection;
+      stream: MediaStream;
+      name: string;
+      restartAttempts: number;
+      reconnectTimer: ReturnType<typeof setTimeout> | null;
+    }
+  >();
   private pendingIce = new Map<string, RTCIceCandidateInit[]>();
   private greeted = new Set<string>(); // اعضایی که به آن‌ها join (هدایت‌شده) فرستاده‌ام
   private ringTimer: ReturnType<typeof setTimeout> | null = null;
@@ -82,6 +101,8 @@ export class CallManager {
   onStateChange?: (state: "idle" | "ringing" | "active") => void;
   /** فاز ۱۰۹ — پایان تماس با دلیل (زنگ بی‌پاسخ، رد شدن، پایان از طرف مقابل) */
   onEnded?: (reason: string) => void;
+  /** فاز ۱۳۶ — پیام وضعیت اتصال برای نمایش به کاربر (ناپایدار/در حال بازیابی/قطع) */
+  onNotice?: (text: string) => void;
 
   get active(): boolean {
     return this.conversationId !== null;
@@ -171,7 +192,7 @@ export class CallManager {
     if (existing) return existing.pc;
     const pc = new RTCPeerConnection({ iceServers: this.ice });
     const remote = new MediaStream();
-    this.peers.set(peerId, { pc, stream: remote, name: peerName });
+    this.peers.set(peerId, { pc, stream: remote, name: peerName, restartAttempts: 0, reconnectTimer: null });
 
     this.localStream?.getTracks().forEach((t) => pc.addTrack(t, this.localStream!));
 
@@ -185,9 +206,7 @@ export class CallManager {
       if (ev.candidate) this.signal("ice", { candidate: ev.candidate.toJSON() }, peerId);
     };
     pc.onconnectionstatechange = () => {
-      if (pc.connectionState === "failed" || pc.connectionState === "closed") {
-        this.dropPeer(peerId);
-      }
+      this.handleConnectionState(peerId, pc.connectionState);
     };
 
     if (initiator) {
@@ -206,9 +225,80 @@ export class CallManager {
     return pc;
   }
 
+  /** فاز ۱۳۶ — وضعیت اتصال هر همتا: بازیابی خودکار به‌جای قطع فوری (بخش ۲-۳ سند) */
+  private handleConnectionState(peerId: string, state: RTCPeerConnectionState) {
+    const p = this.peers.get(peerId);
+    if (!p) return;
+    if (state === "connected") {
+      if (p.reconnectTimer) {
+        clearTimeout(p.reconnectTimer);
+        p.reconnectTimer = null;
+      }
+      p.restartAttempts = 0;
+      return;
+    }
+    if (state === "disconnected") {
+      // قطع موقت اغلب خودش جبران می‌شود؛ ابتدا پنجرهٔ مهلت، سپس تلاش ICE Restart
+      if (p.reconnectTimer === null) {
+        this.onNotice?.("اتصال ناپایدار شد — در حال بازیابی…");
+        p.reconnectTimer = setTimeout(() => this.attemptIceRestart(peerId), RECONNECT_GRACE_MS);
+      }
+      return;
+    }
+    if (state === "failed") {
+      this.attemptIceRestart(peerId);
+      return;
+    }
+    if (state === "closed") {
+      this.dropPeer(peerId);
+    }
+  }
+
+  /** فاز ۱۳۶ — تلاش بازیابی: restartIce + مذاکرهٔ مجدد از سمت آفردهندهٔ اصلی.
+   *  همان جلسه ادامه می‌یابد (بدون تماس تکراری)؛ پس از سقف تلاش، قطع نهایی و
+   *  آزادسازی منابع با پیام مناسب. */
+  private attemptIceRestart(peerId: string) {
+    const p = this.peers.get(peerId);
+    if (!p) return;
+    if (p.reconnectTimer) {
+      clearTimeout(p.reconnectTimer);
+      p.reconnectTimer = null;
+    }
+    if (p.pc.connectionState === "connected") return;
+    if (p.restartAttempts >= MAX_RESTART_ATTEMPTS) {
+      this.onNotice?.("اتصال بازیابی نشد — تماس قطع شد");
+      this.dropPeer(peerId);
+      if (this.peers.size === 0) {
+        this.teardown();
+        this.onEnded?.("اتصال بازیابی نشد — تماس قطع شد");
+      }
+      return;
+    }
+    p.restartAttempts += 1;
+    try {
+      p.pc.restartIce();
+    } catch {
+      /* مرورگرهای بدون پشتیبانی — نادیده */
+    }
+    // برای اجتناب از برخورد آفر (glare) فقط قاعدهٔ آفردهندهٔ اصلی (شناسهٔ بزرگ‌تر) پیشنهاد می‌دهد
+    if (this.meId > peerId && p.pc.signalingState === "stable") {
+      void (async () => {
+        const offer = await p.pc.createOffer();
+        await p.pc.setLocalDescription(offer);
+        this.signal("offer", { sdp: p.pc.localDescription?.toJSON(), ice_restart: true }, peerId);
+      })().catch(() => undefined);
+    }
+    // اگر در پنجرهٔ بعدی هم وصل نشد، تلاش بعدی (یا قطع نهایی پس از سقف) برنامه‌ریزی می‌شود
+    p.reconnectTimer = setTimeout(() => this.attemptIceRestart(peerId), RECONNECT_RETRY_MS);
+  }
+
   private dropPeer(peerId: string) {
     const p = this.peers.get(peerId);
     if (!p) return;
+    if (p.reconnectTimer) {
+      clearTimeout(p.reconnectTimer);
+      p.reconnectTimer = null;
+    }
     try {
       p.pc.close();
     } catch {
@@ -317,6 +407,7 @@ export class CallManager {
       this.ringTimer = null;
     }
     this.peers.forEach((p, id) => {
+      if (p.reconnectTimer) clearTimeout(p.reconnectTimer);
       try {
         p.pc.close();
       } catch {

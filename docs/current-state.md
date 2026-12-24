@@ -2,6 +2,7 @@
 
 **مخزن:** github.com/sjalilvand/special-spoon — branch `main`
 **تاریخ تهیه:** آذر ۱۴۰۵ | **کامیت مبنا:** `e8bf19e` (فاز ۹۸)
+**بروزرسانی:** دی ۱۴۰۵ — بخش‌های ۱/۲/۳ سند اجرایی سه‌بخشی | **کامیت مبنا جدید:** `84401c9` (فاز ۱۳۳ تا ۱۳۶؛ استقرار روی سرور تأیید شد — health ۲۰۰، پنل ۲۰۰)
 **سند مرجع:** «سند اجرایی تکمیل، توسعه و تحویل سامانه مرکز مشاوره رز» نسخه ۱.۰
 
 این سند خروجی الزامی **فاز صفر** است: شناسایی وضعیت واقعی هر ماژول با شواهد کد و تست،
@@ -31,12 +32,12 @@
 | ۱ | کاربران، نقش‌ها، دسترسی | auth.py، users.py، rbac.py، services/audit.py، case_access.py، otp.py؛ test_access_matrix.py، test_phase71_rbac.py | موجود و تأییدشده | ماتریس نقش ۱۳گانهٔ سند (مدرس، مددکار، کارشناس آموزش و…) باید در محیط واقعی تأیید شود |
 | ۲ | مشاوران و متخصصان | counselors.py، counselor_import.py، qualification.py، verification.py، imports.py؛ test_phase64_counselor_import.py | موجود و تأییدشده | هشدار انقضای مجوز و قرارداد نسخه‌دار = نیازمند تکمیل جزئی |
 | ۳ | مراجعان و پرونده | applicants.py، cases.py، intake.py، referrals.py، consents.py، counseling.py؛ test_intake_access.py، test_phase27..29 | موجود و تأییدشده | انتقال پرونده بین شعب با تاریخچه = نیازمند تأیید سناریوی واقعی |
-| ۴ | نوبت‌دهی و جلسات | appointments.py، booking_hold.py، sessions.py، catalog.py؛ test_booking_holds.py | موجود و تأییدشده | یادآوری پیامکی زمان‌بندی‌شده و گزارش بهره‌وری = نیازمند تکمیل |
+| ۴ | نوبت‌دهی و جلسات | appointments.py، booking_hold.py، sessions.py، catalog.py؛ test_booking_holds.py؛ scripts/verify_booking_concurrency.py (فاز ۱۳۶) | موجود و تأییدشده | یادآوری زمان‌بندی‌شده فاز ۱۳۶ بسته شد (تسک «Rosepsy Appointment Jobs» در مسیر ارتقا هم ثبت می‌شود + اسکریپت وارسی واقعی)؛ گزارش بهره‌وری = نیازمند تکمیل |
 | ۵ | فرم‌های تخصصی و فرم‌ساز | forms.py، FormBuilder/FormRenderer/FormKit؛ test_form_rules_v24.py، test_multi_forms.py؛ docs/multi-forms-and-bpmn.md | موجود و تأییدشده | امضای دیجیتال و مقایسهٔ نتایج در طول زمان = نیازمند توسعه |
 | ۶ | آزمون‌ها و نمره‌گذاری | psych_tests.py، assessments.py، backend/psych_seed (۱۲ part + scales.json + تصاویر ریون cpm/rspm)؛ test_phase65_result_report.py؛ فاز ۹۸ | موجود و تأییدشده (فاز ۹۸ مستقر روی سرور) | تأیید علمی/حقوقی کلیدها و هنجارها توسط متخصص واجد صلاحیت (شرط تحویل سند) |
 | ۷ | آموزش و فروش دوره‌ها | academy.py، learning.py، صفحات Academy*، orders/payments/discounts؛ test_phase50_bank.py | موجود ولی تأییدنشده | بارگذاری چندفایلی مستقل برای هر جلسه (الزام اصلی سند) باید تأیید و در صورت نیاز تکمیل شود |
 | ۸ | مالی، پرداخت، تسویه | accounting.py، payments.py، wallet.py، refunds.py، discounts.py، settlements.py؛ test_phase42_idempotency.py | موجود و تأییدشده | بستن دورهٔ مالی و تطبیق با گزارش درگاه = نیازمند تکمیل |
-| ۹ | چت و پیام‌رسانی | chat.py، public_chat.py، notifications.py، calls.py، support.py، email_outbox.py | موجود ولی تأییدنشده | سیاست نگهداری/حذف پیام و زمان پاسخ گزارش‌پذیر = نیازمند تکمیل |
+| ۹ | چت و پیام‌رسانی | chat.py، public_chat.py، notifications.py، calls.py، support.py، email_outbox.py؛ webrtc/calls.ts (بازیابی تماس فاز ۱۳۶ — ICE Restart با پنجرهٔ ۸ ثانیه و سقف ۲ تلاش + پیام UI) | موجود ولی تأییدنشده | بازیابی تماس پس از قطع (بخش ۲-۳ سند) فاز ۱۳۶ پیاده شد؛ سیاست نگهداری/حذف پیام و زمان پاسخ گزارش‌پذیر = نیازمند تکمیل؛ TURN عملیاتی در انتظار تنظیم WEBRTC_* روی سرور |
 | ۱۰ | هوش مصنوعی | ai.py، services/ai_assistant.py، services/agent/ | موجود ولی تأییدنشده | سقف مصرف/هزینه، نسخه‌بندی Prompt، ارزیابی پاسخ = نیازمند تکمیل |
 | ۱۱ | شعب و سازمان‌ها | branches.py، organizations.py، org.py، org_programs.py، org_exam_results.py، provinces.py | موجود و تأییدشده | هشدار انقضای قرارداد سازمانی = نیازمند تکمیل |
 | ۱۲ | گزارش‌ها و داشبورد | reports.py، Dashboard/ReportBuilder/AdminDashboard | موجود ولی تأییدنشده | تطبیق اعداد با داده واقعی + خروجی Excel/PDF همهٔ گزارش‌ها = نیازمند تأیید |

@@ -728,6 +728,11 @@ export default function ChatPage() {
       setCallNotice(reason);
       setTimeout(() => setCallNotice((cur) => (cur === reason ? null : cur)), 8000);
     };
+    // فاز ۱۳۶ — بخش ۲-۳ سند: پیام وضعیت اتصال تماس (ناپایدار/در حال بازیابی/قطع) به کاربر
+    rtc.onNotice = (text) => {
+      setCallNotice(text);
+      setTimeout(() => setCallNotice((cur) => (cur === text ? null : cur)), 8000);
+    };
   }, []);
 
   const convs = useQuery({
