@@ -50,6 +50,8 @@ const PsychTestBuilderPage = lazyRetry(() => import("../pages/PsychTestBuilderPa
 // فاز ۸۴: ویرایشگر صفحات عمومی سایت (CMS وردپرسی‌وار)
 const SiteContentEditorPage = lazyRetry(() => import("../pages/SiteContentEditorPage"));
 const CounselingFilesPage = lazyRetry(() => import("../pages/CounselingFilesPage"));
+// فاز ۱۳۷ — جلسات و ضبط‌ها (رضایت دوطرفه + متن مکالمه + تاریخچهٔ دسترسی)
+const RecordingsPage = lazyRetry(() => import("../pages/RecordingsPage"));
 const PsychTestRunPage = lazyRetry(() => import("../pages/PsychTestRunPage"));
 const AssistantPage = lazyRetry(() => import("../pages/AssistantPage"));
 const OrganizationsPage = lazyRetry(() => import("../pages/OrganizationsPage"));
@@ -268,6 +270,11 @@ export default function AppRoutes() {
       <Route path="/counseling-files" element={
         <ProtectedRoute roles={["SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR", "COUNSELOR", "RECEPTION"]}>
           <Layout><CounselingFilesPage /></Layout>
+        </ProtectedRoute>
+      } />
+      <Route path="/recordings" element={
+        <ProtectedRoute roles={["SYSTEM_ADMIN", "TECHNICAL_SUPERVISOR", "COUNSELOR"]}>
+          <Layout><RecordingsPage /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/psych-tests/:slug/run" element={

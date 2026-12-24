@@ -27,6 +27,8 @@ import {
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import AudioFileRoundedIcon from "@mui/icons-material/AudioFileRounded";
 import CallEndRoundedIcon from "@mui/icons-material/CallEndRounded";
+import FiberManualRecordRoundedIcon from "@mui/icons-material/FiberManualRecordRounded";
+import StopRoundedIcon from "@mui/icons-material/StopRounded";
 import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
 import CloseIcon from "@mui/icons-material/Close";
 import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
@@ -83,6 +85,15 @@ import {
   type CallPeerInfo,
   type CallSignalMessage,
 } from "../webrtc/calls";
+import { RecordingManager } from "../webrtc/recorder";
+import {
+  fetchConsentStatus,
+  fetchConsentText,
+  startRecording,
+  submitConsent,
+  type ConsentText,
+  type RecordingConsentStatus,
+} from "../api/recordings";
 import {
   type ChatMessage,
   type Conversation,
@@ -512,6 +523,9 @@ function CallOverlay({
   state,
   media,
   title,
+  callId,
+  forcedStopSignal,
+  onNotice,
   onHangup,
 }: {
   rtc: CallManager;
@@ -520,12 +534,25 @@ function CallOverlay({
   state: "idle" | "ringing" | "active";
   media: CallMedia;
   title: string;
+  callId: string | null;
+  /** فاز ۱۳۷ — شمارندهٔ توقف ضبط از رخداد WS (لغو رضایت) */
+  forcedStopSignal: number;
+  onNotice?: (text: string) => void;
   onHangup: () => void;
 }) {
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [elapsed, setElapsed] = useState(0);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  // فاز ۱۳۷ — بخش ۴ سند: ضبط جلسه با دروازهٔ رضایت دوطرفه
+  const recMgrRef = useRef<RecordingManager | null>(null);
+  if (!recMgrRef.current) recMgrRef.current = new RecordingManager();
+  const [recState, setRecState] = useState<"idle" | "recording" | "stopping">("idle");
+  const [recBusy, setRecBusy] = useState(false);
+  const [consentOpen, setConsentOpen] = useState(false);
+  const [consentText, setConsentText] = useState<ConsentText | null>(null);
+  const [consentStatus, setConsentStatus] = useState<RecordingConsentStatus | null>(null);
 
   useEffect(() => {
     if (localVideoRef.current && localStream) {
@@ -546,6 +573,84 @@ function CallOverlay({
   const toggleCam = async () => {
     const rtcOn = await rtc.toggleVideo();
     if (typeof rtcOn === "boolean") setCamOn(rtcOn);
+  };
+
+  // فاز ۱۳۷ — وضعیت رضایت: هنگام فعال‌شدن تماس + بازه‌ای ۲۰ ثانیه‌ای
+  useEffect(() => {
+    if (state !== "active" || !callId) return;
+    let alive = true;
+    const load = () =>
+      fetchConsentStatus(callId)
+        .then((s) => {
+          if (alive) setConsentStatus(s);
+        })
+        .catch(() => undefined);
+    load();
+    const t = setInterval(load, 20000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [state, callId, consentOpen]);
+
+  // توقف ضبط از بیرون (لغو رضایت طرف مقابل / رخداد سرور)
+  useEffect(() => {
+    if (forcedStopSignal > 0 && recState === "recording") {
+      recMgrRef.current?.abort();
+      setRecState("idle");
+      onNotice?.("ضبط متوقف شد — وضعیت interrupted ثبت شد");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [forcedStopSignal]);
+
+  const openConsent = async () => {
+    try {
+      setConsentText(await fetchConsentText(callId ?? undefined));
+      if (callId) setConsentStatus(await fetchConsentStatus(callId));
+      setConsentOpen(true);
+    } catch (e) {
+      onNotice?.(errDetail(e));
+    }
+  };
+  const decideConsent = async (decision: "granted" | "refused") => {
+    if (!callId) return;
+    setRecBusy(true);
+    try {
+      setConsentStatus(await submitConsent(callId, decision));
+      if (decision === "refused") onNotice?.("رد شما ثبت شد — شروع ضبط مسدود است");
+    } catch (e) {
+      onNotice?.(errDetail(e));
+    }
+    setRecBusy(false);
+  };
+  const beginRecording = async () => {
+    if (!callId || !recMgrRef.current) return;
+    setRecBusy(true);
+    try {
+      const rec = await startRecording(callId, media);
+      await recMgrRef.current.start({
+        recordingId: rec.id,
+        media,
+        localStream,
+        remoteStreams: peers.map((p) => p.stream),
+      });
+      setRecState("recording");
+      setConsentOpen(false);
+      onNotice?.("ضبط آغاز شد — نشانگر برای همهٔ طرفین فعال است");
+    } catch (e) {
+      onNotice?.(errDetail(e));
+    }
+    setRecBusy(false);
+  };
+  const endRecording = async () => {
+    setRecState("stopping");
+    const res = await recMgrRef.current?.stop();
+    setRecState("idle");
+    if (res?.finalize_error) {
+      onNotice?.("ضبط با وقفهٔ ارتباط ذخیره شد (فایل ناقص با وضعیت interrupted علامت خورد)");
+    } else {
+      onNotice?.("ضبط ذخیره شد — در صفحهٔ «جلسات و ضبط‌ها» قابل پخش است");
+    }
   };
 
   return (
@@ -611,6 +716,33 @@ function CallOverlay({
             </IconButton>
           </Tooltip>
         )}
+        {/* فاز ۱۳۷ — ضبط جلسه: شروع فقط با رضایت دوطرفه؛ نشانگر هنگام ضبط */}
+        {state === "active" && callId && recState === "recording" && (
+          <>
+            <Chip
+              icon={<FiberManualRecordRoundedIcon />}
+              label="در حال ضبط"
+              color="error"
+              sx={{ color: "#fff", "& .MuiChip-icon": { color: "#fff" } }}
+            />
+            <Tooltip title="توقف و ذخیرهٔ ضبط">
+              <IconButton onClick={() => void endRecording()}
+                sx={{ bgcolor: "warning.main", color: "#fff", "&:hover": { bgcolor: "warning.dark" } }}>
+                <StopRoundedIcon />
+              </IconButton>
+            </Tooltip>
+          </>
+        )}
+        {state === "active" && callId && recState !== "recording" && (
+          <Tooltip title="شروع ضبط جلسه (با رضایت دو طرف)">
+            <span>
+              <IconButton onClick={() => void openConsent()} disabled={recState === "stopping"}
+                sx={{ bgcolor: "rgba(255,255,255,.14)", color: "#fff", "&:hover": { bgcolor: "rgba(255,255,255,.2)" } }}>
+                <FiberManualRecordRoundedIcon />
+              </IconButton>
+            </span>
+          </Tooltip>
+        )}
         <Tooltip title="پایان تماس">
           <IconButton onClick={onHangup}
             sx={{ bgcolor: "error.main", color: "#fff", "&:hover": { bgcolor: "error.dark" } }}>
@@ -618,6 +750,44 @@ function CallOverlay({
           </IconButton>
         </Tooltip>
       </Stack>
+
+      {/* فاز ۱۳۷ — دیالوگ رضایت‌نامهٔ ضبط (نسخه‌دار) */}
+      <Dialog open={consentOpen} onClose={() => setConsentOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle sx={{ fontWeight: 800 }}>{consentText?.title ?? "رضایت‌نامهٔ ضبط جلسه"}</DialogTitle>
+        <DialogContent dividers>
+          <Typography sx={{ whiteSpace: "pre-line", fontSize: 14, lineHeight: 2 }}>
+            {consentText?.body ?? "در حال دریافت متن رضایت‌نامه…"}
+          </Typography>
+          {consentStatus && (
+            <Stack spacing={1} sx={{ mt: 2 }}>
+              {consentStatus.parties.map((p) => (
+                <Stack key={p.user_id} direction="row" justifyContent="space-between" alignItems="center">
+                  <Typography variant="body2">{p.party_role === "counselor" ? "مشاور" : "مراجعه‌کننده"}</Typography>
+                  <Chip
+                    size="small"
+                    color={p.decision === "granted" ? "success" : p.decision === "pending" ? "default" : "error"}
+                    label={p.decision === "granted" ? "موافقت" : p.decision === "pending" ? "بدون پاسخ" : "رد/لغو"}
+                  />
+                </Stack>
+              ))}
+              {!consentStatus.can_record && (
+                <Alert severity="warning" sx={{ mt: 1 }}>
+                  بدون رضایت معتبر همهٔ طرفین، شروع ضبط ممکن نیست.
+                </Alert>
+              )}
+            </Stack>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setConsentOpen(false)}>بستن</Button>
+          <Button color="error" disabled={recBusy} onClick={() => void decideConsent("refused")}>
+            ضبط نمی‌خواهم
+          </Button>
+          <Button variant="contained" disabled={recBusy || !consentStatus?.can_record} onClick={() => void beginRecording()}>
+            می‌پذیرم و ضبط شروع شود
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Paper>
   );
 }
@@ -692,6 +862,8 @@ export default function ChatPage() {
   const [peers, setPeers] = useState<CallPeerInfo[]>([]);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [rtcState, setRtcState] = useState<"idle" | "ringing" | "active">("idle");
+  // فاز ۱۳۷ — سیگنال توقف ضبط از رخدادهای WS (لغو رضایت طرف مقابل)
+  const [recForcedStop, setRecForcedStop] = useState(0);
   const [rtcMedia, setRtcMedia] = useState<CallMedia>("audio");
   const [callNotice, setCallNotice] = useState<string | null>(null);
   const [rtcBlockedOpen, setRtcBlockedOpen] = useState(false);
@@ -855,6 +1027,16 @@ export default function ChatPage() {
             } else if (sig.event === "join") {
               setIncoming({ conversationId: sig.conversation_id, fromName: sig.from_name, media: (sig.media as CallMedia) || "audio" });
               playIncomingBeep();
+            }
+          } else if (data.type === "recording") {
+            // فاز ۱۳۷ — رخدادهای ضبط: لغو رضایت/توقف از سمت دیگر یا سامانه
+            const recEvent = String(data.event || "");
+            if (recEvent === "revoked" || recEvent === "stopped") {
+              setRecForcedStop((n) => n + 1);
+              if (recEvent === "revoked") {
+                setCallNotice("ضبط به دلیل لغو رضایت یکی از طرفین متوقف شد");
+                setTimeout(() => setCallNotice((cur) => (cur === "ضبط به دلیل لغو رضایت یکی از طرفین متوقف شد" ? null : cur)), 8000);
+              }
             }
           } else if (data.type === "read") {
             // فاز ۱۰۹ — تیک آبی هم‌زمان: آخرین خواندن عضو بلافاصله رفرش می‌شود
@@ -1358,6 +1540,9 @@ export default function ChatPage() {
           state={rtcState}
           media={rtcMedia}
           title={active?.title ?? "گفتگو"}
+          callId={call?.id ?? null}
+          forcedStopSignal={recForcedStop}
+          onNotice={setCallNotice}
           onHangup={() => void rtcRef.current!.hangup()}
         />
       )}

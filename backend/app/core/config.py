@@ -171,6 +171,20 @@ class Settings(BaseSettings):
     academy_max_upload_mb: int = 200
     download_ticket_seconds: int = 120
 
+    # فاز ۱۳۷ — بخش ۴/۵ سند اجرایی: ضبط جلسات + تبدیل گفتار به متن
+    # recording_enabled=False → شروع ضبط 422 می‌دهد (سوئیچ قطع کلی عملیات)
+    # retention: پس از آن job زمان‌بندی‌شده فایل را حذف و وضعیت expired می‌زند
+    recording_enabled: bool = True
+    recording_retention_days: int = 90
+    recording_max_minutes: int = 120
+    recording_chunk_mb: int = 4
+    # stt_provider = "log" (پیش‌فرض: بدون موتور بیرونی — متن خالی پیش‌نویس) |
+    # "whisper_api" (endpoint سازگار OpenAI با STT_API_KEY) | "whisper_local" (CLI نصب‌شده)
+    stt_provider: str = "log"
+    stt_api_base: str = ""
+    stt_api_key: str = ""
+    stt_model: str = "whisper-1"
+
     # فاز ۲۹ - B10/B11: سفارش و پرداخت (تصمیم D02: درگاه پلاگین‌پذیر)
     # sandbox = درگاه شبیه‌ساز توسعه/آزمون؛ zarinpal = درگاه پیشنهادی تولید
     payment_gateway: str = "sandbox"

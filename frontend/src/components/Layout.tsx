@@ -20,6 +20,7 @@ import ChecklistRoundedIcon from "@mui/icons-material/ChecklistRounded";
 import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
 import FolderSharedRoundedIcon from "@mui/icons-material/FolderSharedRounded";
+import FiberManualRecordRoundedIcon from "@mui/icons-material/FiberManualRecordRounded";
 import PeopleAltRoundedIcon from "@mui/icons-material/PeopleAltRounded";
 import SchoolRoundedIcon from "@mui/icons-material/SchoolRounded";
 import AccountBalanceWalletRoundedIcon from "@mui/icons-material/AccountBalanceWalletRounded";
@@ -106,6 +107,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "مرکز آزمون روان‌شناسی", code: "B37", path: "/psych-tests", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR", "COUNSELOR", "RECEPTION", "APPLICANT"], menuKey: "psych-tests", icon: <Psychology /> },
       { label: "آزمون‌های برگزارشده", path: "/psych-attempts", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR", "COUNSELOR", "RECEPTION"], menuKey: "psych-attempts", icon: <ChecklistRoundedIcon /> },
       { label: "پرونده‌های مشاوره", path: "/counseling-files", roles: ["SYSTEM_ADMIN", "ORG_MANAGER", "TECHNICAL_SUPERVISOR", "COUNSELOR", "RECEPTION"], menuKey: "counseling-files", icon: <FolderSharedRoundedIcon /> },
+      // فاز ۱۳۷ — ضبط جلسات و متن مکالمه (دسترسی بالینی)
+      { label: "جلسات و ضبط‌ها", path: "/recordings", roles: ["SYSTEM_ADMIN", "TECHNICAL_SUPERVISOR", "COUNSELOR"], menuKey: "recordings", icon: <FiberManualRecordRoundedIcon /> },
     ],
   },
   {

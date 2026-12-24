@@ -19,7 +19,16 @@ def main() -> int:
     try:
         sent = send_due_reminders(db)
         pumped = pump_outboxes(db)
-        print(f"[appointment-jobs] reminders_sent={sent} outbox={pumped}")
+        # فاز ۱۳۷ — بخش ۴/۵: نگهداری ضبط‌ها + ترنسکریپت ضبط‌های نهایی‌شده
+        from app.services.recording_service import purge_expired  # noqa: E402
+        from app.services.stt import transcribe_pending  # noqa: E402
+
+        purged = purge_expired(db)
+        transcribed = transcribe_pending(db)
+        print(
+            f"[appointment-jobs] reminders_sent={sent} outbox={pumped} "
+            f"recordings_purged={purged} transcripts_made={transcribed}"
+        )
         return 0
     finally:
         db.close()

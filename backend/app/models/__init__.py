@@ -35,6 +35,16 @@ from app.models.otp import OtpChallenge, OtpPurpose
 from app.models.case import CASE_STATUSES, Case, CaseAssignment, CaseStatus, Consent
 from app.models.clinical import Diagnosis, TreatmentPlan
 from app.models.consent import CONSENT_KINDS, ConsentVersion
+from app.models.recording import (
+    CONSENT_DECISIONS,
+    CONSENT_PARTY_ROLES,
+    RECORDING_MEDIA,
+    RECORDING_STATUSES,
+    RecordingConsent,
+    SessionRecording,
+    SessionTranscript,
+    TRANSCRIPT_STATUSES,
+)
 from app.models.consultation import ConsultationRequest
 from app.models.counseling_file import UserCounselingFile
 from app.models.discount import Discount, DiscountKind, DiscountRedemption

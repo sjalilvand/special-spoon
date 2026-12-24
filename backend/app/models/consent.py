@@ -8,7 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.db.base import Base
 
 
-CONSENT_KINDS = ("treatment", "psych_test", "data_share", "marketing")
+CONSENT_KINDS = ("treatment", "psych_test", "data_share", "marketing", "recording")
 
 
 class ConsentVersion(Base):

@@ -24,7 +24,7 @@ router = APIRouter(tags=["consents"])
 
 
 class ConsentVersionCreate(BaseModel):
-    kind: str = Field(pattern="^(treatment|psych_test|data_share|marketing)$")
+    kind: str = Field(pattern="^(treatment|psych_test|data_share|marketing|recording)$")
     title: str = Field(min_length=3, max_length=200)
     body: str = Field(min_length=10, max_length=20000)
 

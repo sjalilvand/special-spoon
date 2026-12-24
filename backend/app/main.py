@@ -23,6 +23,7 @@ from app.api.v1.cases import router as cases_router
 from app.api.v1.catalog import router as catalog_router
 from app.api.v1.chat import router as chat_router
 from app.api.v1.calls import router as calls_router
+from app.api.v1.recordings import router as recordings_router
 from app.api.v1.forms import router as forms_router
 from app.api.v1.rbac import router as rbac_router
 from app.api.v1.consents import router as consents_router
@@ -214,6 +215,8 @@ _ROUTERS: list[tuple[object, list[str] | None]] = [
     # فاز ۶۱: فرم‌ساز و نظرسنجی + تماس تلفنی مدیریت‌شده
     (forms_router, None),
     (calls_router, None),
+    # فاز ۱۳۷: ضبط جلسات + رضایت دوطرفه + متن مکالمه + پروندهٔ یکپارچه
+    (recordings_router, None),
 ]
 
 for _router, _tags in _ROUTERS:
