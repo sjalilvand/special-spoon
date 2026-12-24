@@ -10,6 +10,8 @@
  *   شناسهٔ بزرگ‌تری دارد خودش آفر می‌دهد (رفع بن‌بست هم‌زمانی).
  */
 
+import { apiClient } from "../api/client";
+
 export type CallEvent = "join" | "offer" | "answer" | "ice" | "leave" | "hangup" | "decline";
 export type CallMedia = "audio" | "video";
 
@@ -45,12 +47,28 @@ function iceServers(): RTCIceServer[] {
   };
   return [...DEFAULT_ICE, extra];
 }
-
 export class CallManager {
   conversationId: string | null = null;
   media: CallMedia = "audio";
   meId = "";
   startedAt = 0;
+
+  // سند جامع — CALL-003: ICE از بک‌اند در زمان اجرا (TURN بدون بازسازی فرانت)؛
+  // فالبک: متغیرهای بیلد VITE_TURN_* و در نهایت STUN عمومی
+  private ice: RTCIceServer[] = iceServers();
+  private iceLoaded: Promise<void> | null = null;
+
+  loadIceConfig(): Promise<void> {
+    if (!this.iceLoaded) {
+      this.iceLoaded = apiClient.get("/calls/ice-config")
+        .then((res) => {
+          const servers = (res.data as { ice_servers?: RTCIceServer[] } | undefined)?.ice_servers;
+          if (Array.isArray(servers) && servers.length > 0) this.ice = servers;
+        })
+        .catch(() => undefined);
+    }
+    return this.iceLoaded;
+  }
 
   localStream: MediaStream | null = null;
   private peers = new Map<string, { pc: RTCPeerConnection; stream: MediaStream; name: string }>();
@@ -124,6 +142,9 @@ export class CallManager {
     this.meId = meId;
     this.startedAt = Date.now();
 
+    // سند جامع — CALL-003: پیش از ساخت PeerConnection پیکربندی ICE لود شود
+    await this.loadIceConfig();
+
     const constraints: MediaStreamConstraints =
       media === "video"
         ? { audio: true, video: { width: { ideal: 1280 }, height: { ideal: 720 } } }
@@ -148,7 +169,7 @@ export class CallManager {
   private ensurePeer(peerId: string, peerName: string, initiator: boolean): RTCPeerConnection {
     const existing = this.peers.get(peerId);
     if (existing) return existing.pc;
-    const pc = new RTCPeerConnection({ iceServers: iceServers() });
+    const pc = new RTCPeerConnection({ iceServers: this.ice });
     const remote = new MediaStream();
     this.peers.set(peerId, { pc, stream: remote, name: peerName });
 

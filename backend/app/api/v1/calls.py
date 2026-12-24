@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.api.v1.chat import _broadcast_message, _member_ids, _require_membership, _utcnow
+from app.core.config import settings
 from app.db.session import get_db
 from app.models.chat import Conversation, Message, MessageKind
 from app.models.forms import CallSession, FormTemplate
@@ -304,6 +305,25 @@ async def end_call(
     )
     db.commit()
     return _call_out(call, uinfo)
+
+
+@router.get("/ice-config")
+def get_ice_config(actor: User = Depends(get_current_user)) -> dict:
+    """سند جامع — CALL-003: پیکربندی ICE در زمان اجرا.
+
+    STUN/TURN از .env سرور خوانده می‌شود (WEBRTC_* در Settings) تا تغییر
+    سرور TURN بدون بازسازی فرانت ممکن باشد. رمز TURN فقط به کاربر احرازشده
+    داده می‌شود؛ endpoint عمومی نیست.
+    """
+    stun = [u.strip() for u in settings.webrtc_stun_urls.split(",") if u.strip()]
+    servers: list[dict] = [{"urls": stun}] if stun else []
+    if settings.webrtc_turn_url:
+        servers.append({
+            "urls": settings.webrtc_turn_url,
+            "username": settings.webrtc_turn_username,
+            "credential": settings.webrtc_turn_credential,
+        })
+    return {"ice_servers": servers, "has_turn": bool(settings.webrtc_turn_url)}
 
 
 @router.get("/active")

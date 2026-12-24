@@ -119,6 +119,15 @@ class Settings(BaseSettings):
     booking_hold_minutes: int = 10
     booking_hold_max_per_ip: int = 5
 
+    # سند جامع — CALL-003: پیکربندی ICE/TURN در زمان اجرا؛ بدون بازسازی فرانت
+    # از .env سرور قابل تغییر است (WEBRTC_TURN_URL / WEBRTC_TURN_USERNAME /
+    # WEBRTC_TURN_CREDENTIAL / WEBRTC_STUN_URLS). رمز TURN فقط به کاربر
+    # احرازشده در endpoint احرازدار /calls/ice-config داده می‌شود.
+    webrtc_stun_urls: str = "stun:stun.l.google.com:19302,stun:stun1.l.google.com:19302"
+    webrtc_turn_url: str | None = None
+    webrtc_turn_username: str | None = None
+    webrtc_turn_credential: str | None = None
+
     # فاز ۲۶ - B02-lite: کد یک‌بارمصرف
     # در حالت توسعه کد در پاسخ API و لاگ نمایش داده می‌شود (آماده‌سازی D04)
     otp_dev_mode: bool = True
