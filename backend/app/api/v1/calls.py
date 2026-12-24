@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.api.v1.chat import _broadcast_message, _member_ids, _require_membership, _utcnow
-from app.core.config import settings
+from app.core.config import get_settings
 from app.db.session import get_db
 from app.models.chat import Conversation, Message, MessageKind
 from app.models.forms import CallSession, FormTemplate
@@ -315,15 +315,18 @@ def get_ice_config(actor: User = Depends(get_current_user)) -> dict:
     سرور TURN بدون بازسازی فرانت ممکن باشد. رمز TURN فقط به کاربر احرازشده
     داده می‌شود؛ endpoint عمومی نیست.
     """
-    stun = [u.strip() for u in settings.webrtc_stun_urls.split(",") if u.strip()]
+    # fix(135): مثل بقیهٔ ماژول‌ها از get_settings استفاده می‌کنیم — ایمپورت مستقیم
+    # «settings» که در config وجود ندارد باعث ImportError در startup و توقف rosepsy-api شد.
+    st = get_settings()
+    stun = [u.strip() for u in st.webrtc_stun_urls.split(",") if u.strip()]
     servers: list[dict] = [{"urls": stun}] if stun else []
-    if settings.webrtc_turn_url:
+    if st.webrtc_turn_url:
         servers.append({
-            "urls": settings.webrtc_turn_url,
-            "username": settings.webrtc_turn_username,
-            "credential": settings.webrtc_turn_credential,
+            "urls": st.webrtc_turn_url,
+            "username": st.webrtc_turn_username,
+            "credential": st.webrtc_turn_credential,
         })
-    return {"ice_servers": servers, "has_turn": bool(settings.webrtc_turn_url)}
+    return {"ice_servers": servers, "has_turn": bool(st.webrtc_turn_url)}
 
 
 @router.get("/active")
