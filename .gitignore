@@ -30,3 +30,10 @@ test_tmp.db
 frontend/tsconfig.tsbuildinfo
 site/tsconfig.tsbuildinfo
 site/bun.lock
+
+# عملیات سرور — پسماندهای پشتیبان/لاگ/باندل به مخزن نمی‌آیند (fix(135))
+backend/logs/
+*.bak.20*
+scripts/*.bundle
+scripts/*.patch
+sitemap_*.csv
