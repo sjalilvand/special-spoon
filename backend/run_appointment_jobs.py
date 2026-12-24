@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
-"""فاز ۱۱۹ — P1-01: job زمان‌بندی‌شدهٔ نوبت‌ها (یادآوری + پمپ صندوق).
+r"""فاز ۱۱۹ — P1-01: job زمان‌بندی‌شدهٔ نوبت‌ها (یادآوری + پمپ صندوق).
 
 روی سرور با Task Scheduler اجرا می‌شود:
   C:\rosepsy\runtime\venv\Scripts\python.exe C:\rosepsy\app\backend\run_appointment_jobs.py
 اجرای تکراری idempotent است (یادآوری با dedup؛ پمپ صندوق فقط صف‌های pending را می‌کشد).
+(docstring خام: مسیرهای ویندوز در متن، از ارور escape در آغاز جلوگیری می‌کند)
 """
 import sys
 

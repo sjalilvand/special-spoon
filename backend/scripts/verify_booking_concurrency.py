@@ -15,11 +15,16 @@
 ردیف‌های آزمون در پایان پاک می‌شوند؛ فقط یک اسلات آیندهٔ دور (۳۰/۴۵ روز بعد)
 برای چند ثانیه اشغال می‌شود و هیچ دادهٔ واقعی تغییر نمی‌کند.
 """
+import sys
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, text
+# اجرای مستقیم: مسیر backend/ باید در sys.path باشد تا import app کار کند (رفع وارسی فاز ۱۳۶)
+_parent = __file__.rsplit("\\", 1)[0] if "\\" in __file__ else __file__.rsplit("/", 1)[0]
+sys.path.insert(0, _parent.rsplit("\\", 1)[0] if "\\" in _parent else _parent.rsplit("/", 1)[0])
+
+from sqlalchemy import delete, text  # noqa: E402
 
 from app.db.session import SessionLocal, engine
 from app.models.appointment import Appointment
