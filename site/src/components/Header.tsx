@@ -199,9 +199,11 @@ export default function Header() {
       </Box>
 
       {/* فاز ۱۳۳ — نوار شفاف؛ پیلِ صورتیِ منو خودش هویت بصری را می‌سازد */}
+      {/* فاز ۱۳۳ب — Container به xl ارتقا یافت: در lg (سقف ۱۲۰۰px) جمع‌عرض لوگو+پیل+دکمه‌ها
+          بیش از ظرفیت بود و flexbox دکمه‌های «ورود/رزرو» را به دو خط می‌شکست (عارضهٔ اسکرین‌شات کارفرما) */}
       <AppBar position="sticky" elevation={0} sx={{ bgcolor: "transparent", boxShadow: "none", borderBottom: "none", backdropFilter: "none" }}>
-        <Container maxWidth="lg">
-          <Toolbar disableGutters sx={{ gap: 1, minHeight: { xs: 66, md: 86 }, alignItems: "center", py: 1 }}>
+        <Container maxWidth="xl">
+          <Toolbar disableGutters sx={{ gap: 0.75, minHeight: { xs: 66, md: 86 }, alignItems: "center", py: 1 }}>
             <Box
               component="a"
               href="/"
