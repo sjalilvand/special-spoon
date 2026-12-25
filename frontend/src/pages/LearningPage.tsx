@@ -594,6 +594,8 @@ function CreateDialog({ open, tab, topics, onClose, onSubmit }: {
   const [summary, setSummary] = useState("");
   const [cover, setCover] = useState("");
   const [trailer, setTrailer] = useState("");
+  const [instructor, setInstructor] = useState("");
+  const [prereq, setPrereq] = useState("");
   const [passPercent, setPassPercent] = useState("60");
   const [maxAttempts, setMaxAttempts] = useState("1");
   const [duration, setDuration] = useState("30");
@@ -610,6 +612,9 @@ function CreateDialog({ open, tab, topics, onClose, onSubmit }: {
       if (summary.trim()) base.summary = summary.trim();
       if (cover.trim()) base.cover_image_url = cover.trim();
       if (trailer.trim()) base.trailer_url = trailer.trim();
+      // فاز ۱۳۸ — بخش ۷-۱: مدرس و پیش‌نیازها
+      if (instructor.trim()) base.instructor_name = instructor.trim();
+      if (prereq.trim()) base.prerequisites = prereq.trim();
     }
     if (tab === 2) {
       base.pass_percent = Number(passPercent) || 60;
@@ -618,7 +623,7 @@ function CreateDialog({ open, tab, topics, onClose, onSubmit }: {
     }
     onSubmit(base);
     setSlug(""); setTitle(""); setTopicId(""); setBody(""); setPrice("0"); setCapacity("");
-    setSummary(""); setCover(""); setTrailer("");
+    setSummary(""); setCover(""); setTrailer(""); setInstructor(""); setPrereq("");
   };
 
   return (
@@ -647,6 +652,8 @@ function CreateDialog({ open, tab, topics, onClose, onSubmit }: {
                   onChange={(e) => setTrailer(e.target.value)} dir="ltr" />
                 <TextField label="قیمت (ریال — ۰ = رایگان)" type="number" value={price} onChange={(e) => setPrice(e.target.value)} />
                 <TextField label="ظرفیت (خالی = بی‌نهایت)" type="number" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
+                <TextField label="مدرس دوره (بخش ۷ سند)" value={instructor} onChange={(e) => setInstructor(e.target.value)} />
+                <TextField label="پیش‌نیازها (بخش ۷ سند)" value={prereq} onChange={(e) => setPrereq(e.target.value)} multiline minRows={2} />
               </>
             )}
             {tab === 2 && (
@@ -828,6 +835,8 @@ function EditCourseDialog({ course, topics, onClose, onSubmit }: {
   const [capacity, setCapacity] = useState(course.capacity != null ? String(course.capacity) : "");
   const [cover, setCover] = useState(course.cover_image_url ?? "");
   const [trailer, setTrailer] = useState(course.trailer_url ?? "");
+  const [instructor, setInstructor] = useState(course.instructor_name ?? "");
+  const [prereq, setPrereq] = useState(course.prerequisites ?? "");
   const [topicId, setTopicId] = useState(course.topic_id ?? "");
 
   const submit = (e: FormEvent) => {
@@ -839,6 +848,8 @@ function EditCourseDialog({ course, topics, onClose, onSubmit }: {
       price_amount: Number(price) || 0,
       cover_image_url: cover.trim(),
       trailer_url: trailer.trim(),
+      instructor_name: instructor.trim() || null,
+      prerequisites: prereq.trim() || null,
     };
     if (capacity) payload.capacity = Number(capacity);
     if (topicId) payload.topic_id = topicId;
@@ -855,6 +866,8 @@ function EditCourseDialog({ course, topics, onClose, onSubmit }: {
             <TextField label="توضیح کامل (صفحهٔ دوره)" value={description} onChange={(e) => setDescription(e.target.value)} multiline minRows={4} />
             <TextField label="آدرس تصویر جلد" value={cover} onChange={(e) => setCover(e.target.value)} dir="ltr" />
             <TextField label="آدرس ویدیوی معرفی/تریلر" value={trailer} onChange={(e) => setTrailer(e.target.value)} dir="ltr" />
+            <TextField label="مدرس دوره (بخش ۷ سند)" value={instructor} onChange={(e) => setInstructor(e.target.value)} />
+            <TextField label="پیش‌نیازها" value={prereq} onChange={(e) => setPrereq(e.target.value)} multiline minRows={2} />
             <TextField label="قیمت (ریال — ۰ = رایگان)" type="number" value={price} onChange={(e) => setPrice(e.target.value)} />
             <TextField label="ظرفیت (خالی = بی‌نهایت)" type="number" value={capacity} onChange={(e) => setCapacity(e.target.value)} />
             <TextField select label="دسته موضوعی" value={topicId} onChange={(e) => setTopicId(e.target.value)}>

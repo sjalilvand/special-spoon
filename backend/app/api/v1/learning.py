@@ -99,6 +99,9 @@ def _course_out(db: Session, c: Course, *, with_stats: bool = True) -> dict:
         # فاز ۸۶ - ویترین آکادمی
         "cover_image_url": c.cover_image_url,
         "trailer_url": c.trailer_url,
+        # فاز ۱۳۸ — بخش ۷-۱: مدرس و پیش‌نیازها
+        "instructor_name": c.instructor_name,
+        "prerequisites": c.prerequisites,
         "created_at": c.created_at.isoformat() if c.created_at else None,
     }
     if with_stats:
@@ -354,6 +357,9 @@ class CourseCreate(BaseModel):
     starts_at: datetime | None = None
     cover_image_url: str | None = Field(default=None, max_length=500)
     trailer_url: str | None = Field(default=None, max_length=500)
+    # فاز ۱۳۸ — بخش ۷-۱ سند: مدرس و پیش‌نیازها
+    instructor_name: str | None = Field(default=None, max_length=200)
+    prerequisites: str | None = Field(default=None, max_length=5000)
 
 
 class CourseUpdate(BaseModel):
@@ -367,6 +373,8 @@ class CourseUpdate(BaseModel):
     starts_at: datetime | None = None
     cover_image_url: str | None = Field(default=None, max_length=500)
     trailer_url: str | None = Field(default=None, max_length=500)
+    instructor_name: str | None = Field(default=None, max_length=200)
+    prerequisites: str | None = Field(default=None, max_length=5000)
 
 
 class SessionCreate(BaseModel):
@@ -439,6 +447,8 @@ def create_course(
         starts_at=payload.starts_at,
         cover_image_url=payload.cover_image_url,
         trailer_url=payload.trailer_url,
+        instructor_name=payload.instructor_name,
+        prerequisites=payload.prerequisites,
         created_by=actor.id,
     )
     db.add(c)
@@ -480,6 +490,11 @@ def update_course(
         value = getattr(payload, field)
         if value is not None:
             setattr(c, field, value.strip() or None)
+    # فاز ۱۳۸ — بخش ۷-۱: مدرس و پیش‌نیازها
+    for field in ("instructor_name", "prerequisites"):
+        value = getattr(payload, field)
+        if value is not None:
+            setattr(c, field, value.strip() if isinstance(value, str) else value)
     db.commit()
     db.refresh(c)
     return _course_out(db, c)

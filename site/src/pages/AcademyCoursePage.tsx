@@ -436,6 +436,21 @@ export default function AcademyCoursePage() {
             </Box>
 
             {/* توضیحات */}
+            {(course.instructor_name || course.prerequisites) && (
+              <Paper elevation={0} sx={{ mt: 4, p: { xs: 2.5, md: 3.5 }, borderRadius: 4, border: "1px solid #f3dce2" }}>
+                <Typography variant="h6" fontWeight={800} color="primary.main" mb={1.5}>{t("مدرس و پیش‌نیازها")}</Typography>
+                {course.instructor_name && (
+                  <Typography variant="body2" sx={{ lineHeight: 2.2 }}>
+                    <strong>{t("مدرس")}:</strong> {course.instructor_name}
+                  </Typography>
+                )}
+                {course.prerequisites && (
+                  <Typography variant="body2" sx={{ lineHeight: 2.2, whiteSpace: "pre-line", mt: 1 }}>
+                    <strong>{t("پیش‌نیازها")}:</strong> {course.prerequisites}
+                  </Typography>
+                )}
+              </Paper>
+            )}
             {course.description && (
               <Paper elevation={0} sx={{ mt: 4, p: { xs: 2.5, md: 3.5 }, borderRadius: 4, border: "1px solid #f3dce2" }}>
                 <Typography variant="h6" fontWeight={800} color="primary.main" mb={1.5}>{t("درباره این دوره")}</Typography>

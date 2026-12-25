@@ -32,6 +32,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_current_user, get_db, require_roles
 from app.core.config import get_settings
 from app.core.security import create_access_token
+from app.services import discounts
 from app.models.learning import (
     AcademyOrderItem,
     AcademyWatchProgress,
@@ -165,6 +166,9 @@ def _course_public_out(db: Session, c: Course, *, detail: bool = False) -> dict:
     if detail:
         out["description"] = c.description
         out["trailer_url"] = c.trailer_url
+        # فاز ۱۳۸ — بخش ۷-۱: مدرس و پیش‌نیازها در جزئیات دورهٔ عمومی
+        out["instructor_name"] = c.instructor_name
+        out["prerequisites"] = c.prerequisites
         out["episodes"] = [_episode_meta(s, media=media_counts.get(s.id)) for s in sessions]
         out["starts_at"] = c.starts_at.isoformat() if c.starts_at else None
     return out
@@ -399,6 +403,8 @@ def academy_my_course(
 # ---------------------------------------------------------------- سبد خرید
 class CheckoutCreate(BaseModel):
     course_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+    # فاز ۱۳۸ — بخش ۷-۴ سند: کد تخفیف در خرید دوره (سرویس تخفیف عمومی سامانه)
+    discount_code: str | None = Field(default=None, max_length=50)
 
 
 def _capacity_taken(db: Session, course_id) -> int:
@@ -493,6 +499,14 @@ def academy_checkout(
             "status": OrderStatus.PENDING,
             "courses": [{"id": str(c.id), "title": c.title, "price": int(c.price_amount)} for c in paid_courses],
         }
+        # فاز ۱۳۸ — بخش ۷-۴: اعمال کد تخفیف روی سفارش دوره (مصرف + مبالغ)
+        if payload.discount_code:
+            try:
+                discount_amount = discounts.apply_to_order(db, order, payload.discount_code, user.id)
+            except discounts.DiscountError as exc:
+                raise HTTPException(status_code=422, detail=str(exc))
+            order_dict["discount_amount"] = discount_amount
+            order_dict["payable_amount"] = int(order.payable_amount)
     db.commit()
     return {"order": order_dict, "enrolled_free": free_enrolled}
 

@@ -105,3 +105,106 @@ def mark_all_read(db: Session = Depends(get_db), actor=Depends(get_current_user)
     )
     db.commit()
     return {"updated": res.rowcount or 0}
+
+
+# ═══ فاز ۱۳۸ — بخش ۹ سند: صندوق پیام برای مدیر — وضعیت ارسال، خطاها و تلاش مجدد ═══
+# معیار تحویل سند: «مدیر بتواند وضعیت ارسال پیام‌ها را مشاهده و خطاهای ارسال را
+# پیگیری کند». صف‌ها (SmsOutbox/EmailOutbox) با attempts/last_error ثبت می‌شوند و
+# pump_outboxes در job هر ۱۵ دقیقه تلاش مجدد خودکار دارد؛ retry دستی برای موارد
+# گیرکرده در همین‌جا است (failed → pending با حفظ تاریخچه).
+from app.models.email_outbox import EmailOutbox  # noqa: E402
+from app.models.integration import SmsOutbox  # noqa: E402
+from app.models.user import User  # noqa: E402
+
+_ADMIN_ROLES = ("ORG_MANAGER", "SYSTEM_ADMIN")
+
+
+def _admin_ok(actor) -> None:
+    if not ({r.code for r in actor.roles} & set(_ADMIN_ROLES)):
+        raise HTTPException(status_code=403, detail="مشاهدهٔ صندوق پیام فقط برای مدیر سامانه مجاز است")
+
+
+@router.get("/admin/outbox")
+def admin_outbox(
+    channel: str = Query(default="sms", pattern="^(sms|email)$"),
+    status: str | None = Query(default=None, pattern="^(pending|sent|failed|disabled)$"),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> dict:
+    _admin_ok(actor)
+    items: list[dict] = []
+    if channel == "sms":
+        q = select(SmsOutbox).order_by(SmsOutbox.created_at.desc()).limit(limit)
+        if status:
+            q = q.where(SmsOutbox.status == status)
+        for row in db.scalars(q).all():
+            items.append({
+                "id": str(row.id),
+                "channel": "sms",
+                "recipient": row.recipient_mobile,
+                "subject": None,
+                "body": row.body[:300],
+                "provider": row.provider,
+                "status": row.status,
+                "attempts": row.attempts,
+                "last_error": row.last_error,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "sent_at": row.sent_at.isoformat() if row.sent_at else None,
+            })
+    else:
+        q = select(EmailOutbox).order_by(EmailOutbox.created_at.desc()).limit(limit)
+        if status:
+            q = q.where(EmailOutbox.status == status)
+        for row in db.scalars(q).all():
+            items.append({
+                "id": str(row.id),
+                "channel": "email",
+                "recipient": row.recipient_email,
+                "subject": row.subject,
+                "body": (row.body_text or "")[:300],
+                "provider": "smtp",
+                "status": row.status,
+                "attempts": row.attempts,
+                "last_error": row.last_error,
+                "created_at": row.created_at.isoformat() if row.created_at else None,
+                "sent_at": row.sent_at.isoformat() if row.sent_at else None,
+            })
+    summary = {
+        "sms": {s: int(db.scalar(select(func.count()).select_from(SmsOutbox).where(SmsOutbox.status == s)) or 0) for s in ("pending", "sent", "failed", "disabled")},
+        "email": {s: int(db.scalar(select(func.count()).select_from(EmailOutbox).where(EmailOutbox.status == s)) or 0) for s in ("pending", "sent", "failed", "disabled")},
+    }
+    record_audit(
+        db, action="outbox.viewed", actor_user_id=actor.id,
+        entity_type="outbox", entity_id=channel, detail={"status": status},
+    )
+    return {"items": items, "summary": summary}
+
+
+@router.post("/admin/outbox/{channel}/{row_id}/retry")
+def admin_outbox_retry(
+    channel: str,
+    row_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    actor=Depends(get_current_user),
+) -> dict:
+    """تلاش مجدد دستی: failed/pending → pending با صفرکردن شمارندهٔ تلاش جاری."""
+    _admin_ok(actor)
+    if channel not in ("sms", "email"):
+        raise HTTPException(status_code=422, detail="کانال باید sms یا email باشد")
+    model = SmsOutbox if channel == "sms" else EmailOutbox
+    row = db.get(model, row_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="پیام یافت نشد")
+    if row.status == "sent":
+        raise HTTPException(status_code=409, detail="این پیام قبلاً با موفقیت ارسال شده است")
+    if row.status == "disabled":
+        raise HTTPException(status_code=409, detail="کانال ارسال این پیام غیرفعال است — ابتدا پیامک/ایمیل را فعال کنید")
+    row.status = "pending"
+    row.last_error = None
+    db.commit()
+    record_audit(
+        db, action="outbox.retry_requested", actor_user_id=actor.id,
+        entity_type="outbox", entity_id=str(row.id), detail={"channel": channel},
+    )
+    return {"id": str(row.id), "status": row.status, "attempts": row.attempts}

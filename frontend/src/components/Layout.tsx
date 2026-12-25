@@ -18,6 +18,7 @@ import ExpandLessRoundedIcon from "@mui/icons-material/ExpandLessRounded";
 import VisibilityRoundedIcon from "@mui/icons-material/VisibilityRounded";
 import ChecklistRoundedIcon from "@mui/icons-material/ChecklistRounded";
 import SwapHorizRoundedIcon from "@mui/icons-material/SwapHorizRounded";
+import SmsOutlined from "@mui/icons-material/SmsOutlined";
 import DashboardRoundedIcon from "@mui/icons-material/DashboardRounded";
 import FolderSharedRoundedIcon from "@mui/icons-material/FolderSharedRounded";
 import FiberManualRecordRoundedIcon from "@mui/icons-material/FiberManualRecordRounded";
@@ -146,6 +147,8 @@ export const NAV_GROUPS: NavGroup[] = [
       { label: "پشتیبانی", code: "B23", path: "/support", roles: [...ALL_STAFF, "APPLICANT"], menuKey: "support", icon: <SupportAgent /> },
       { label: "دستیار هوشمند", path: "/assistant", roles: [...ALL_STAFF, "APPLICANT"], menuKey: "assistant", icon: <Forum /> },
       { label: "یکپارچه‌سازی‌ها", code: "B28", path: "/integrations", roles: ["SYSTEM_ADMIN", "ORG_MANAGER"], menuKey: "integrations", icon: <Web /> },
+      // فاز ۱۳۸ — بخش ۹ سند: صندوق پیام مدیر (وضعیت ارسال + تلاش مجدد)
+      { label: "صندوق پیام", path: "/outbox", roles: ["SYSTEM_ADMIN", "ORG_MANAGER"], menuKey: "admin-outbox", icon: <SmsOutlined /> },
       { label: "کاربران", path: "/users", roles: ["SYSTEM_ADMIN"], menuKey: "users", icon: <GroupAdd /> },
       { label: "نقش‌ها و دسترسی‌ها", path: "/roles-permissions", roles: ["SYSTEM_ADMIN"], menuKey: "roles-permissions", icon: <ShieldRounded /> },
       { label: "رخدادهای امنیتی", path: "/audit-events", roles: ["SYSTEM_ADMIN"], menuKey: "audit-events", icon: <Description /> },

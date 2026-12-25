@@ -125,6 +125,9 @@ class Course(Base):
     # فاز ۸۶ - ویترین آکادمی عمومی
     cover_image_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
     trailer_url: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    # فاز ۱۳۸ — بخش ۷-۱ سند: ثبت مدرس و پیش‌نیازهای دوره
+    instructor_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    prerequisites: Mapped[str | None] = mapped_column(Text(), nullable=True)
     created_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )

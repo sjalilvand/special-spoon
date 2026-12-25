@@ -4,6 +4,7 @@
 **تاریخ تهیه:** آذر ۱۴۰۵ | **کامیت مبنا:** `e8bf19e` (فاز ۹۸)
 **بروزرسانی ۱:** دی ۱۴۰۵ — بخش‌های ۱/۲/۳ سند اجرایی | `84401c9` (فاز ۱۳۳ تا ۱۳۶؛ استقرار تأیید شد)
 **بروزرسانی ۲:** دی ۱۴۰۵ — بخش‌های ۴/۵/۶ سند اجرایی (ضبط جلسات + STT + پروندهٔ یکپارچه، فاز ۱۳۷؛ ۱۰ آزمون سبز) | کامیت مبنا: فاز ۱۳۷
+**بروزرسانی ۳:** دی ۱۴۰۵ — بخش‌های ۷/۸/۹ پیاده‌سازی + ممیزی ۱۰-۱۳ (آکادمی/مالی/اعلان‌ها، فاز ۱۳۸؛ ۵ آزمون سبز + رگرسیون ۱۵/۱۵) | کامیت مبنا: فاز ۱۳۸
 **سند مرجع:** «سند اجرایی تکمیل، توسعه و تحویل سامانه مرکز مشاوره رز» نسخه ۱.۰
 
 این سند خروجی الزامی **فاز صفر** است: شناسایی وضعیت واقعی هر ماژول با شواهد کد و تست،
@@ -36,12 +37,12 @@
 | ۴ | نوبت‌دهی و جلسات | appointments.py، booking_hold.py، sessions.py، catalog.py؛ test_booking_holds.py؛ scripts/verify_booking_concurrency.py (فاز ۱۳۶) | موجود و تأییدشده | یادآوری زمان‌بندی‌شده فاز ۱۳۶ بسته شد (تسک «Rosepsy Appointment Jobs» در مسیر ارتقا هم ثبت می‌شود + اسکریپت وارسی واقعی)؛ گزارش بهره‌وری = نیازمند تکمیل |
 | ۵ | فرم‌های تخصصی و فرم‌ساز | forms.py، FormBuilder/FormRenderer/FormKit؛ test_form_rules_v24.py، test_multi_forms.py؛ docs/multi-forms-and-bpmn.md | موجود و تأییدشده | امضای دیجیتال و مقایسهٔ نتایج در طول زمان = نیازمند توسعه |
 | ۶ | آزمون‌ها و نمره‌گذاری | psych_tests.py، assessments.py، backend/psych_seed (۱۲ part + scales.json + تصاویر ریون cpm/rspm)؛ test_phase65_result_report.py؛ فاز ۹۸ | موجود و تأییدشده (فاز ۹۸ مستقر روی سرور) | تأیید علمی/حقوقی کلیدها و هنجارها توسط متخصص واجد صلاحیت (شرط تحویل سند) |
-| ۷ | آموزش و فروش دوره‌ها | academy.py، learning.py، صفحات Academy*، orders/payments/discounts؛ test_phase50_bank.py | موجود ولی تأییدنشده | بارگذاری چندفایلی مستقل برای هر جلسه (الزام اصلی سند) باید تأیید و در صورت نیاز تکمیل شود |
-| ۸ | مالی، پرداخت، تسویه | accounting.py، payments.py، wallet.py، refunds.py، discounts.py، settlements.py؛ test_phase42_idempotency.py | موجود و تأییدشده | بستن دورهٔ مالی و تطبیق با گزارش درگاه = نیازمند تکمیل |
-| ۹ | چت و پیام‌رسانی | chat.py، public_chat.py، notifications.py، calls.py، support.py، email_outbox.py؛ webrtc/calls.ts + recorder.ts + recordings.py (فاز ۱۳۶/۱۳۷) | موجود ولی تأییدنشده | بازیابی تماس فاز ۱۳۶ + ضبط جلسات با رضایت دوطرفه و متن STT فاز ۱۳۷ (آماده تست)؛ سیاست نگهداری/حذف پیام = نیازمند تکمیل؛ TURN عملیاتی در انتظار تنظیم WEBRTC_* روی سرور |
+| ۷ | آموزش و فروش دوره‌ها | academy.py، learning.py، صفحات Academy*، orders/payments/discounts؛ test_phase50_bank.py + test_phase138_academy_finance.py (فاز ۱۳۸) | موجود ولی تأییدنشده | مدرس/پیش‌نیاز + کد تخفیف checkout فاز ۱۳۸ پیاده شد؛ چرخهٔ خرید/دسترسی/پیشرفت/گواهی کامل = آماده تست عملیاتی؛ بارگذاری چندفایلی مستقل هر جلسه = موجود (course_session_files) و نیازمند تأیید عملیاتی |
+| ۸ | مالی، پرداخت، تسویه | accounting.py، payments.py، wallet.py، refunds.py، discounts.py، settlements.py؛ test_phase42_idempotency.py + گزارش درآمد/اکسل فاز ۱۳۸ | موجود و تأییدشده | گزارش درآمد (روز/ماه/سال + مشاور + نوع خدمت) و خروجی اکسل فاز ۱۳۸ = آماده تست؛ بستن دورهٔ مالی و تطبیق با گزارش درگاه = نیازمند تکمیل |
+| ۹ | چت و پیام‌رسانی | chat.py، public_chat.py، notifications.py، calls.py، support.py، email_outbox.py؛ webrtc/calls.ts + recorder.ts + recordings.py (فاز ۱۳۶/۱۳۷) + صندوق پیام مدیر فاز ۱۳۸ | موجود ولی تأییدنشده | بازیابی تماس + ضبط با رضایت دوطرفه + متن STT (۱۳۷) + صندوق پیام/تلاش مجدد (۱۳۸) آماده تست؛ TURN عملیاتی در انتظار تنظیم WEBRTC_* روی سرور |
 | ۱۰ | هوش مصنوعی | ai.py، services/ai_assistant.py، services/agent/ | موجود ولی تأییدنشده | سقف مصرف/هزینه، نسخه‌بندی Prompt، ارزیابی پاسخ = نیازمند تکمیل |
 | ۱۱ | شعب و سازمان‌ها | branches.py، organizations.py، org.py، org_programs.py، org_exam_results.py، provinces.py | موجود و تأییدشده | هشدار انقضای قرارداد سازمانی = نیازمند تکمیل |
-| ۱۲ | گزارش‌ها و داشبورد | reports.py، Dashboard/ReportBuilder/AdminDashboard | موجود ولی تأییدنشده | تطبیق اعداد با داده واقعی + خروجی Excel/PDF همهٔ گزارش‌ها = نیازمند تأیید |
+| ۱۲ | گزارش‌ها و داشبورد | reports.py، Dashboard/ReportBuilder/AdminDashboard؛ گزارش درآمد + اکسل (فاز ۱۳۸) | موجود ولی تأییدنشده | تطبیق اعداد با داده واقعی + خروجی PDF همهٔ گزارش‌ها = نیازمند تأیید |
 | ۱۳ | وب‌سایت عمومی و فراخوان | site/، site_content.py، farakhan.py؛ test_phase89..94 | موجود و تأییدشده | SEO و گردش‌کار تأیید/رد درخواست همکاری = نیازمند تکمیل |
 | ۱۴ | اپلیکیشن موبایل Flutter | mobile/، android/ | نیازمند توسعه | اتصال کامل به API، Push، انتشار نسخه — فاز ۷ سند |
 | ۱۵ | امنیت و زیرساخت | av_scan (رفع NUL در منبع)، rate_limit، idempotency، image_sanitizer، object_storage، file_storage، docs/security.md جدید | موجود و تأییدشده (کد) | عملیاتی: TLS فعال‌نشده روی rosedoctor.ir، سرویس Redis ویندوزی، تست بازیابی پشتیبان |

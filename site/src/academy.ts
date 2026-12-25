@@ -51,6 +51,9 @@ export interface AcademyCourseDetail extends AcademyCourseSummary {
   description: string | null;
   trailer_url: string | null;
   starts_at: string | null;
+  // فاز ۱۳۸ — بخش ۷-۱ سند: مدرس و پیش‌نیازها
+  instructor_name: string | null;
+  prerequisites: string | null;
   episodes: AcademyEpisode[];
 }
 

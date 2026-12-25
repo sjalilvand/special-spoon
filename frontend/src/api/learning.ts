@@ -66,6 +66,9 @@ export interface Course {
   starts_at: string | null;
   cover_image_url?: string | null;
   trailer_url?: string | null;
+  // فاز ۱۳۸ — بخش ۷-۱ سند: مدرس و پیش‌نیازها
+  instructor_name?: string | null;
+  prerequisites?: string | null;
   enrolled_count?: number;
   remaining_capacity?: number | null;
   sessions?: CourseSession[];

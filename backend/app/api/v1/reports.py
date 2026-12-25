@@ -873,3 +873,180 @@ def report_query_export(
         media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="rosedoctor-report.csv"'},
     )
+
+
+# ═══ فاز ۱۳۸ — بخش ۸ سند اجرایی: گزارش درآمد (روزانه/ماهانه/سالانه + مشاور +
+# نوع خدمت) و خروجی اکسل. مبنا: پرداخت‌های موفق Payment + کسر تخفیف سفارش +
+# کسر بازپرداخت‌های اجراشدهٔ همان سفارش. «سهم مشاور» تسویه‌های ثبت‌شدهٔ
+# accounting جداگانه در /reports/financial-reconciliation گزارش می‌شود.
+from app.models.payment import PaymentStatus  # noqa: E402
+from app.models.refund import Refund  # noqa: E402
+from app.models.learning import Course  # noqa: E402
+from app.models.catalog import Service  # noqa: E402
+from app.models.psych_test import PsychTest  # noqa: E402
+
+_REVENUE_GROUPBYS = ("none", "kind", "counselor", "service", "course", "psych_test")
+
+_KIND_TITLES = {
+    "service": "خدمت مشاوره",
+    "course": "دورهٔ آموزشی",
+    "exam": "آزمون دوره‌ای",
+    "psych_test": "آزمون روان‌شناسی",
+    "topup": "شارژ کیف پول",
+    "org": "سازمانی",
+}
+
+
+def _revenue_bucket(dt: datetime, granularity: str) -> str:
+    if granularity == "month":
+        return f"{dt.year:04d}-{dt.month:02d}"
+    if granularity == "year":
+        return f"{dt.year:04d}"
+    return f"{dt.year:04d}-{dt.month:02d}-{dt.day:02d}"
+
+
+def _revenue_rows(db: Session, granularity: str, days: int, group_by: str) -> dict:
+    since = datetime.now(timezone.utc) - timedelta(days=days)
+    pay_rows = db.execute(
+        select(Payment, Order)
+        .join(Order, Order.id == Payment.order_id)
+        .where(Payment.status == PaymentStatus.SUCCESS, Payment.paid_at.isnot(None), Payment.paid_at >= since)
+        .order_by(Payment.paid_at)
+    ).all()
+    order_ids = [o.id for (_p, o) in pay_rows]
+    refund_by_order: dict = {}
+    if order_ids:
+        for r in db.scalars(select(Refund).where(Refund.order_id.in_(order_ids))).all():
+            refund_by_order.setdefault(r.order_id, 0)
+            refund_by_order[r.order_id] += int(r.amount or 0)
+
+    # نام‌های گروه‌بندی (فقط مورد نیاز)
+    counselor_names: dict = {}
+    if group_by == "counselor":
+        appt_ids = [o.appointment_id for (_p, o) in pay_rows if o.appointment_id]
+        if appt_ids:
+            appts = db.scalars(select(Appointment).where(Appointment.id.in_(appt_ids))).all()
+            cids = {a.counselor_id for a in appts if a.counselor_id}
+            cmap = {c.id: c for c in db.scalars(select(Counselor).where(Counselor.id.in_(cids or {uuid.uuid4()}))).all()}
+            counselor_names = {a.id: (f"{cmap[a.counselor_id].first_name} {cmap[a.counselor_id].last_name}".strip() if a.counselor_id in cmap else "—") for a in appts}
+    service_names: dict = {}
+    if group_by == "service":
+        sids = [o.service_id for (_p, o) in pay_rows if o.service_id]
+        if sids:
+            smap = {s.id: s for s in db.scalars(select(Service).where(Service.id.in_(sids or {uuid.uuid4()}))).all()}
+            service_names = {o.id: (smap[o.service_id].title if o.service_id in smap else "—") for (_p, o) in pay_rows if o.service_id}
+    course_names: dict = {}
+    if group_by == "course":
+        cids = [o.course_id for (_p, o) in pay_rows if o.course_id]
+        if cids:
+            kmap = {k.id: k for k in db.scalars(select(Course).where(Course.id.in_(cids or {uuid.uuid4()}))).all()}
+            course_names = {o.id: (kmap[o.course_id].title if o.course_id in kmap else "—") for (_p, o) in pay_rows if o.course_id}
+    test_names: dict = {}
+    if group_by == "psych_test":
+        tids = [o.psych_test_id for (_p, o) in pay_rows if o.psych_test_id]
+        if tids:
+            tmap = {t.id: t for t in db.scalars(select(PsychTest).where(PsychTest.id.in_(tids or {uuid.uuid4()}))).all()}
+            test_names = {o.id: (tmap[o.psych_test_id].title if o.psych_test_id in tmap else "—") for (_p, o) in pay_rows if o.psych_test_id}
+
+    rows: dict = {}
+    totals = {"gross": 0, "discount": 0, "refunded": 0, "net": 0, "payments": len(pay_rows)}
+    for pay, order in pay_rows:
+        bucket = _revenue_bucket(pay.paid_at, granularity)
+        if group_by == "kind":
+            gkey = _KIND_TITLES.get(order.kind or "service", order.kind)
+        elif group_by == "counselor":
+            gkey = counselor_names.get(order.appointment_id, "بدون مشاور")
+        elif group_by == "service":
+            gkey = service_names.get(order.id, "بدون خدمت")
+        elif group_by == "course":
+            gkey = course_names.get(order.id, "بدون دوره")
+        elif group_by == "psych_test":
+            gkey = test_names.get(order.id, "بدون آزمون")
+        else:
+            gkey = ""
+        key = (bucket, gkey)
+        row = rows.setdefault(key, {"bucket": bucket, "group": gkey, "gross": 0, "discount": 0, "refunded": 0, "net": 0, "payments": 0})
+        gross = int(pay.amount or 0)
+        discount = int(order.discount_amount or 0)
+        refunded = refund_by_order.get(order.id, 0)
+        row["gross"] += gross
+        row["discount"] += discount
+        row["refunded"] += refunded
+        row["net"] += gross - discount - refunded
+        row["payments"] += 1
+        totals["gross"] += gross
+        totals["discount"] += discount
+        totals["refunded"] += refunded
+        totals["net"] += gross - discount - refunded
+    items = [rows[k] for k in sorted(rows.keys())]
+    return {"granularity": granularity, "group_by": group_by, "days": days, "totals": totals, "rows": items}
+
+
+@router.get("/reports/revenue")
+def revenue_report(
+    granularity: str = Query(default="day", pattern="^(day|month|year)$"),
+    group_by: str = Query(default="none", pattern="^(none|kind|counselor|service|course|psych_test)$"),
+    days: int = Query(default=30, ge=1, le=730),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> dict:
+    if not (_roles(actor) & set(STAFF_ROLES)):
+        raise HTTPException(status_code=403, detail="دسترسی به گزارش درآمد مجاز نیست")
+    out = _revenue_rows(db, granularity, days, group_by)
+    record_audit(
+        db, action="report.revenue_viewed", actor_user_id=actor.id,
+        entity_type="report", entity_id="revenue",
+        detail={"granularity": granularity, "group_by": group_by, "days": days},
+    )
+    return out
+
+
+@router.get("/reports/revenue-export.xlsx")
+def revenue_report_xlsx(
+    granularity: str = Query(default="day", pattern="^(day|month|year)$"),
+    group_by: str = Query(default="none", pattern="^(none|kind|counselor|service|course|psych_test)$"),
+    days: int = Query(default=30, ge=1, le=730),
+    db: Session = Depends(get_db),
+    actor: User = Depends(get_current_user),
+) -> Response:
+    """خروجی اکسل گزارش درآمد (بخش ۸ سند — خروجی اکسل از گزارش‌های مالی)."""
+    if not (_roles(actor) & set(STAFF_ROLES)):
+        raise HTTPException(status_code=403, detail="دسترسی به گزارش درآمد مجاز نیست")
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+
+    out = _revenue_rows(db, granularity, days, group_by)
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "درآمد"
+    ws.sheet_view.rightToLeft = True
+    headers = ["دورهٔ زمانی", "گروه" if out["group_by"] != "none" else "—", "تعداد پرداخت", "ناخالص", "تخفیف", "بازپرداخت", "خالص"]
+    ws.append(headers)
+    head_fill = PatternFill("solid", fgColor="1F6F8B")
+    for cell in ws[1]:
+        cell.fill = head_fill
+        cell.font = Font(color="FFFFFF", bold=True)
+        cell.alignment = Alignment(horizontal="center")
+    for row in out["rows"]:
+        ws.append([row["bucket"], row["group"] or "—", row["payments"], row["gross"], row["discount"], row["refunded"], row["net"]])
+    ws.append([])
+    ws.append(["جمع کل", "—", out["totals"]["payments"], out["totals"]["gross"], out["totals"]["discount"], out["totals"]["refunded"], out["totals"]["net"]])
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    widths = [16, 26, 14, 14, 12, 12, 14]
+    for i, wdt in enumerate(widths, 1):
+        ws.column_dimensions[ws.cell(row=1, column=i).column_letter].width = wdt
+    import io as _io
+
+    buf = _io.BytesIO()
+    wb.save(buf)
+    record_audit(
+        db, action="report.revenue_exported", actor_user_id=actor.id,
+        entity_type="report", entity_id="revenue", detail={"format": "xlsx"},
+    )
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d")
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f'attachment; filename="rosedoctor-revenue-{stamp}.xlsx"'},
+    )

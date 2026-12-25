@@ -62,6 +62,8 @@ const OrgReferralsPage = lazyRetry(() => import("../pages/OrgReferralsPage"));
 const OrgIntakePage = lazyRetry(() => import("../pages/OrgIntakePage"));
 const LearningPage = lazyRetry(() => import("../pages/LearningPage"));
 const IntegrationsPage = lazyRetry(() => import("../pages/IntegrationsPage"));
+// فاز ۱۳۸ — صندوق پیام مدیر (بخش ۹ سند)
+const AdminOutboxPage = lazyRetry(() => import("../pages/AdminOutboxPage"));
 const MyAssessmentsPage = lazyRetry(() => import("../pages/MyAssessmentsPage"));
 const MyPanelPage = lazyRetry(() => import("../pages/MyPanelPage"));
 const OrdersPage = lazyRetry(() => import("../pages/OrdersPage"));
@@ -312,6 +314,12 @@ export default function AppRoutes() {
       <Route path="/integrations" element={
         <ProtectedRoute roles={["SYSTEM_ADMIN", "ORG_MANAGER"]}>
           <Layout><IntegrationsPage /></Layout>
+        </ProtectedRoute>
+      } />
+      {/* فاز ۱۳۸ — بخش ۹ سند: صندوق پیام مدیر (وضعیت ارسال + تلاش مجدد) */}
+      <Route path="/outbox" element={
+        <ProtectedRoute roles={["SYSTEM_ADMIN", "ORG_MANAGER"]}>
+          <Layout><AdminOutboxPage /></Layout>
         </ProtectedRoute>
       } />
       <Route path="/verification-reviews" element={
