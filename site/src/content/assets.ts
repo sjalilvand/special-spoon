@@ -30,7 +30,9 @@ export const SUGGESTED: {
   hero: string[];
   about: string | null;
 } = {
-  logo: "/assets/img-4.png",
+  // فاز ۱۳۸ — لوگوی جدید کارفرما (فایل logo_in.png با پس‌زمینهٔ شفاف)؛ متن برند
+  // از این پس در Header.tsx جدا از تصویر رندر می‌شود
+  logo: "/assets/logo-in.png",
   hero: ["/assets/img-11.png", "/assets/img-12.png", "/assets/img-13.png"],
   about: "/assets/img-8.png",
 };

@@ -98,45 +98,6 @@ function ContactIcon({ size = 18 }: { size?: number }) {
   );
 }
 
-/** گل‌نگارهٔ رز انتهای پیل — برداری و سبک، هم‌رنگ هویت صورتی رز دکتر */
-function RoseArtwork() {
-  return (
-    <Box component="svg" className="rp-art" viewBox="0 0 150 60" preserveAspectRatio="none"
-      aria-hidden sx={{ display: "block" }}>
-      <defs>
-        <clipPath id="rp-clip"><rect x="0" y="0" width="150" height="60" rx="30" /></clipPath>
-        <linearGradient id="rp-bg" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#FAD3E2" />
-          <stop offset="0.75" stopColor="#FEE9F1" />
-          <stop offset="1" stopColor="#FFF4F8" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <g clipPath="url(#rp-clip)">
-        <rect width="150" height="60" fill="url(#rp-bg)" />
-        {/* ساقه و برگ‌ها */}
-        <path d="M20 56 C 34 46, 28 34, 46 30" stroke="#9CCFA8" strokeWidth="2.2" fill="none" strokeLinecap="round" />
-        <ellipse cx="54" cy="24" rx="8.5" ry="4.6" fill="#A8D5B0" transform="rotate(-26 54 24)" />
-        <ellipse cx="27" cy="47" rx="7.5" ry="4.2" fill="#BFE3C5" transform="rotate(22 27 47)" />
-        <ellipse cx="67" cy="35" rx="6.5" ry="3.7" fill="#8FCB9F" transform="rotate(-16 67 35)" opacity=".92" />
-        {/* رز اصلی — مارپیچ گلبرگ */}
-        <circle cx="35" cy="31" r="16.5" fill="#F7B9CF" />
-        <circle cx="35" cy="31" r="12" fill="#F19CBB" />
-        <path d="M35 21.5 a9.5 9.5 0 1 1 -9.5 9.5 a6.8 6.8 0 1 0 6.8 -6.8 a4.3 4.3 0 1 1 -4.3 4.3"
-          fill="none" stroke="#E76D9C" strokeWidth="2.4" strokeLinecap="round" />
-        {/* رز کوچک دوم */}
-        <circle cx="62" cy="44" r="8.5" fill="#F9C6D8" />
-        <circle cx="62" cy="44" r="5.2" fill="#F19CBB" />
-        <path d="M62 39.5 a4.6 4.6 0 1 1 -4.6 4.6" fill="none" stroke="#E76D9C" strokeWidth="1.9" strokeLinecap="round" />
-        {/* غنچه و نقطه‌های تزئینی */}
-        <path d="M79 27 q4.5 -8 10.5 -2 q-2.4 6.4 -10.5 2z" fill="#F7B9CF" />
-        <circle cx="112" cy="46" r="2.8" fill="#F5C7D9" opacity=".85" />
-        <circle cx="97" cy="15" r="2.2" fill="#F5C7D9" opacity=".7" />
-        <circle cx="124" cy="24" r="1.7" fill="#F5C7D9" opacity=".55" />
-      </g>
-    </Box>
-  );
-}
-
 function ScrollProgress() {
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -207,6 +168,7 @@ export default function Header() {
             <Box
               component="a"
               href="/"
+              className="rp-logo"
               aria-label={t("بازگشت به صفحه اصلی")}
               sx={{
                 display: "flex",
@@ -221,8 +183,15 @@ export default function Header() {
                 "&:hover": { transform: "translateY(-1px)" },
               }}
             >
+              {/* فاز ۱۳۸ — لوگوی جدید کارفرما (logo-in.png) + متن برند جدا از تصویر؛
+                  لوگوی قبلی متن برند را داخل خودش داشت و لوگوی مربعیِ جدید بدون متن می‌ماند */}
               {SUGGESTED.logo ? (
-                <Box component="img" src={SUGGESTED.logo} alt={tx.texts.brand} sx={{ height: 44 }} />
+                <>
+                  <Box component="img" src={SUGGESTED.logo} alt={tx.texts.brand} sx={{ height: 46 }} />
+                  <Typography variant="h6" fontWeight={900} sx={{ color: "#8E1F3A", whiteSpace: "nowrap" }}>
+                    {tx.texts.brand}
+                  </Typography>
+                </>
               ) : (
                 <Typography variant="h6" fontWeight={900} sx={{ color: "#8E1F3A" }}>
                   {tx.texts.brand}
@@ -232,10 +201,10 @@ export default function Header() {
 
             <Box sx={{ flexGrow: 1 }} />
 
-            {/* پیل منو — مطابق طرح مصوب: دایرهٔ خانه، آیتم‌ها با آیکن و جداکننده، گل‌نگارهٔ رز در انتها */}
+            {/* فاز ۱۳۸ — پیل با پس‌زمینهٔ طرح کارفرما (meno.png): گل و کلاهک خانه داخل تصویر هستند؛
+                HomeIcon فقط هات‌اسپات شفاف روی کلاهک است */}
             <Box className={`rose-pill-nav${raised ? " rose-pill-nav--raised" : ""}`}
               sx={{ display: { xs: "none", lg: "flex" } }}>
-              <RoseArtwork />
               <Box component="a" href="/" className="rp-home" aria-label={t("صفحه اصلی")}>
                 <HomeIcon />
               </Box>

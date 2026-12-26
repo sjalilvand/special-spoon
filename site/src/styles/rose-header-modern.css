@@ -204,7 +204,9 @@ main .MuiCard-root .MuiButton-contained:hover {
    بالا مستثناست) باقی می‌ماند.
    ========================================================================== */
 @media (max-width: 1199.98px) {
-  header .MuiToolbar-root a:not([href*="login"]):not([href*="panel"]):not([href*="booking"]):not(:has(svg)),
+  /* فاز ۱۳۸ اصلاح — :not(.rp-logo) اضافه شد؛ لوگو (لینک img، بدون svg) قربانی
+     این قاعدهٔ مخفی‌سازی منوی دسکتاپی می‌شد و در موبایل دیده نمی‌شد */
+  header .MuiToolbar-root a:not([href*="login"]):not([href*="panel"]):not([href*="booking"]):not(.rp-logo):not(:has(svg)),
   header .MuiToolbar-root button:not([class*="contained"]):not([class*="outlined"]):not([aria-label]) {
     display: none !important;
   }
@@ -216,17 +218,20 @@ header .MuiToolbar-root img {
   object-fit: contain !important;
 }
 
-/* ---------------- فاز ۱۳۳ — پیل منوی مطابق طرح مصوب کارفرما ---------------- */
+/* ---------------- فاز ۱۳۸ — پیل منو با پس‌زمینهٔ طرح کارفرما (meno.png) ----------------
+   گل‌نگارهٔ رز در چپ و کلاهک خانهٔ صورتی در راست، داخل خودِ تصویر پس‌زمینه هستند؛
+   به همین دلیل paddingهای افقی درصدی‌اند (۱۸٪ ناحیهٔ گل، ۸٫۵٪ ناحیهٔ کلاهک —
+   اندازه‌گیری پیکسلی: برگ سبز تا ۱۵٫۸٪ و کلاهک از ۹۳٫۳٪ عرض تصویر برش‌خورده). */
 .rose-pill-nav {
   position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
   height: 62px;
-  padding: 0 14px 0 118px;
-  border: 2px solid #F2A9C4;
+  padding: 0 8.5% 0 18%;
+  border: none;
   border-radius: 999px;
-  background: linear-gradient(180deg, #FFFFFF 0%, #FDEDF4 100%);
+  background: url("/assets/menu-pill-bg.png") center / 100% 100% no-repeat;
   box-shadow: 0 10px 28px -12px rgba(214, 74, 124, 0.35);
   transition: box-shadow .25s ease;
   /* فاز ۱۳۳ب — پیل حق انقباض ندارد؛ فشرده‌شدنش عامل به‌هم‌ریختگی بود */
@@ -240,20 +245,27 @@ header .MuiToolbar-root .MuiButton-root {
   flex-shrink: 0 !important;
 }
 .rose-pill-nav--raised { box-shadow: 0 18px 40px -14px rgba(214, 74, 124, 0.5); }
+/* فاز ۱۳۸ — گل‌نگارهٔ برداری حذف شد؛ گل داخل تصویر پس‌زمینهٔ پیل است */
+.rp-art { display: none; }
 .rp-home {
+  /* فاز ۱۳۸ — دکمهٔ خانه داخل تصویر پس‌زمینه است؛ این لینک فقط هات‌اسپات شفاف
+     روی همان ناحیه است (کلیک‌پذیر و aria-label دارد، بدون نمایش دوبارهٔ آیکن) */
+  position: absolute;
+  right: 0.6%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 7%;
+  height: 72%;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 44px;
-  height: 44px;
   border-radius: 999px;
   flex-shrink: 0;
-  background: linear-gradient(135deg, #F58BB0 0%, #EE6FA0 100%);
-  color: #fff;
-  box-shadow: 0 6px 14px -6px rgba(214, 74, 124, 0.55);
-  transition: transform .18s ease;
+  background: transparent;
+  box-shadow: none;
+  color: transparent;
 }
-.rp-home:hover { transform: scale(1.07); }
+.rp-home:hover { transform: translateY(-50%) scale(1.05); }
 .rp-item {
   display: flex;
   align-items: center;
@@ -272,18 +284,16 @@ header .MuiToolbar-root .MuiButton-root {
 .rp-item:hover { background: rgba(240, 139, 176, 0.16); color: #C2336B; }
 .rp-item--menu { user-select: none; }
 .rp-sep { width: 1px; height: 22px; background: rgba(238, 127, 165, 0.45); flex-shrink: 0; }
+/* فاز ۱۳۸ — جداکنندهٔ بعد از دکمهٔ خانه سرگردان شده (خانه absolute است)؛ مخفی می‌شود */
+.rp-home + .rp-sep { display: none; }
 .rp-art { position: absolute; left: -2px; top: 0; height: 100%; width: 122px; pointer-events: none; }
-/* فاز ۱۳۳ب — باند فشرده: بین lg و xl پیل کمی جمع‌تر می‌شود تا با Container xl
-   در همهٔ عرض‌های ۱۲۰۰ تا ۱۵۳۵ جا شود (ترازبندی گل‌نگاره و padding هم‌قد می‌مانند) */
+/* فاز ۱۳۸ — باند فشردهٔ lg→xl: فقط ارتفاع پیل و فشردگی آیتم‌ها؛ paddingهای
+   درصدی پس‌زمینهٔ تصویری را خودکار با عرض پیل مقیاس می‌کنند */
 @media (min-width: 1200px) and (max-width: 1535.98px) {
-  .rose-pill-nav { height: 56px; padding-left: 88px; gap: 1px; }
-  .rp-art { width: 88px; }
-  .rp-home { width: 40px; height: 40px; }
+  .rose-pill-nav { height: 56px; gap: 1px; }
   .rp-item { padding: 6px 8px; font-size: 12.5px; gap: 5px; }
   .rp-sep { height: 18px; }
 }
 @media (max-width: 1280px) {
-  .rose-pill-nav { padding-left: 78px; }
   .rp-item { padding: 6px 7px; font-size: 12px; }
-  .rp-art { width: 78px; }
 }
