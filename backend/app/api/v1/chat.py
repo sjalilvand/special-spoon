@@ -1837,10 +1837,10 @@ def my_online_sessions(
             .join(Case, Appointment.case_id == Case.id)
             .where(
                 or_(*conds),
-                or_(
-                    Appointment.session_type == "chat",
-                    and_(Case.session_type == "chat", Appointment.session_type.is_(None)),
-                ),
+                # فاز ۱۳۸ اصلاح — «جلسهٔ چت آنلاین» یعنی نوبت با session_type='online'
+                # (دامنهٔ session_type: in_person/phone/online). مقدار 'chat' هرگز ثبت
+                # نمی‌شود و Case هم فیلد session_type ندارد → AttributeError و 500.
+                Appointment.session_type == "online",
             )
             .order_by(Appointment.scheduled_at.desc())
             .limit(50)
@@ -1860,7 +1860,8 @@ def my_online_sessions(
         else:
             ap_c = db.get(Counselor, ap.counselor_id) if ap.counselor_id else None
             partner_user_id = ap_c.user_id if ap_c else None
-            partner_name = ap_c.full_name if ap_c else "مشاور"
+            # فاز ۱۳۸ اصلاح — مدل Counselor فیلد full_name ندارد (first/last_name)
+            partner_name = f"{ap_c.first_name} {ap_c.last_name}".strip() if ap_c else "مشاور"
 
         scheduled_at = ap.scheduled_at
         if scheduled_at.tzinfo is None:
