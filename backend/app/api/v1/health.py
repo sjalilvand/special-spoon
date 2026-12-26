@@ -25,7 +25,14 @@ def _phase70_schema_ok() -> bool | None:
 
 @router.get("/health")
 def health() -> dict:
-    return {"status": "ok", "phase70_schema": _phase70_schema_ok()}
+    # فاز ۱۳۸ — db_dialect: حادثهٔ میدانی «سرویس روی sqlite» از راه دور قابل
+    # تشخیص نبود (health سبز می‌داد ولی بانک‌محورها 500). حالا اسکریپت وارسی
+    # با همین فیلد می‌فهمد سرویس واقعاً به PostgreSQL وصل است یا نه.
+    return {
+        "status": "ok",
+        "db_dialect": engine.dialect.name,
+        "phase70_schema": _phase70_schema_ok(),
+    }
 
 
 @router.get("/health/db")

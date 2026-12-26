@@ -82,6 +82,26 @@ _logger = logging.getLogger("rosepsy.schema")
 
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
+    # فاز ۱۳۸ — بنر موتور بانک در راه‌اندازی. حادثهٔ میدانی: سرویس روی sqlite
+    # بالا آمده بود (متغیر محیطی DATABASE_URL سطح ویندوز/سرویس بر backend\.env
+    # غلبه می‌کند) و endpointهای بانک‌محور بی‌صدا 500 می‌دادند. با این بنر،
+    # دایالکت واقعی سرویس از همان ابتدا در لاگ rosepsy-api دیده می‌شود.
+    try:
+        from app.core.config import get_settings
+        from app.db.session import engine as _boot_engine
+
+        _boot_dialect = _boot_engine.dialect.name
+        if _boot_dialect != "postgresql" and get_settings().environment == "production":
+            _logger.critical(
+                "startup database dialect = %s — سرویس به PostgreSQL وصل نیست! "
+                "DATABASE_URL سطح ویندوز/سرویس (Machine/User یا env در XML سرویس) "
+                "بر backend\\.env غلبه کرده؛ آن را اصلاح و سرویس را ری‌استارت کنید",
+                _boot_dialect,
+            )
+        else:
+            _logger.warning("startup database dialect = %s", _boot_dialect)
+    except Exception:  # noqa: BLE001 — بنر هرگز نباید راه‌اندازی را بشکند
+        _logger.exception("startup database banner failed (non-fatal)")
     # فاز ۷۰ ب — ترمیم خودکار اسکیمای فاز ۷۰ در لحظهٔ راه‌اندازی (دفاع نهایی
     # برابر «کدِ جدید/اسکیمای قدیم»): اگر مایگریشن ۰۰۴۴ به هر دلیل روی بانک
     # اعمال نشده باشد، همین‌جا idempotent ساخته می‌شود. هیچ‌وقت fatal نیست.
